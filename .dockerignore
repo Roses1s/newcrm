@@ -12,3 +12,5 @@ nginx
 scripts
 .arena
 .cache
+tests
+docs

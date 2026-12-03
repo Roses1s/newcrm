@@ -1,0 +1,264 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/db";
+import { getSession, hashPassword, type SessionPayload } from "@/lib/auth";
+import {
+  normalizeEmail,
+  validateEmail,
+  validateName,
+  validatePassword,
+} from "@/lib/validation";
+import type { ActionResult, Role, UserRow } from "@/lib/types";
+
+// ---------------------------------------------------------------------------
+// Вспомогательные функции
+// ---------------------------------------------------------------------------
+
+async function requireAdmin(): Promise<SessionPayload | null> {
+  const session = await getSession();
+  if (!session || session.role !== "ADMIN") return null;
+  return session;
+}
+
+const FORBIDDEN = { ok: false as const, error: "Доступно только администратору" };
+
+function parseRole(role: string): Role | null {
+  return role === "ADMIN" || role === "MANAGER" ? role : null;
+}
+
+/** Количество активных администраторов, кроме указанного пользователя. */
+async function otherActiveAdmins(excludeId: string): Promise<number> {
+  return prisma.user.count({
+    where: { role: "ADMIN", isActive: true, id: { not: excludeId } },
+  });
+}
+
+function revalidateUserViews() {
+  revalidatePath("/users");
+  revalidatePath("/leads");
+}
+
+type UserRecord = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  isActive: boolean;
+  createdAt: Date;
+  _count: { assignedLeads: number };
+};
+
+function toUserRow(u: UserRecord): UserRow {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role as Role,
+    isActive: u.isActive,
+    leadsCount: u._count.assignedLeads,
+    createdAt: u.createdAt.toISOString(),
+  };
+}
+
+const USER_ROW_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  isActive: true,
+  createdAt: true,
+  _count: { select: { assignedLeads: true } },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Действия
+// ---------------------------------------------------------------------------
+
+export async function createUser(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+}): Promise<{ ok: true; user: UserRow } | { ok: false; error: string }> {
+  if (!(await requireAdmin())) return FORBIDDEN;
+
+  const name = (input.name ?? "").trim();
+  const email = normalizeEmail(input.email ?? "");
+  const role = parseRole(input.role);
+
+  const error =
+    validateName(name) ??
+    validateEmail(email) ??
+    validatePassword(input.password ?? "") ??
+    (role ? null : "Выберите роль");
+  if (error) return { ok: false, error };
+
+  const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (exists) return { ok: false, error: "Пользователь с таким email уже существует" };
+
+  const created = await prisma.user.create({
+    data: {
+      name,
+      email,
+      role: role!,
+      passwordHash: await hashPassword(input.password),
+    },
+    select: USER_ROW_SELECT,
+  });
+
+  revalidateUserViews();
+  return { ok: true, user: toUserRow(created) };
+}
+
+export async function updateUser(input: {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}): Promise<{ ok: true; user: UserRow } | { ok: false; error: string }> {
+  const session = await requireAdmin();
+  if (!session) return FORBIDDEN;
+
+  const existing = await prisma.user.findUnique({
+    where: { id: input.id },
+    select: { id: true, role: true, isActive: true, _count: { select: { assignedLeads: true } } },
+  });
+  if (!existing) return { ok: false, error: "Пользователь не найден" };
+
+  const name = (input.name ?? "").trim();
+  const email = normalizeEmail(input.email ?? "");
+  const role = parseRole(input.role);
+
+  const error =
+    validateName(name) ?? validateEmail(email) ?? (role ? null : "Выберите роль");
+  if (error) return { ok: false, error };
+
+  if (role !== existing.role) {
+    if (existing.id === session.userId) {
+      return { ok: false, error: "Нельзя изменить собственную роль" };
+    }
+    if (existing.role === "ADMIN" && existing.isActive && (await otherActiveAdmins(existing.id)) === 0) {
+      return { ok: false, error: "Должен остаться хотя бы один активный администратор" };
+    }
+    if (existing.role === "MANAGER" && existing._count.assignedLeads > 0) {
+      return {
+        ok: false,
+        error: `У менеджера ${existing._count.assignedLeads} лид(ов). Сначала передайте их другому менеджеру (кнопка «Отключить» → передача лидов) или переназначьте вручную.`,
+      };
+    }
+  }
+
+  const duplicate = await prisma.user.findFirst({
+    where: { email, id: { not: existing.id } },
+    select: { id: true },
+  });
+  if (duplicate) return { ok: false, error: "Пользователь с таким email уже существует" };
+
+  const updated = await prisma.user.update({
+    where: { id: existing.id },
+    data: { name, email, role: role! },
+    select: USER_ROW_SELECT,
+  });
+
+  revalidateUserViews();
+  return { ok: true, user: toUserRow(updated) };
+}
+
+/** Админ задаёт пользователю новый пароль. Все его сессии завершаются. */
+export async function resetUserPassword(input: {
+  id: string;
+  password: string;
+}): Promise<ActionResult> {
+  const session = await requireAdmin();
+  if (!session) return FORBIDDEN;
+  if (input.id === session.userId) {
+    return { ok: false, error: "Свой пароль меняйте в профиле" };
+  }
+
+  const passwordError = validatePassword(input.password ?? "");
+  if (passwordError) return { ok: false, error: passwordError };
+
+  const exists = await prisma.user.findUnique({ where: { id: input.id }, select: { id: true } });
+  if (!exists) return { ok: false, error: "Пользователь не найден" };
+
+  await prisma.user.update({
+    where: { id: input.id },
+    data: {
+      passwordHash: await hashPassword(input.password),
+      sessionVersion: { increment: 1 },
+    },
+  });
+  return { ok: true };
+}
+
+/**
+ * Включение / отключение учётной записи.
+ * При отключении можно передать все лиды пользователя другому активному менеджеру.
+ */
+export async function setUserActive(input: {
+  id: string;
+  active: boolean;
+  transferToId?: string | null;
+}): Promise<{ ok: true; user: UserRow; transferred: number } | { ok: false; error: string }> {
+  const session = await requireAdmin();
+  if (!session) return FORBIDDEN;
+
+  const existing = await prisma.user.findUnique({
+    where: { id: input.id },
+    select: { id: true, role: true, isActive: true },
+  });
+  if (!existing) return { ok: false, error: "Пользователь не найден" };
+
+  let transferred = 0;
+
+  if (!input.active) {
+    if (existing.id === session.userId) {
+      return { ok: false, error: "Нельзя отключить собственную учётную запись" };
+    }
+    if (existing.role === "ADMIN" && (await otherActiveAdmins(existing.id)) === 0) {
+      return { ok: false, error: "Должен остаться хотя бы один активный администратор" };
+    }
+
+    if (input.transferToId) {
+      if (input.transferToId === existing.id) {
+        return { ok: false, error: "Выберите другого менеджера для передачи лидов" };
+      }
+      const target = await prisma.user.findUnique({
+        where: { id: input.transferToId },
+        select: { role: true, isActive: true },
+      });
+      if (!target || target.role !== "MANAGER" || !target.isActive) {
+        return { ok: false, error: "Лиды можно передать только активному менеджеру" };
+      }
+    }
+
+    const transferToId = input.transferToId;
+    transferred = await prisma.$transaction(async (tx) => {
+      let count = 0;
+      if (transferToId) {
+        const moved = await tx.lead.updateMany({
+          where: { assignedManagerId: existing.id },
+          data: { assignedManagerId: transferToId },
+        });
+        count = moved.count;
+      }
+      // Отключаем и завершаем все активные сессии пользователя.
+      await tx.user.update({
+        where: { id: existing.id },
+        data: { isActive: false, sessionVersion: { increment: 1 } },
+      });
+      return count;
+    });
+  } else {
+    await prisma.user.update({ where: { id: existing.id }, data: { isActive: true } });
+  }
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: existing.id },
+    select: USER_ROW_SELECT,
+  });
+
+  revalidateUserViews();
+  return { ok: true, user: toUserRow(user), transferred };
+}

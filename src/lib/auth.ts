@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
@@ -27,16 +28,22 @@ export async function verifyPassword(
   return bcrypt.compare(password, hash);
 }
 
-interface SessionPayload {
+/** Содержимое JWT в cookie. */
+interface TokenPayload {
+  userId: string;
+  /** Версия сессии пользователя на момент входа. */
+  sv: number;
+}
+
+/** Данные сессии — всегда актуальные (из БД). */
+export interface SessionPayload {
   userId: string;
   role: Role;
   name: string;
   email: string;
 }
 
-export async function signSession(
-  payload: SessionPayload,
-): Promise<string> {
+async function signSession(payload: TokenPayload): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -44,17 +51,14 @@ export async function signSession(
     .sign(getSecret());
 }
 
-async function verifySession(
-  token: string,
-): Promise<SessionPayload | null> {
+async function verifyToken(token: string): Promise<TokenPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getSecret());
     if (!payload.userId) return null;
     return {
       userId: String(payload.userId),
-      role: payload.role as Role,
-      name: String(payload.name),
-      email: String(payload.email),
+      // Токены, выданные до появления версий сессий, считаем версией 0.
+      sv: Number(payload.sv ?? 0),
     };
   } catch {
     return null;
@@ -72,7 +76,7 @@ function isHttpsRequest(): boolean {
   return proto ? proto.split(",")[0].trim() === "https" : true;
 }
 
-export async function createSessionCookie(payload: SessionPayload) {
+export async function createSessionCookie(payload: TokenPayload) {
   const token = await signSession(payload);
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -87,33 +91,32 @@ export function clearSessionCookie() {
   cookies().delete(SESSION_COOKIE);
 }
 
-/** Возвращает данные сессии из cookie или null, если пользователь не авторизован. */
-export async function getSession(): Promise<SessionPayload | null> {
+/**
+ * Проверяет cookie и сверяет её с БД: пользователь существует, активен и
+ * версия сессии совпадает (после смены пароля / отключения старые сессии
+ * недействительны). Результат кешируется в пределах одного запроса.
+ */
+const loadSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return verifySession(token);
-}
+  const payload = await verifyToken(token);
+  if (!payload) return null;
 
-/**
- * Возвращает полного пользователя из БД по сессии.
- * Используйте в серверных компонентах, которым нужны актуальные данные.
- */
-export async function getCurrentUser(): Promise<SessionUser | null> {
-  const session = await getSession();
-  if (!session) return null;
-  // Прямой импорт prisma здесь не нужен, чтобы не тянуть типы в этот файл.
   const { prisma } = await import("@/lib/db");
   const user = await prisma.user.findUnique({
-    where: { id: session.userId },
+    where: { id: payload.userId },
     select: {
       id: true,
       name: true,
       email: true,
       role: true,
       avatarUrl: true,
+      isActive: true,
+      sessionVersion: true,
     },
   });
-  if (!user) return null;
+  if (!user || !user.isActive || user.sessionVersion !== payload.sv) return null;
+
   return {
     id: user.id,
     name: user.name,
@@ -121,6 +124,18 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     role: user.role as Role,
     avatarUrl: user.avatarUrl,
   };
+});
+
+/** Возвращает данные сессии или null, если пользователь не авторизован. */
+export async function getSession(): Promise<SessionPayload | null> {
+  const user = await loadSessionUser();
+  if (!user) return null;
+  return { userId: user.id, role: user.role, name: user.name, email: user.email };
+}
+
+/** Возвращает текущего пользователя (актуальные данные из БД) или null. */
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  return loadSessionUser();
 }
 
 export { SESSION_COOKIE, MAX_AGE };

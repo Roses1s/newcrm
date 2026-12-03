@@ -50,8 +50,7 @@ export default function LoginPage() {
                 name="email"
                 type="email"
                 autoComplete="username"
-                placeholder="admin@detroid.ru"
-                defaultValue="admin@detroid.ru"
+                placeholder="name@detroid.ru"
                 required
               />
             </div>
@@ -62,7 +61,6 @@ export default function LoginPage() {
                 name="password"
                 type="password"
                 autoComplete="current-password"
-                defaultValue="admin123"
                 required
               />
             </div>
@@ -71,9 +69,6 @@ export default function LoginPage() {
               {pending ? "Вход…" : "Войти"}
             </Button>
           </form>
-          <p className="mt-4 text-center text-xs text-muted-foreground">
-            Демо-доступы: admin@detroid.ru / admin123 · manager1@detroid.ru / manager123
-          </p>
         </CardContent>
       </Card>
     </div>

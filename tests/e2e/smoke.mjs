@@ -1,0 +1,231 @@
+// E2E-проверка CRM поверх HTTP: реальный Next.js (`next start`) + реальный PostgreSQL.
+//
+// ⚠️ ТОЛЬКО для локальной/тестовой базы со свежим сидом (npm run db:seed):
+// тест меняет пароли и имена, создаёт и отключает пользователей.
+//
+// Запуск (из корня репозитория, после `npm run build` и `npm run start`):
+//   cd tests/e2e && npm install
+//   E2E_BASE_URL=http://127.0.0.1:3000 DATABASE_URL=postgresql://... node smoke.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const BASE = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000';
+const DATABASE_URL = process.env.DATABASE_URL;
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.next/server/app');
+
+if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) {
+  console.error('Отказ: E2E разрешён только для localhost — тест меняет данные.');
+  process.exit(2);
+}
+if (!DATABASE_URL) {
+  console.error('Укажите DATABASE_URL тестовой базы.');
+  process.exit(2);
+}
+if (!fs.existsSync(APP)) {
+  console.error('Нет сборки .next — выполните npm run build.');
+  process.exit(2);
+}
+const db = new pg.Client({ connectionString: DATABASE_URL.split('?')[0] });
+await db.connect();
+
+// --- карта имя действия -> id ---
+const ACTIONS = {};
+for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js']) {
+  const src = fs.readFileSync(`${APP}/${f}`, 'utf8');
+  for (const m of src.matchAll(/"?([0-9a-f]{40})"?:\(\)=>Promise\.resolve\(\)\.then\([\w$]+\.bind\([\w$]+,\d+\)\)\.then\([\w$]+=>[\w$]+\.([\w$]+)\)/g)) {
+    ACTIONS[m[2]] = m[1];
+  }
+}
+const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment'];
+const missing = need.filter((n) => !ACTIONS[n]);
+if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
+
+let passed = 0, failed = 0;
+function check(name, cond, extra = '') {
+  if (cond) { passed++; console.log('  ✅', name); }
+  else { failed++; console.log('  ❌', name, extra); }
+}
+
+function cookieFrom(res) {
+  const set = res.headers.getSetCookie?.() ?? [];
+  const s = set.find((c) => c.startsWith('session='));
+  if (!s) return undefined;
+  const v = s.split(';')[0];
+  return v === 'session=' ? '' : v;
+}
+
+async function action(name, args, { cookie, path = '/leads' } = {}) {
+  const res = await fetch(BASE + path, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'Next-Action': ACTIONS[name],
+      'Content-Type': 'text/plain;charset=UTF-8',
+      Accept: 'text/x-component',
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify(args),
+  });
+  const text = await res.text();
+  const line = text.split('\n').find((l) => l.startsWith('1:'));
+  let data;
+  try { data = line ? JSON.parse(line.slice(2)) : undefined; } catch { data = line; }
+  return { status: res.status, data, cookie: cookieFrom(res), redirect: res.headers.get('x-action-redirect'), raw: text };
+}
+
+async function login(email, password) {
+  const fd = new FormData();
+  fd.append('1_email', email);
+  fd.append('1_password', password);
+  fd.append('0', '["$K1"]');
+  const res = await fetch(BASE + '/login', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Next-Action': ACTIONS.login, Accept: 'text/x-component' },
+    body: fd,
+  });
+  const text = await res.text();
+  const line = text.split('\n').find((l) => l.startsWith('1:'));
+  return { cookie: cookieFrom(res), redirect: res.headers.get('x-action-redirect'), data: line ? JSON.parse(line.slice(2)) : undefined };
+}
+
+async function page(path, cookie) {
+  const res = await fetch(BASE + path, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+  return { status: res.status, location: res.headers.get('location'), html: res.status === 200 ? await res.text() : '' };
+}
+
+async function userId(email) {
+  return (await db.query('select id from "User" where email=$1', [email])).rows[0]?.id;
+}
+
+// ===========================================================================
+console.log('\n▶ Вход и сессии');
+const bad = await login('admin@detroid.ru', 'wrong-password');
+check('неверный пароль — ошибка', bad.data?.error === 'Неверный email или пароль', JSON.stringify(bad.data));
+const adm = await login('admin@detroid.ru', 'admin123');
+check('вход админа — cookie + редирект на /leads', !!adm.cookie && adm.redirect?.includes('/leads'), JSON.stringify(adm));
+let ADMIN = adm.cookie;
+let p = await page('/leads', ADMIN);
+check('/leads открывается', p.status === 200 && p.html.includes('Лиды'), p.status);
+check('страница входа без демо-паролей', !(await page('/login')).html.includes('admin123'));
+
+const lo = await page('/api/auth/logout', ADMIN);
+check('/api/auth/logout → 303 на /login', lo.status === 303 && lo.location === '/login', `${lo.status} ${lo.location}`);
+
+console.log('\n▶ Профиль');
+let r = await action('updateProfile', [{ name: 'А' }], { cookie: ADMIN, path: '/profile' });
+check('слишком короткое имя — ошибка', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('updateProfile', [{ name: 'Админ Тестов' }], { cookie: ADMIN, path: '/profile' });
+check('смена имени', r.data?.ok === true, JSON.stringify(r.data));
+p = await page('/profile', ADMIN);
+check('/profile показывает новое имя', p.status === 200 && p.html.includes('Админ Тестов'), p.status);
+
+r = await action('changePassword', [{ currentPassword: 'nope', newPassword: 'NewAdminPass1' }], { cookie: ADMIN, path: '/profile' });
+check('неверный текущий пароль — ошибка', r.data?.error === 'Текущий пароль указан неверно', JSON.stringify(r.data));
+r = await action('changePassword', [{ currentPassword: 'admin123', newPassword: 'short' }], { cookie: ADMIN, path: '/profile' });
+check('короткий новый пароль — ошибка', r.data?.ok === false, JSON.stringify(r.data));
+
+const adminSecondDevice = (await login('admin@detroid.ru', 'admin123')).cookie;
+r = await action('changePassword', [{ currentPassword: 'admin123', newPassword: 'NewAdminPass1' }], { cookie: ADMIN, path: '/profile' });
+check('смена пароля — ok + новая cookie', r.data?.ok === true && !!r.cookie, JSON.stringify(r.data));
+const OLD_ADMIN = ADMIN;
+ADMIN = r.cookie;
+p = await page('/leads', ADMIN);
+check('текущая сессия продолжает работать', p.status === 200, p.status);
+p = await page('/leads', adminSecondDevice);
+check('сессия на «другом устройстве» завершена', p.status === 307 && p.location?.includes('/api/auth/logout'), `${p.status} ${p.location}`);
+p = await page('/leads', OLD_ADMIN);
+check('старая cookie этого браузера недействительна', p.status === 307, `${p.status} ${p.location}`);
+check('вход со старым паролем невозможен', (await login('admin@detroid.ru', 'admin123')).data?.ok === undefined && !(await login('admin@detroid.ru', 'admin123')).cookie);
+check('вход с новым паролем', !!(await login('admin@detroid.ru', 'NewAdminPass1')).cookie);
+
+console.log('\n▶ Пользователи (админ)');
+p = await page('/users', ADMIN);
+check('/users открывается у админа', p.status === 200 && p.html.includes('Пользователи'), p.status);
+const MGR2 = (await login('manager2@detroid.ru', 'manager123')).cookie;
+p = await page('/users', MGR2);
+check('/users для менеджера → редирект на /leads', p.status === 307 && p.location?.includes('/leads'), `${p.status} ${p.location}`);
+
+r = await action('createUser', [{ name: 'Пётр Новиков', email: 'Manager3@Detroid.ru ', password: 'Manager3Pass', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('создание пользователя (email нормализуется)', r.data?.ok === true && r.data.user.email === 'manager3@detroid.ru', JSON.stringify(r.data));
+r = await action('createUser', [{ name: 'Дубль', email: 'manager3@detroid.ru', password: 'Manager3Pass', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('дубль email — ошибка', r.data?.error === 'Пользователь с таким email уже существует', JSON.stringify(r.data));
+r = await action('createUser', [{ name: 'Плохой', email: 'not-an-email', password: 'Manager3Pass', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('некорректный email — ошибка', r.data?.error === 'Некорректный email', JSON.stringify(r.data));
+r = await action('createUser', [{ name: 'Хакер', email: 'h@detroid.ru', password: 'Manager3Pass', role: 'ADMIN' }], { cookie: MGR2, path: '/users' });
+check('менеджер не может создавать пользователей', r.data?.error === 'Доступно только администратору', JSON.stringify(r.data));
+
+let MGR3 = (await login('manager3@detroid.ru', 'Manager3Pass')).cookie;
+check('новый менеджер может войти', !!MGR3);
+
+const adminId = await userId('admin@detroid.ru');
+const m1 = await userId('manager1@detroid.ru');
+const m2 = await userId('manager2@detroid.ru');
+const m3 = await userId('manager3@detroid.ru');
+
+r = await action('updateUser', [{ id: adminId, name: 'Админ Тестов', email: 'admin@detroid.ru', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('нельзя сменить собственную роль', r.data?.error === 'Нельзя изменить собственную роль', JSON.stringify(r.data));
+r = await action('updateUser', [{ id: m1, name: 'Ирина Соколова', email: 'manager1@detroid.ru', role: 'ADMIN' }], { cookie: ADMIN, path: '/users' });
+check('нельзя сделать админом менеджера с лидами', r.data?.ok === false && String(r.data.error).includes('лид'), JSON.stringify(r.data));
+r = await action('updateUser', [{ id: m3, name: 'Пётр Новиков-Старший', email: 'manager2@detroid.ru', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('нельзя занять чужой email', r.data?.error === 'Пользователь с таким email уже существует', JSON.stringify(r.data));
+r = await action('updateUser', [{ id: m3, name: 'Пётр Новиков-Старший', email: 'petr@detroid.ru', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
+check('редактирование имени и email', r.data?.ok === true && r.data.user.email === 'petr@detroid.ru', JSON.stringify(r.data));
+
+r = await action('resetUserPassword', [{ id: adminId, password: 'Whatever123' }], { cookie: ADMIN, path: '/users' });
+check('админ не сбрасывает свой пароль здесь', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('resetUserPassword', [{ id: m3, password: 'PetrNewPass1' }], { cookie: ADMIN, path: '/users' });
+check('новый пароль сотруднику', r.data?.ok === true, JSON.stringify(r.data));
+p = await page('/leads', MGR3);
+check('сессия сотрудника завершена после сброса', p.status === 307, `${p.status} ${p.location}`);
+MGR3 = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
+check('вход с новым паролем и email', !!MGR3);
+
+console.log('\n▶ Отключение с передачей лидов');
+const MGR1 = (await login('manager1@detroid.ru', 'manager123')).cookie;
+const m1Leads = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m1])).rows[0].count);
+const m2LeadsBefore = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
+r = await action('setUserActive', [{ id: adminId, active: false }], { cookie: ADMIN, path: '/users' });
+check('нельзя отключить себя', r.data?.error === 'Нельзя отключить собственную учётную запись', JSON.stringify(r.data));
+r = await action('setUserActive', [{ id: m1, active: false, transferToId: m1 }], { cookie: ADMIN, path: '/users' });
+check('нельзя передать лиды самому отключаемому', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('setUserActive', [{ id: m1, active: false, transferToId: m2 }], { cookie: ADMIN, path: '/users' });
+check(`отключение + передача ${m1Leads} лидов`, r.data?.ok === true && r.data.transferred === m1Leads && r.data.user.isActive === false, JSON.stringify(r.data));
+const m2LeadsAfter = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
+check('лиды в БД у нового менеджера', m2LeadsAfter === m2LeadsBefore + m1Leads, `${m2LeadsBefore} → ${m2LeadsAfter}`);
+p = await page('/leads', MGR1);
+check('сессия отключённого завершена', p.status === 307, `${p.status} ${p.location}`);
+const l1 = await login('manager1@detroid.ru', 'manager123');
+check('отключённый не может войти', !l1.cookie && String(l1.data?.error).includes('отключена'), JSON.stringify(l1.data));
+
+r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', stage: 'NEW', assignedManagerId: m1 }], { cookie: ADMIN });
+check('нельзя назначить лид отключённому', r.data?.error === 'Менеджер отключён — выберите другого', JSON.stringify(r.data));
+r = await action('createLead', [{ company: 'ООО «Тест-Груз»', phone: '+7 900 000-00-00', dealAmount: 120000, stage: 'NEW', assignedManagerId: m3 }], { cookie: ADMIN });
+check('лид новому менеджеру', r.data?.ok === true && r.data.lead.assignedManager.id === m3, JSON.stringify(r.data));
+const newLeadId = r.data?.lead?.id;
+r = await action('updateLead', [{ id: newLeadId, company: 'ООО «Тест-Груз»', phone: '+7 900 000-00-00', stage: 'CALLBACK', assignedManagerId: m1 }], { cookie: ADMIN });
+check('нельзя переназначить на отключённого', r.data?.error === 'Менеджер отключён — выберите другого', JSON.stringify(r.data));
+r = await action('updateLead', [{ id: newLeadId, company: 'ООО «Тест-Груз»', phone: '+7 900 000-00-00', stage: 'CALLBACK', assignedManagerId: m3 }], { cookie: ADMIN });
+check('редактирование лида (смена этапа)', r.data?.ok === true && r.data.lead.stage === 'CALLBACK', JSON.stringify(r.data));
+
+r = await action('reorderLeads', [[{ stage: 'NEW', ids: [newLeadId] }]], { cookie: MGR2 });
+check('менеджер не двигает чужие лиды', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('deleteLead', [newLeadId], { cookie: MGR2 });
+check('менеджер не удаляет чужие лиды', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('deleteLead', [newLeadId], { cookie: MGR3 });
+check('владелец удаляет свой лид', r.data?.ok === true, JSON.stringify(r.data));
+
+r = await action('setUserActive', [{ id: m1, active: true }], { cookie: ADMIN, path: '/users' });
+check('включение доступа', r.data?.ok === true && r.data.user.isActive === true, JSON.stringify(r.data));
+check('включённый снова входит', !!(await login('manager1@detroid.ru', 'manager123')).cookie);
+
+console.log('\n▶ Страницы');
+p = await page('/leads?manager=' + m2, ADMIN);
+check('фильтр по менеджеру + поиск на доске', p.status === 200 && p.html.includes('Поиск лидов'), p.status);
+p = await page('/leads', ADMIN);
+check('в фильтре менеджеров есть новый сотрудник', p.html.includes('Пётр Новиков-Старший'));
+
+console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);
+await db.end();
+process.exit(failed ? 1 : 0);

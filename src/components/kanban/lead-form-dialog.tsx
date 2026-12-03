@@ -232,12 +232,22 @@ function LeadFormInner({
               required
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
+              {lead && !managers.some((m) => m.id === lead.assignedManager.id) && (
+                <option value={lead.assignedManager.id}>
+                  {`${lead.assignedManager.name} (отключён)`}
+                </option>
+              )}
               {managers.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
               ))}
             </select>
+            {managers.length === 0 && (
+              <p className="text-xs text-destructive">
+                Нет активных менеджеров. Добавьте менеджера в разделе «Пользователи».
+              </p>
+            )}
           </Field>
         ) : (
           <p className="col-span-2 text-xs text-muted-foreground">

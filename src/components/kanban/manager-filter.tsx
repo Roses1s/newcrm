@@ -2,12 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import type { ManagerOption } from "@/lib/types";
 
 export function ManagerFilter({
   managers,
   selectedId,
 }: {
-  managers: { id: string; name: string }[];
+  managers: ManagerOption[];
   selectedId: string | null;
 }) {
   const router = useRouter();
@@ -17,22 +19,22 @@ export function ManagerFilter({
       <Label htmlFor="manager-filter" className="text-sm">
         Менеджер:
       </Label>
-      <select
+      <NativeSelect
         id="manager-filter"
         value={selectedId ?? "all"}
         onChange={(e) => {
           const value = e.target.value;
           router.push(value === "all" ? "/leads" : `/leads?manager=${value}`);
         }}
-        className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="w-auto"
       >
         <option value="all">Все менеджеры</option>
         {managers.map((m) => (
           <option key={m.id} value={m.id}>
-            {m.name}
+            {m.isActive ? m.name : `${m.name} (отключён)`}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   );
 }

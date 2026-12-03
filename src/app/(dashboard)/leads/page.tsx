@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
 import { ManagerFilter } from "@/components/kanban/manager-filter";
-import type { LeadDTO } from "@/lib/types";
+import type { LeadDTO, ManagerOption } from "@/lib/types";
 
 // Всегда рендерим на сервере (данные зависят от сессии и фильтра).
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export default async function LeadsPage({
   searchParams: { manager?: string };
 }) {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/api/auth/logout");
 
   const isAdmin = session.role === "ADMIN";
   // Админ может выбрать конкретного менеджера; иначе видит всех.
@@ -42,12 +42,17 @@ export default async function LeadsPage({
 
   const leads: LeadDTO[] = raw.map(toLeadDTO);
 
-  const managers = isAdmin
+  const managers: ManagerOption[] = isAdmin
     ? await prisma.user.findMany({
         where: { role: "MANAGER" },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true, isActive: true },
+        orderBy: [{ isActive: "desc" }, { name: "asc" }],
       })
     : [];
+  const selectedManagerId =
+    filterManagerId && filterManagerId !== "all" && filterManagerId !== session.userId
+      ? filterManagerId
+      : null;
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -55,24 +60,22 @@ export default async function LeadsPage({
         <div>
           <h1 className="text-2xl font-semibold">Лиды</h1>
           <p className="text-sm text-muted-foreground">
-            Канбан-доска — перетаскивайте карточки между этапами
+            Канбан-доска — перетаскивайте карточки между этапами. «/» — поиск
           </p>
         </div>
         {isAdmin && (
-          <ManagerFilter
-            managers={managers as { id: string; name: string }[]}
-            selectedId={
-              filterManagerId === session.userId ? null : filterManagerId
-            }
-          />
+          <ManagerFilter managers={managers} selectedId={selectedManagerId} />
         )}
       </div>
 
       <div className="min-h-0 flex-1">
         <KanbanBoard
+          // Пересоздаём доску при смене фильтра менеджера.
+          key={selectedManagerId ?? "all"}
           initialLeads={leads}
           isAdmin={isAdmin}
-          managers={managers as { id: string; name: string }[]}
+          managers={managers}
+          managerFilterId={isAdmin ? selectedManagerId : null}
         />
       </div>
     </div>

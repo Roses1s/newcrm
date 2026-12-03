@@ -84,3 +84,24 @@ export interface UpdateLeadInput {
   /** Только для Admin — переназначение менеджера. */
   assignedManagerId?: string;
 }
+
+/** Менеджер в списках выбора (фильтр доски, форма лида). */
+export interface ManagerOption {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+/** Строка таблицы «Пользователи» (только для Admin). */
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  isActive: boolean;
+  leadsCount: number;
+  createdAt: string; // ISO
+}
+
+/** Результат серверного действия. */
+export type ActionResult = { ok: true } | { ok: false; error: string };

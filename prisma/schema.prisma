@@ -1,5 +1,5 @@
 // =====================================================================
-// Prisma schema — CRM «Детройд» (Этап 1)
+// Prisma schema — CRM «Детройд»
 // =====================================================================
 
 generator client {
@@ -41,6 +41,10 @@ model User {
   passwordHash String
   role         Role     @default(MANAGER)
   avatarUrl    String?
+  /// false — учётная запись отключена (вход запрещён, данные сохраняются)
+  isActive     Boolean  @default(true)
+  /// Увеличивается при смене пароля / отключении — старые сессии становятся недействительными
+  sessionVersion Int    @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

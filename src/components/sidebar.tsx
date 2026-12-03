@@ -9,19 +9,28 @@ import {
   BarChart3,
   Settings,
   Truck,
+  UserCog,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { Role } from "@/lib/types";
 
-const NAV = [
+const NAV: {
+  href: string;
+  label: string;
+  icon: typeof LayoutGrid;
+  adminOnly?: boolean;
+}[] = [
   { href: "/leads", label: "Лиды", icon: LayoutGrid },
   { href: "/orders", label: "Заказы", icon: ShoppingCart },
   { href: "/clients", label: "База клиентов", icon: Users },
   { href: "/analytics", label: "Аналитика", icon: BarChart3 },
+  { href: "/users", label: "Пользователи", icon: UserCog, adminOnly: true },
   { href: "/settings", label: "Настройки", icon: Settings },
 ];
 
-export function Sidebar() {
+export function Sidebar({ role }: { role: Role }) {
   const pathname = usePathname();
+  const items = NAV.filter((item) => !item.adminOnly || role === "ADMIN");
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
@@ -36,7 +45,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 px-3 py-2">
-        {NAV.map((item) => {
+        {items.map((item) => {
           const active =
             pathname === item.href || pathname.startsWith(item.href + "/");
           const Icon = item.icon;
@@ -59,7 +68,7 @@ export function Sidebar() {
       </nav>
 
       <div className="px-5 py-4 text-xs text-muted-foreground">
-        Этап 1 · MVP
+        Версия 0.3
       </div>
     </aside>
   );

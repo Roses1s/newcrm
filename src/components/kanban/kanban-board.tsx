@@ -1,38 +1,48 @@
 "use client";
 
-import { useState, useRef, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { Plus } from "lucide-react";
-import {
-  DragDropContext,
-  type DropResult,
-} from "@hello-pangea/dnd";
+import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
+import { Button } from "@/components/ui/button";
 import { STAGES } from "@/lib/constants";
-import type { LeadDTO, LeadStage } from "@/lib/types";
+import {
+  EMPTY_FILTERS,
+  createLeadMatcher,
+  hasActiveFilters,
+  moveWithHidden,
+  type LeadFilters,
+} from "@/lib/lead-filters";
+import type { LeadDTO, LeadStage, ManagerOption } from "@/lib/types";
 import { Column } from "./column";
 import { LeadModal } from "./lead-modal";
 import { LeadFormDialog } from "./lead-form-dialog";
+import { BoardFilters } from "./board-filters";
 import { reorderLeads } from "@/actions/leads";
+
+type Columns = Record<string, LeadDTO[]>;
+
+function buildColumns(leads: LeadDTO[]): Columns {
+  const cols: Columns = {};
+  for (const s of STAGES) cols[s.value] = [];
+  for (const lead of leads) (cols[lead.stage] ||= []).push(lead);
+  for (const s of STAGES) cols[s.value].sort((a, b) => a.position - b.position);
+  return cols;
+}
 
 export function KanbanBoard({
   initialLeads,
   isAdmin,
   managers,
+  managerFilterId,
 }: {
   initialLeads: LeadDTO[];
   isAdmin: boolean;
-  managers: { id: string; name: string }[];
+  managers: ManagerOption[];
+  /** Админ смотрит доску конкретного менеджера (null — все). */
+  managerFilterId: string | null;
 }) {
-  const [columns, setColumns] = useState<Record<string, LeadDTO[]>>(() => {
-    const cols: Record<string, LeadDTO[]> = {};
-    for (const s of STAGES) cols[s.value] = [];
-    for (const lead of initialLeads) {
-      (cols[lead.stage] ||= []).push(lead);
-    }
-    for (const s of STAGES) {
-      cols[s.value].sort((a, b) => a.position - b.position);
-    }
-    return cols;
-  });
+  const [columns, setColumns] = useState<Columns>(() => buildColumns(initialLeads));
+  const [filters, setFilters] = useState<LeadFilters>(EMPTY_FILTERS);
 
   const [selected, setSelected] = useState<LeadDTO | null>(null);
   const [form, setForm] = useState<{
@@ -40,9 +50,33 @@ export function KanbanBoard({
     mode: "create" | "edit";
     lead?: LeadDTO;
   }>({ open: false, mode: "create" });
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const draggingRef = useRef(false);
   const editReturnRef = useRef<LeadDTO | null>(null);
+
+  const filtered = hasActiveFilters(filters);
+
+  // Видимые карточки по колонкам (с учётом поиска и фильтров).
+  const visible = useMemo<Columns>(() => {
+    if (!filtered) return columns;
+    const match = createLeadMatcher(filters);
+    const out: Columns = {};
+    for (const key of Object.keys(columns)) out[key] = columns[key].filter(match);
+    return out;
+  }, [columns, filters, filtered]);
+
+  const totalCount = useMemo(
+    () => Object.values(columns).reduce((acc, list) => acc + list.length, 0),
+    [columns],
+  );
+  const shownCount = useMemo(
+    () => Object.values(visible).reduce((acc, list) => acc + list.length, 0),
+    [visible],
+  );
+
+  // Активные менеджеры — для назначения в форме лида.
+  const activeManagers = useMemo(() => managers.filter((m) => m.isActive), [managers]);
 
   function handleOpen(lead: LeadDTO) {
     // Игнорируем клик, если он произошёл сразу после перетаскивания.
@@ -66,36 +100,39 @@ export function KanbanBoard({
     editReturnRef.current = null;
   }
 
+  function removeFromColumns(prev: Columns, id: string): Columns {
+    const next: Columns = {};
+    for (const k of Object.keys(prev)) next[k] = prev[k].filter((l) => l.id !== id);
+    return next;
+  }
+
   /** Вставляет/обновляет лид в локальном состоянии доски. */
   function upsertLead(lead: LeadDTO) {
     setColumns((prev) => {
-      const next: Record<string, LeadDTO[]> = {};
-      for (const k of Object.keys(prev)) {
-        next[k] = prev[k].filter((l) => l.id !== lead.id);
-      }
-      const col = next[lead.stage] ||= [];
-      const idx = Math.min(lead.position, col.length);
-      col.splice(idx, 0, lead);
+      const next = removeFromColumns(prev, lead.id);
+      const col = (next[lead.stage] ||= []);
+      col.splice(Math.min(lead.position, col.length), 0, lead);
       return next;
     });
   }
 
   function handleFormSaved(lead: LeadDTO) {
     setForm((f) => ({ ...f, open: false }));
+    editReturnRef.current = null;
+
+    // Админ смотрит доску одного менеджера, а лид назначен другому — убираем с доски.
+    if (managerFilterId && lead.assignedManager.id !== managerFilterId) {
+      setColumns((prev) => removeFromColumns(prev, lead.id));
+      setSelected(null);
+      return;
+    }
     upsertLead(lead);
     setSelected(lead);
-    editReturnRef.current = null;
   }
 
   function handleDeleted(id: string) {
     setSelected(null);
-    setColumns((prev) => {
-      const next: Record<string, LeadDTO[]> = {};
-      for (const k of Object.keys(prev)) {
-        next[k] = prev[k].filter((l) => l.id !== id);
-      }
-      return next;
-    });
+    setColumns((prev) => removeFromColumns(prev, id));
   }
 
   function onDragEnd(result: DropResult) {
@@ -113,62 +150,80 @@ export function KanbanBoard({
       draggingRef.current = false;
     }, 150);
 
-    setColumns((prev) => {
-      const next: Record<string, LeadDTO[]> = { ...prev };
-      const sourceItems = Array.from(next[source.droppableId]);
-      const [moved] = sourceItems.splice(source.index, 1);
+    const sameColumn = source.droppableId === destination.droppableId;
+    const moved = moveWithHidden({
+      fullSource: columns[source.droppableId],
+      fullDest: columns[destination.droppableId],
+      sameColumn,
+      visibleSource: visible[source.droppableId],
+      visibleDest: visible[destination.droppableId],
+      sourceIndex: source.index,
+      destIndex: destination.index,
+    });
 
-      const destItems =
-        source.droppableId === destination.droppableId
-          ? sourceItems
-          : Array.from(next[destination.droppableId]);
+    const next: Columns = { ...columns };
+    next[source.droppableId] = moved.source;
+    next[destination.droppableId] = moved.dest;
 
-      destItems.splice(destination.index, 0, moved);
+    // Обновляем этап у перенесённой карточки (для поиска/формы редактирования).
+    const destStage = destination.droppableId as LeadStage;
+    next[destination.droppableId] = next[destination.droppableId].map((l, index) =>
+      l.stage === destStage && l.position === index ? l : { ...l, stage: destStage, position: index },
+    );
+    if (!sameColumn) {
+      next[source.droppableId] = next[source.droppableId].map((l, index) =>
+        l.position === index ? l : { ...l, position: index },
+      );
+    }
 
-      next[source.droppableId] = sourceItems;
-      next[destination.droppableId] = destItems;
+    const previous = columns;
+    setColumns(next);
+    setSaveError(null);
 
-      // Формируем обновления для БД (затронутые колонки).
-      const updates: { stage: LeadStage; ids: string[] }[] = [];
-      if (source.droppableId !== destination.droppableId) {
-        updates.push({
-          stage: source.droppableId as LeadStage,
-          ids: next[source.droppableId].map((l) => l.id),
-        });
-      }
+    // Сохраняем в БД полный порядок затронутых колонок.
+    const updates: { stage: LeadStage; ids: string[] }[] = [];
+    if (!sameColumn) {
       updates.push({
-        stage: destination.droppableId as LeadStage,
-        ids: next[destination.droppableId].map((l) => l.id),
+        stage: source.droppableId as LeadStage,
+        ids: next[source.droppableId].map((l) => l.id),
       });
+    }
+    updates.push({ stage: destStage, ids: next[destination.droppableId].map((l) => l.id) });
 
-      startTransition(async () => {
-        await reorderLeads(updates);
-      });
-
-      return next;
+    startTransition(async () => {
+      const res = await reorderLeads(updates);
+      if (!res.ok) {
+        // Откатываем, если сервер отказал.
+        setColumns(previous);
+        setSaveError(res.error ?? "Не удалось сохранить порядок");
+      }
     });
   }
 
   return (
-    <>
-      <div className="mb-3 flex justify-end">
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
-        >
+    <div className="flex h-full flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BoardFilters
+          filters={filters}
+          onChange={setFilters}
+          shown={shownCount}
+          total={totalCount}
+        />
+        <Button onClick={openCreate}>
           <Plus className="h-4 w-4" />
           Создать лид
-        </button>
+        </Button>
       </div>
 
       <DragDropContext onDragEnd={onDragEnd}>
-        <div className="kanban-scroll flex h-full gap-4 overflow-x-auto pb-3">
+        <div className="kanban-scroll flex min-h-0 flex-1 gap-4 overflow-x-auto pb-3">
           {STAGES.map((stage) => (
             <Column
               key={stage.value}
               stage={stage}
-              leads={columns[stage.value]}
+              leads={visible[stage.value]}
+              totalCount={columns[stage.value].length}
+              filtered={filtered}
               isAdmin={isAdmin}
               onOpen={handleOpen}
             />
@@ -188,7 +243,7 @@ export function KanbanBoard({
         mode={form.mode}
         lead={form.lead}
         isAdmin={isAdmin}
-        managers={managers}
+        managers={activeManagers}
         onSaved={handleFormSaved}
         onCancel={handleFormCancelled}
       />
@@ -198,6 +253,15 @@ export function KanbanBoard({
           Сохранение…
         </div>
       )}
-    </>
+      {saveError && !pending && (
+        <button
+          type="button"
+          onClick={() => setSaveError(null)}
+          className="fixed bottom-4 right-4 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground shadow-lg"
+        >
+          {saveError} ✕
+        </button>
+      )}
+    </div>
   );
 }

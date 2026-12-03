@@ -124,10 +124,13 @@ export async function createLead(
     }
     const mgr = await prisma.user.findUnique({
       where: { id: input.assignedManagerId },
-      select: { role: true },
+      select: { role: true, isActive: true },
     });
     if (!mgr || mgr.role !== "MANAGER") {
       return { ok: false, error: "Указанный пользователь не является менеджером" };
+    }
+    if (!mgr.isActive) {
+      return { ok: false, error: "Менеджер отключён — выберите другого" };
     }
     assignedManagerId = input.assignedManagerId;
   }
@@ -189,12 +192,22 @@ export async function updateLead(
 
   // Назначение менеджера (только Admin)
   let assignedManagerId = existing.assignedManagerId;
-  if (session.role === "ADMIN" && input.assignedManagerId) {
+  if (
+    session.role === "ADMIN" &&
+    input.assignedManagerId &&
+    input.assignedManagerId !== existing.assignedManagerId
+  ) {
     const mgr = await prisma.user.findUnique({
       where: { id: input.assignedManagerId },
-      select: { role: true },
+      select: { role: true, isActive: true },
     });
-    if (mgr && mgr.role === "MANAGER") assignedManagerId = input.assignedManagerId;
+    if (!mgr || mgr.role !== "MANAGER") {
+      return { ok: false, error: "Указанный пользователь не является менеджером" };
+    }
+    if (!mgr.isActive) {
+      return { ok: false, error: "Менеджер отключён — выберите другого" };
+    }
+    assignedManagerId = input.assignedManagerId;
   }
 
   const stage = (input.stage || existing.stage) as LeadStage;

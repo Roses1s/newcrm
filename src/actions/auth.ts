@@ -7,7 +7,6 @@ import {
   clearSessionCookie,
   verifyPassword,
 } from "@/lib/auth";
-import type { Role } from "@/lib/types";
 
 export async function login(
   formData: FormData,
@@ -23,13 +22,11 @@ export async function login(
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     return { error: "Неверный email или пароль" };
   }
+  if (!user.isActive) {
+    return { error: "Учётная запись отключена. Обратитесь к администратору." };
+  }
 
-  await createSessionCookie({
-    userId: user.id,
-    role: user.role as Role,
-    name: user.name,
-    email: user.email,
-  });
+  await createSessionCookie({ userId: user.id, sv: user.sessionVersion });
 
   redirect("/leads");
 }
