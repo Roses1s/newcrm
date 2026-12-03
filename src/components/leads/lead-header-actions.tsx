@@ -9,6 +9,7 @@ import { PriorityStars } from "@/components/priority-stars";
 import { stageDot } from "@/lib/constants";
 import { deleteLead, setLeadPriority, setLeadStage } from "@/actions/leads";
 import type { LeadDTO, StageDTO } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
 
 /** Приоритет (звёзды) в шапке страницы лида. */
 export function LeadPriorityControl({ leadId, priority }: { leadId: string; priority: number }) {
@@ -24,7 +25,7 @@ export function LeadPriorityControl({ leadId, priority }: { leadId: string; prio
     setValue(next);
     setError(null);
     startTransition(async () => {
-      const res = await setLeadPriority(leadId, next);
+      const res = await safe(setLeadPriority)(leadId, next);
       if (!res.ok) {
         setValue(prev);
         setError(res.error ?? "Не удалось сохранить приоритет");
@@ -59,7 +60,7 @@ export function LeadHeaderActions({ lead, stages }: { lead: LeadDTO; stages: Sta
     setStageId(next);
     setError(null);
     startTransition(async () => {
-      const res = await setLeadStage(lead.id, next);
+      const res = await safe(setLeadStage)(lead.id, next);
       if (!res.ok) {
         setStageId(prev);
         setError(res.error ?? "Не удалось сменить этап");
@@ -72,7 +73,7 @@ export function LeadHeaderActions({ lead, stages }: { lead: LeadDTO; stages: Sta
   function doDelete() {
     setError(null);
     startTransition(async () => {
-      const res = await deleteLead(lead.id);
+      const res = await safe(deleteLead)(lead.id);
       if (res.ok) {
         router.push("/leads");
         router.refresh();

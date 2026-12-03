@@ -18,6 +18,7 @@ import { changePassword, updateProfile } from "@/actions/profile";
 import { ROLE_LABELS } from "@/lib/constants";
 import { MIN_PASSWORD_LENGTH } from "@/lib/validation";
 import type { SessionUser } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
 
 export function ProfileForms({ user }: { user: SessionUser }) {
   return (
@@ -40,7 +41,7 @@ function ProfileInfoCard({ user }: { user: SessionUser }) {
     setError(null);
     setSaved(false);
     startTransition(async () => {
-      const res = await updateProfile({ name });
+      const res = await safe(updateProfile)({ name });
       if (res.ok) {
         setSaved(true);
         router.refresh();
@@ -129,7 +130,7 @@ function PasswordCard() {
     }
 
     startTransition(async () => {
-      const res = await changePassword({ currentPassword: current, newPassword: next });
+      const res = await safe(changePassword)({ currentPassword: current, newPassword: next });
       if (res.ok) {
         setSuccess(true);
         setCurrent("");

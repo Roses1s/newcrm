@@ -131,7 +131,6 @@ DB_USER=crm_user
 DB_PASSWORD=$(openssl rand -hex 24)
 DB_NAME=crmdetroid
 JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
-NEXT_PUBLIC_APP_URL=https://${DOMAIN}
 EOF
   echo "    .env создан со случайными паролями"
 else
@@ -214,18 +213,8 @@ else
 fi
 
 if [ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
-  # Боевой HTTPS-конфиг из репозитория с подстановкой домена
-  sed -e "s/www\.crmdetroid\.ru/__WWW__/g" \
-      -e "s/crmdetroid\.ru/${DOMAIN}/g" \
-      -e "s/__WWW__/$( [ "${WITH_WWW}" = "1" ] && echo "www.${DOMAIN}" )/g" \
-      "${APP_DIR}/nginx/crmdetroid.conf" > "${NGINX_SITE}"
-  # Nginx >= 1.25.1: "listen ... http2" устарел, используем "http2 on;"
-  NGINX_VER=$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  if [ -n "${NGINX_VER}" ] && dpkg --compare-versions "${NGINX_VER}" ge 1.25.1; then
-    sed -i -e 's/listen 443 ssl http2;/listen 443 ssl;\n    http2 on;/' "${NGINX_SITE}"
-  fi
-  ln -sf "${NGINX_SITE}" /etc/nginx/sites-enabled/crmdetroid.conf
-  nginx -t && systemctl reload nginx
+  # Боевой HTTPS-конфиг из репозитория (с подстановкой домена и проверкой).
+  DOMAIN="${DOMAIN}" WITH_WWW="${WITH_WWW}" bash "${APP_DIR}/scripts/update-nginx.sh"
   systemctl enable --now certbot.timer 2>/dev/null || true
   URL="https://${DOMAIN}"
 else

@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { safe } from "@/lib/safe-action";
 
 export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export default function LoginPage() {
     setPending(true);
     setError(null);
     const formData = new FormData(e.currentTarget);
-    const res = await login(formData);
+    const res = await safe(login)(formData);
     // При успехе login выполняет redirect (навигация произойдёт автоматически).
     if (res?.error) {
       setError(res.error);

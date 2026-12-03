@@ -38,7 +38,7 @@ for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/user
     ACTIONS[m[2]] = m[1];
   }
 }
-const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder',
+const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
@@ -82,14 +82,18 @@ async function action(name, args, { cookie, path = '/leads' } = {}) {
   return { status: res.status, data, cookie: cookieFrom(res), redirect: res.headers.get('x-action-redirect'), raw: text };
 }
 
-async function login(email, password) {
+// Каждый вход — со «своего» IP (X-Real-IP, как от Nginx), чтобы повторные
+// прогоны теста не упирались в ограничение неудачных попыток входа.
+const randomIp = () => `10.${1 + Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
+
+async function login(email, password, ip = randomIp()) {
   const fd = new FormData();
   fd.append('1_email', email);
   fd.append('1_password', password);
   fd.append('0', '["$K1"]');
   const res = await fetch(BASE + '/login', {
     method: 'POST', redirect: 'manual',
-    headers: { 'Next-Action': ACTIONS.login, Accept: 'text/x-component' },
+    headers: { 'Next-Action': ACTIONS.login, Accept: 'text/x-component', 'X-Real-IP': ip },
     body: fd,
   });
   const text = await res.text();
@@ -764,6 +768,70 @@ check('/users без удалённых', p.status === 200 && !p.html.includes('
 const MGR3d = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
 p = await page('/leads', MGR3d);
 check(`новый владелец видит переданные лиды (${m3Name})`, p.status === 200 && p.html.includes('СтройГрупп'), p.status);
+
+// ===========================================================================
+console.log('\n▶ Безопасность');
+let hres = await fetch(BASE + '/login');
+check('X-Frame-Options: DENY', hres.headers.get('x-frame-options') === 'DENY', hres.headers.get('x-frame-options'));
+check('X-Content-Type-Options: nosniff', hres.headers.get('x-content-type-options') === 'nosniff');
+check('Referrer-Policy: same-origin', hres.headers.get('referrer-policy') === 'same-origin');
+check('Permissions-Policy запрещает камеру/микрофон', (hres.headers.get('permissions-policy') ?? '').includes('camera=()'));
+check('нет заголовка X-Powered-By', !hres.headers.get('x-powered-by'));
+
+// Ограничение неудачных попыток входа
+const ipA = randomIp();
+const MSG_BAD = 'Неверный email или пароль';
+let lim;
+for (let i = 1; i <= 5; i++) lim = await login('admin@detroid.ru', 'wrong-' + i, ipA);
+check('5 неверных паролей — обычная ошибка', lim.data?.error === MSG_BAD, JSON.stringify(lim.data));
+lim = await login('admin@detroid.ru', 'NewAdminPass1', ipA);
+check('6-я попытка (даже с верным паролем) — блокировка', !lim.cookie && /Слишком много неудачных попыток/.test(lim.data?.error ?? ''), JSON.stringify(lim.data));
+lim = await login('petr@detroid.ru', 'PetrNewPass1', ipA);
+check('с того же IP другой пользователь входит', !!lim.cookie, JSON.stringify(lim.data));
+lim = await login('admin@detroid.ru', 'NewAdminPass1');
+check('с другого IP заблокированный email входит', !!lim.cookie, JSON.stringify(lim.data));
+lim = await login('nobody-' + Date.now() + '@detroid.ru', 'whatever1', ipA);
+check('несуществующий email — та же ошибка', lim.data?.error === MSG_BAD, JSON.stringify(lim.data));
+
+const ipB = randomIp();
+for (let i = 1; i <= 20; i++) await login(`ghost${i}-${Date.now()}@detroid.ru`, 'wrong-pass', ipB);
+lim = await login('petr@detroid.ru', 'PetrNewPass1', ipB);
+check('20 неудач с одного IP — IP заблокирован', !lim.cookie && /Слишком много/.test(lim.data?.error ?? ''), JSON.stringify(lim.data));
+
+// Выход отзывает сессию
+const devA = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
+const devB = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
+check('два входа — две cookie', !!devA && !!devB && devA !== devB);
+r = await action('logout', [], { cookie: devA });
+check('logout → редирект на /login', (r.redirect ?? '').includes('/login'), `${r.status} ${r.redirect}`);
+p = await page('/leads', devA);
+check('после выхода скопированная cookie не работает', p.status === 307 && (p.location ?? '').includes('/api/auth/logout'), `${p.status} ${p.location}`);
+p = await page('/leads', devB);
+check('на втором устройстве сессия жива', p.status === 200, p.status);
+check('отозванная сессия записана в БД', Number((await db.query('select count(*) from "RevokedSession"')).rows[0].count) >= 1);
+
+// Ограничения длины полей лида
+const anyLead = (await db.query('select id from "Lead" order by "createdAt" limit 1')).rows[0].id;
+r = await action('updateLead', [{ id: anyLead, company: 'Я'.repeat(201) }], { cookie: ADMIN });
+check('компания длиннее 200 — ошибка', r.data?.ok === false && /не длиннее 200/.test(r.data.error), JSON.stringify(r.data));
+r = await action('updateLead', [{ id: anyLead, phone: '1'.repeat(51) }], { cookie: ADMIN });
+check('телефон длиннее 50 — ошибка', r.data?.ok === false && /не длиннее 50/.test(r.data.error), JSON.stringify(r.data));
+r = await action('updateLead', [{ id: anyLead, contactName: 'Б'.repeat(121) }], { cookie: ADMIN });
+check('контакт длиннее 120 — ошибка', r.data?.ok === false && /не длиннее 120/.test(r.data.error), JSON.stringify(r.data));
+
+// Доска не загружает тексты примечаний
+const marker = 'секретная-заметка-' + Date.now();
+r = await action('addComment', [anyLead, marker, []], { cookie: ADMIN, path: '/leads/' + anyLead });
+check('примечание добавлено', r.data?.ok === true, JSON.stringify(r.data));
+p = await page('/leads', ADMIN);
+check('на доске нет текстов примечаний', p.status === 200 && !p.html.includes(marker), p.status);
+p = await page('/leads/' + anyLead, ADMIN);
+check('на странице лида примечание есть', p.status === 200 && p.html.includes(marker), p.status);
+
+// Страница 404 на русском
+const nf = await fetch(BASE + '/leads/no-such-lead', { headers: { Cookie: ADMIN } });
+const nfHtml = await nf.text();
+check('несуществующий лид — 404 «Страница не найдена»', nf.status === 404 && nfHtml.includes('Страница не найдена'), nf.status);
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);
 await db.end();

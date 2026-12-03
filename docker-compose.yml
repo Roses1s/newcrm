@@ -3,13 +3,22 @@
 # Nginx + Certbot настраиваются отдельно на хосте (см. scripts/server-setup.sh)
 # Значения берутся из файла .env рядом с этим файлом.
 # ---------------------------------------------------------------------------
+
+# Ротация логов контейнеров: не больше 3 файлов по 10 МБ на контейнер,
+# иначе логи со временем занимают весь диск.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-crm_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-crm_password}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       POSTGRES_DB: ${DB_NAME:-crmdetroid}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -18,6 +27,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *default-logging
 
   app:
     build: .
@@ -26,7 +36,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${DB_USER:-crm_user}:${DB_PASSWORD:-crm_password}@db:5432/${DB_NAME:-crmdetroid}?schema=public
+      DATABASE_URL: postgresql://${DB_USER:-crm_user}:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@db:5432/${DB_NAME:-crmdetroid}?schema=public
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       NODE_ENV: production
       PORT: "3000"
@@ -37,6 +47,21 @@ services:
     # Публикуем только на localhost — доступ будет через Nginx на хосте
     ports:
       - "127.0.0.1:3000:3000"
+    # Проверка, что приложение отвечает (статус виден в `docker compose ps`).
+    # Первый старт включает синхронизацию схемы БД — даём на него до 3 минут.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging: *default-logging
 
 volumes:
   pgdata:

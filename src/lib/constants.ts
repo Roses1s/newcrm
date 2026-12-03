@@ -20,6 +20,9 @@ export function stageDot(color: string | null | undefined): string {
 
 /** Максимальная длина названия этапа. */
 export const MAX_STAGE_NAME = 40;
+
+/** Максимальная длина полей лида (символов). */
+export const LEAD_LIMITS = { company: 200, contactName: 120, phone: 50 } as const;
 /** Максимальный приоритет (звёзд). */
 export const MAX_PRIORITY = 3;
 

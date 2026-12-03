@@ -3,19 +3,11 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
+import { getJwtSecret } from "@/lib/jwt-secret";
 import type { Role, SessionUser } from "@/lib/types";
 
 const SESSION_COOKIE = "session";
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 дней
-
-function getSecret(): Uint8Array {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    // На продакшене обязательно задайте JWT_SECRET в .env
-    console.warn("⚠️  JWT_SECRET не задан — используется значение по умолчанию (небезопасно!).");
-  }
-  return new TextEncoder().encode(secret || "insecure-dev-secret-change-me");
-}
 
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 10);
@@ -28,11 +20,24 @@ export async function verifyPassword(
   return bcrypt.compare(password, hash);
 }
 
+/** Хэш-пустышка: проверка для несуществующего email занимает столько же времени. */
+const DUMMY_HASH = "$2a$10$JJ6SSa3GmKDi2s1TxzzG/.EfNzOmsJHp0NsdsiwDAWPPso2.XHkP.";
+
+/** Сравнение с хэшем-пустышкой (вход с несуществующим email). Всегда false. */
+export async function verifyDummyPassword(password: string): Promise<false> {
+  await bcrypt.compare(password, DUMMY_HASH);
+  return false;
+}
+
 /** Содержимое JWT в cookie. */
 interface TokenPayload {
   userId: string;
   /** Версия сессии пользователя на момент входа. */
   sv: number;
+  /** Идентификатор сессии — по нему сессия отзывается при выходе. */
+  jti?: string;
+  /** Срок действия (секунды Unix). */
+  exp?: number;
 }
 
 /** Данные сессии — всегда актуальные (из БД). */
@@ -43,22 +48,25 @@ export interface SessionPayload {
   email: string;
 }
 
-async function signSession(payload: TokenPayload): Promise<string> {
-  return new SignJWT({ ...payload })
+async function signSession(payload: { userId: string; sv: number }): Promise<string> {
+  return new SignJWT({ userId: payload.userId, sv: payload.sv })
     .setProtectedHeader({ alg: "HS256" })
+    .setJti(crypto.randomUUID())
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(getSecret());
+    .sign(getJwtSecret());
 }
 
 async function verifyToken(token: string): Promise<TokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getSecret());
+    const { payload } = await jwtVerify(token, getJwtSecret());
     if (!payload.userId) return null;
     return {
       userId: String(payload.userId),
       // Токены, выданные до появления версий сессий, считаем версией 0.
       sv: Number(payload.sv ?? 0),
+      jti: typeof payload.jti === "string" ? payload.jti : undefined,
+      exp: typeof payload.exp === "number" ? payload.exp : undefined,
     };
   } catch {
     return null;
@@ -76,7 +84,7 @@ function isHttpsRequest(): boolean {
   return proto ? proto.split(",")[0].trim() === "https" : true;
 }
 
-export async function createSessionCookie(payload: TokenPayload) {
+export async function createSessionCookie(payload: { userId: string; sv: number }) {
   const token = await signSession(payload);
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -92,6 +100,26 @@ export function clearSessionCookie() {
 }
 
 /**
+ * Выход: текущая сессия заносится в список отозванных — даже если cookie
+ * успели скопировать, она больше не действует. Другие устройства
+ * пользователя остаются в системе.
+ */
+export async function revokeCurrentSession(): Promise<void> {
+  const token = cookies().get(SESSION_COOKIE)?.value;
+  const payload = token ? await verifyToken(token) : null;
+  if (!payload?.jti) return;
+  const { prisma } = await import("@/lib/db");
+  const expiresAt = new Date((payload.exp ?? Math.floor(Date.now() / 1000) + MAX_AGE) * 1000);
+  await prisma.revokedSession.upsert({
+    where: { jti: payload.jti },
+    create: { jti: payload.jti, expiresAt },
+    update: {},
+  });
+  // Заодно чистим записи об истёкших сессиях — они уже не нужны.
+  await prisma.revokedSession.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+}
+
+/**
  * Проверяет cookie и сверяет её с БД: пользователь существует, активен и
  * версия сессии совпадает (после смены пароля / отключения старые сессии
  * недействительны). Результат кешируется в пределах одного запроса.
@@ -103,18 +131,24 @@ const loadSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!payload) return null;
 
   const { prisma } = await import("@/lib/db");
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      avatarUrl: true,
-      isActive: true,
-      sessionVersion: true,
-    },
-  });
+  const [user, revoked] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        avatarUrl: true,
+        isActive: true,
+        sessionVersion: true,
+      },
+    }),
+    payload.jti
+      ? prisma.revokedSession.findUnique({ where: { jti: payload.jti }, select: { jti: true } })
+      : null,
+  ]);
+  if (revoked) return null;
   if (!user || !user.isActive || user.sessionVersion !== payload.sv) return null;
 
   return {

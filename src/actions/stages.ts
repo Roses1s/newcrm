@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
 import { MAX_STAGE_NAME } from "@/lib/constants";
 import { logStageChanges } from "@/lib/lead-events";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/prisma-errors";
 import { ensureManagerStages, normStageName } from "@/lib/stages";
 import { STAGE_COLOR_KEYS } from "../../prisma/stages-core";
 import type { StageDTO } from "@/lib/types";
@@ -16,6 +17,9 @@ import type { StageDTO } from "@/lib/types";
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 const MAX_STAGES = 30;
+
+/** В удаляемом этапе оказались лиды, а этап для переноса не выбран. */
+class StageNotEmpty extends Error {}
 
 /** Чьи этапы меняем: менеджер — свои; админ — указанного менеджера. */
 async function resolveOwner(
@@ -89,10 +93,16 @@ export async function createStage(input: {
     ? input.color
     : STAGE_COLOR_KEYS[stages.length % STAGE_COLOR_KEYS.length];
   const position = stages.length ? Math.max(...stages.map((s) => s.position)) + 1 : 0;
-  const stage = await prisma.stage.create({
-    data: { ownerId, name, color, position },
-    select: { id: true, name: true, color: true, position: true, ownerId: true },
-  });
+  let stage: StageDTO;
+  try {
+    stage = await prisma.stage.create({
+      data: { ownerId, name, color, position },
+      select: { id: true, name: true, color: true, position: true, ownerId: true },
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: false, error: `Этап «${name}» уже есть` };
+    throw e;
+  }
   revalidateBoards();
   return { ok: true, stage };
 }
@@ -111,19 +121,24 @@ export async function renameStage(stageId: string, rawName: string): Promise<Res
     return { ok: false, error: `Этап «${name}» уже есть` };
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.stage.update({ where: { id: stage.id }, data: { name } });
-    const leads = await tx.lead.findMany({ where: { stageId: stage.id }, select: { id: true } });
-    if (leads.length) {
-      await tx.leadEvent.createMany({
-        data: leads.map((l) => ({
-          leadId: l.id,
-          authorId: session.userId,
-          text: `Этап «${stage.name}» переименован в «${name}»`,
-        })),
-      });
-    }
-  });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.stage.update({ where: { id: stage.id }, data: { name } });
+      const leads = await tx.lead.findMany({ where: { stageId: stage.id }, select: { id: true } });
+      if (leads.length) {
+        await tx.leadEvent.createMany({
+          data: leads.map((l) => ({
+            leadId: l.id,
+            authorId: session.userId,
+            text: `Этап «${stage.name}» переименован в «${name}»`,
+          })),
+        });
+      }
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: false, error: `Этап «${name}» уже есть` };
+    throw e;
+  }
   revalidateBoards();
   return { ok: true };
 }
@@ -196,34 +211,51 @@ export async function deleteStage(stageId: string, targetStageId?: string | null
     target = t;
   }
 
-  await prisma.$transaction(async (tx) => {
-    if (target && leads.length) {
-      const base = await tx.lead.count({ where: { stageId: target.id } });
-      for (let i = 0; i < leads.length; i++) {
-        await tx.lead.update({
-          where: { id: leads[i].id },
-          data: { stageId: target.id, position: base + i },
-        });
+  let moved: { id: string }[] = [];
+  try {
+    moved = await prisma.$transaction(async (tx) => {
+      // Список перечитываем внутри транзакции: лид могли добавить в этап
+      // уже после открытия диалога.
+      const inStage = await tx.lead.findMany({
+        where: { stageId: stage.id },
+        select: { id: true },
+        orderBy: { position: "asc" },
+      });
+      if (inStage.length && !target) throw new StageNotEmpty();
+      if (target && inStage.length) {
+        const base = await tx.lead.count({ where: { stageId: target.id } });
+        for (let i = 0; i < inStage.length; i++) {
+          await tx.lead.update({
+            where: { id: inStage[i].id },
+            data: { stageId: target.id, position: base + i },
+          });
+        }
+        await logStageChanges(
+          tx,
+          session.userId,
+          inStage.map((l) => ({ leadId: l.id, from: `${stage.name} (удалён)`, to: target!.name })),
+        );
       }
-      await logStageChanges(
-        tx,
-        session.userId,
-        leads.map((l) => ({ leadId: l.id, from: `${stage.name} (удалён)`, to: target!.name })),
-      );
-    }
-    await tx.stage.delete({ where: { id: stage.id } });
-    // Сжимаем позиции оставшихся колонок.
-    const rest = await tx.stage.findMany({
-      where: { ownerId: stage.ownerId },
-      orderBy: { position: "asc" },
-      select: { id: true },
+      await tx.stage.delete({ where: { id: stage.id } });
+      // Сжимаем позиции оставшихся колонок.
+      const rest = await tx.stage.findMany({
+        where: { ownerId: stage.ownerId },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      for (let i = 0; i < rest.length; i++) {
+        await tx.stage.update({ where: { id: rest[i].id }, data: { position: i } });
+      }
+      return inStage;
     });
-    for (let i = 0; i < rest.length; i++) {
-      await tx.stage.update({ where: { id: rest[i].id }, data: { position: i } });
+  } catch (e) {
+    if (e instanceof StageNotEmpty || isForeignKeyViolation(e)) {
+      return { ok: false, error: "В этапе появились лиды — обновите страницу и выберите, куда их перенести" };
     }
-  });
+    throw e;
+  }
 
   revalidateBoards();
-  for (const l of leads) revalidatePath(`/leads/${l.id}`);
-  return { ok: true, moved: leads.length };
+  for (const l of moved) revalidatePath(`/leads/${l.id}`);
+  return { ok: true, moved: moved.length };
 }

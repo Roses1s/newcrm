@@ -103,7 +103,12 @@ export function Header({ user }: { user: SessionUser }) {
                 Профиль
               </Link>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => logout()}>
+            <DropdownMenuItem
+              onClick={() =>
+                // Если сервер не ответил — всё равно выходим (сброс cookie).
+                logout().catch(() => window.location.assign("/api/auth/logout"))
+              }
+            >
               <LogOut className="mr-2 h-4 w-4" />
               Выйти
             </DropdownMenuItem>

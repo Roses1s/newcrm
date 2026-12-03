@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { updateLead } from "@/actions/leads";
 import { APP_TIME_ZONE, cn, formatDay } from "@/lib/utils";
 import type { LeadDTO, ManagerOption, UpdateLeadInput } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
+import { LEAD_LIMITS } from "@/lib/constants";
 
 type Editable = "company" | "contactName" | "phone" | "nextCallDate" | "assignedManagerId";
 
@@ -68,7 +70,7 @@ export function LeadInfoCard({
 
     setError(null);
     startTransition(async () => {
-      const res = await updateLead(input);
+      const res = await safe(updateLead)(input);
       if (!res.ok || !res.lead) {
         setError(res.error ?? "Не удалось сохранить");
         return;
@@ -311,7 +313,7 @@ function InlineField({
               value={draft}
               disabled={pending}
               aria-label={label}
-              maxLength={200}
+              maxLength={field in LEAD_LIMITS ? LEAD_LIMITS[field as keyof typeof LEAD_LIMITS] : 200}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
               onBlur={onBlur}

@@ -1,5 +1,4 @@
 import type {
-  CommentDTO,
   LeadDTO,
   OrderDTO,
   OrderStatus,
@@ -12,10 +11,8 @@ export const LEAD_INCLUDE = {
     select: { id: true, name: true, email: true, role: true, avatarUrl: true },
   },
   stage: { select: { id: true, name: true, color: true } },
-  comments: {
-    include: { author: { select: { id: true, name: true } } },
-    orderBy: { createdAt: "asc" as const },
-  },
+  // Примечания чаттера сюда не входят: доска их не показывает, а страница
+  // лида загружает ленту отдельно (src/lib/lead-feed.ts).
   _count: { select: { orders: true } },
 };
 
@@ -33,7 +30,7 @@ export const ORDER_INCLUDE = {
   createdBy: { select: { id: true, name: true } },
 };
 
-/** Форма ответа Prisma с включёнными assignedManager и comments. */
+/** Форма ответа Prisma с LEAD_INCLUDE. */
 export type LeadWithRelations = {
   id: string;
   company: string;
@@ -48,13 +45,6 @@ export type LeadWithRelations = {
   budget: string | null;
   nextCallDate?: Date | string | null;
   assignedManager: UserSummary;
-  comments: {
-    id: string;
-    text: string;
-    createdAt: Date | string;
-    author: { id: string; name: string } | null;
-    authorName?: string | null;
-  }[];
   _count?: { orders: number };
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -74,13 +64,6 @@ function iso(value: Date | string): string {
 }
 
 export function toLeadDTO(l: LeadWithRelations): LeadDTO {
-  const comments: CommentDTO[] = l.comments.map((c) => ({
-    id: c.id,
-    text: c.text,
-    createdAt: iso(c.createdAt),
-    author: authorOrDeleted(c.author, c.authorName),
-  }));
-
   return {
     id: l.id,
     company: l.company,
@@ -96,7 +79,6 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     budget: l.budget,
     nextCallDate: day(l.nextCallDate ?? null),
     assignedManager: l.assignedManager,
-    comments,
     ordersCount: l._count?.orders ?? 0,
     createdAt: iso(l.createdAt),
     updatedAt: iso(l.updatedAt),

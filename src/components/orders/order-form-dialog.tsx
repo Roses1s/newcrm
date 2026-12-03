@@ -19,6 +19,7 @@ import { parseNumberInput, splitRoute } from "@/lib/order-filters";
 import { formatMoney } from "@/lib/utils";
 import { createOrder, updateOrder } from "@/actions/orders";
 import type { LeadOption, OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
 
 /**
  * Форма заявки.
@@ -165,8 +166,8 @@ function OrderFormInner({
     startTransition(async () => {
       const res =
         mode === "edit" && order
-          ? await updateOrder(order.id, payload)
-          : await createOrder(selectedLead!.id, payload);
+          ? await safe(updateOrder)(order.id, payload)
+          : await safe(createOrder)(selectedLead!.id, payload);
       if (res.ok) onSaved(res.order);
       else setError(res.error);
     });

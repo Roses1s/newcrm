@@ -39,3 +39,6 @@ next-env.d.ts
 
 # файлы чаттера (локальный запуск)
 /uploads/
+
+# резервные копии БД (scripts/deploy.sh)
+/backups/

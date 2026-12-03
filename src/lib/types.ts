@@ -51,17 +51,6 @@ export interface UserSummary {
   avatarUrl: string | null;
 }
 
-export interface CommentDTO {
-  id: string;
-  text: string;
-  createdAt: string; // ISO
-  /** id = null — автор удалён (name = «Имя (удалён)»). */
-  author: {
-    id: string | null;
-    name: string;
-  };
-}
-
 export interface LeadDTO {
   id: string;
   company: string;
@@ -78,7 +67,6 @@ export interface LeadDTO {
   /** Дата следующего звонка «YYYY-MM-DD» или null. */
   nextCallDate: string | null;
   assignedManager: UserSummary;
-  comments: CommentDTO[];
   /** Количество заявок по лиду. */
   ordersCount: number;
   createdAt: string;

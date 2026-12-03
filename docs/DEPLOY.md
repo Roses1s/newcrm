@@ -134,9 +134,10 @@ DOMAIN=crmdetroid.ru CERTBOT_EMAIL=ваш@email.ru bash server-setup.sh
 ```bash
 su - crm
 cd ~/newcrm
-./scripts/set-password.sh admin@detroid.ru    'НовыйСложныйПароль1'
-./scripts/set-password.sh manager1@detroid.ru 'ДругойПароль2'
-./scripts/set-password.sh manager2@detroid.ru 'ЕщёОдинПароль3'
+./scripts/set-password.sh admin@detroid.ru
+./scripts/set-password.sh manager1@detroid.ru
+./scripts/set-password.sh manager2@detroid.ru
+# пароль скрипт спросит сам (ввод не виден)
 ```
 
 ---
@@ -188,10 +189,33 @@ ssh crm@<IP_СЕРВЕРА>
 ~/newcrm/scripts/deploy.sh
 ```
 
-Подтягивает текущую ветку сервера (`arena/176fe04c-newcrm`), пересобирает и
-перезапускает. Данные сохраняются.
+Подтягивает текущую ветку сервера (`arena/176fe04c-newcrm`), **делает
+резервную копию БД** в `~/newcrm/backups/` (хранятся 10 последних),
+пересобирает и перезапускает. Данные сохраняются.
 
 Под root то же самое: `sudo -u crm /home/crm/newcrm/scripts/deploy.sh`.
+
+### Если менялся конфиг Nginx (`nginx/crmdetroid.conf`)
+
+После `deploy.sh` примените его (от root):
+
+```bash
+bash /home/crm/newcrm/scripts/update-nginx.sh
+```
+
+Скрипт сохранит старый конфиг рядом (`*.bak-ДАТА`), проверит новый
+(`nginx -t`) и, если что-то не так, вернёт прежний — сайт не упадёт.
+
+### Восстановление из резервной копии
+
+```bash
+cd /home/crm/newcrm
+ls -lt backups/
+gunzip -c backups/db-ДАТА.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+(Восстанавливать — в пустую БД; при необходимости сначала обратитесь к
+разработчику.)
 
 ### Переход сервера на другую ветку (однократно)
 

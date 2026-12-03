@@ -13,7 +13,8 @@ import {
 } from "@/lib/lead-events";
 import { NOTE_INCLUDE, toNoteItem } from "@/lib/lead-feed";
 import { removeAttachmentFiles } from "@/lib/uploads";
-import { MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
+import { LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
+import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
 import type { CreateLeadInput, FeedItem, LeadDTO, UpdateLeadInput } from "@/lib/types";
 
@@ -35,6 +36,20 @@ function parseNextCallDate(value: unknown): Date | null | string {
   const year = d.getUTCFullYear();
   if (year < 2000 || year > 2100) return bad;
   return d;
+}
+
+/** Проверка длины полей лида. Возвращает текст ошибки или null. */
+function checkLengths(f: { company?: string; contactName?: string | null; phone?: string }): string | null {
+  if (f.company && f.company.length > LEAD_LIMITS.company) {
+    return `Название компании — не длиннее ${LEAD_LIMITS.company} символов`;
+  }
+  if (f.contactName && f.contactName.length > LEAD_LIMITS.contactName) {
+    return `Контактное лицо — не длиннее ${LEAD_LIMITS.contactName} символов`;
+  }
+  if (f.phone && f.phone.length > LEAD_LIMITS.phone) {
+    return `Телефон — не длиннее ${LEAD_LIMITS.phone} символов`;
+  }
+  return null;
 }
 
 function parsePriority(value: unknown): number | null {
@@ -282,6 +297,10 @@ export async function createLead(
   const phone = typeof input?.phone === "string" ? input.phone.trim() : "";
   if (!company) return { ok: false, error: "Укажите название компании" };
   if (!phone) return { ok: false, error: "Укажите телефон" };
+  const contactName =
+    typeof input.contactName === "string" ? input.contactName.trim() || null : null;
+  const tooLong = checkLengths({ company, contactName, phone });
+  if (tooLong) return { ok: false, error: tooLong };
 
   // Ответственный менеджер
   let assignedManagerId = session.userId;
@@ -310,7 +329,7 @@ export async function createLead(
   const created = await prisma.lead.create({
     data: {
       company,
-      contactName: typeof input.contactName === "string" ? input.contactName.trim() || null : null,
+      contactName,
       phone,
       stageId: stage.id,
       position,
@@ -378,6 +397,8 @@ export async function updateLead(
     if (typeof d === "string") return { ok: false, error: d };
     data.nextCallDate = d;
   }
+  const tooLong = checkLengths(data);
+  if (tooLong) return { ok: false, error: tooLong };
   if (input.priority !== undefined) {
     const p = parsePriority(input.priority);
     if (p === null) return { ok: false, error: "Некорректный приоритет" };
@@ -449,7 +470,15 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
   }
 
   const files = await prisma.attachment.findMany({ where: { leadId: id }, select: { id: true } });
-  await prisma.lead.delete({ where: { id } });
+  try {
+    await prisma.lead.delete({ where: { id } });
+  } catch (e) {
+    // Пока подтверждали удаление, по лиду успели создать заявку.
+    if (isForeignKeyViolation(e)) {
+      return { ok: false, error: "У лида появилась заявка — удалить нельзя. Обновите страницу." };
+    }
+    throw e;
+  }
   await removeAttachmentFiles(files.map((f) => f.id));
   revalidateLead();
   return { ok: true };

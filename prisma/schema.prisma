@@ -243,3 +243,12 @@ model Order {
   @@index([leadId])
   @@index([status])
 }
+
+/// Сессии, завершённые кнопкой «Выйти»: такой токен больше не принимается,
+/// даже если cookie успели скопировать. Записи после истечения срока удаляются.
+model RevokedSession {
+  jti       String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}

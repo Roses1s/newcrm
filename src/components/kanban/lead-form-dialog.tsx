@@ -17,6 +17,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { PriorityStars } from "@/components/priority-stars";
 import { createLead } from "@/actions/leads";
 import type { LeadDTO, StageDTO } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
+import { LEAD_LIMITS } from "@/lib/constants";
 
 interface ManagerOption {
   id: string;
@@ -104,7 +106,7 @@ function LeadFormInner({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const res = await createLead({
+      const res = await safe(createLead)({
         company,
         contactName,
         phone,
@@ -132,6 +134,7 @@ function LeadFormInner({
             value={company}
             onChange={(e) => setCompany(e.target.value)}
             required
+            maxLength={LEAD_LIMITS.company}
             placeholder="ООО «ТрансЛогистик»"
           />
         </Field>
@@ -140,6 +143,7 @@ function LeadFormInner({
           <Input
             value={contactName}
             onChange={(e) => setContactName(e.target.value)}
+            maxLength={LEAD_LIMITS.contactName}
             placeholder="Имя, фамилия"
           />
         </Field>
@@ -149,6 +153,7 @@ function LeadFormInner({
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             required
+            maxLength={LEAD_LIMITS.phone}
             placeholder="+7 (___) ___-__-__"
           />
         </Field>

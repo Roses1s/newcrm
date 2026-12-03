@@ -20,6 +20,7 @@ import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
 import { addComment, deleteFeedItem } from "@/actions/leads";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -188,7 +189,7 @@ export function LeadChatter({
   }, [local, initialItems, removed]);
 
   async function removeItem(item: FeedItem): Promise<string | null> {
-    const res = await deleteFeedItem(leadId, item.kind, item.id);
+    const res = await safe(deleteFeedItem)(leadId, item.kind, item.id);
     if (!res.ok) return res.error ?? "Не удалось удалить запись";
     setRemoved((prev) => new Set(prev).add(item.id));
     return null;
@@ -282,7 +283,7 @@ export function LeadChatter({
     setError(null);
     const body = text.trim();
     startTransition(async () => {
-      const res = await addComment(leadId, body, readyIds);
+      const res = await safe(addComment)(leadId, body, readyIds);
       if (res.ok && res.item) {
         setLocal((prev) => [res.item as FeedItem, ...prev]);
         setText("");

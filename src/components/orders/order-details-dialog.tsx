@@ -29,6 +29,7 @@ import { formatDate, formatDay, formatMoney, orderMargin } from "@/lib/utils";
 import { deleteOrder, setOrderStatus } from "@/actions/orders";
 import type { OrderDTO, OrderStatus } from "@/lib/types";
 import { OrderStatusBadge } from "./order-status-badge";
+import { safe } from "@/lib/safe-action";
 
 export function OrderDetailsDialog({
   order,
@@ -91,7 +92,7 @@ function DetailsInner({
   function changeStatus(status: OrderStatus) {
     setError(null);
     startTransition(async () => {
-      const res = await setOrderStatus(order.id, status);
+      const res = await safe(setOrderStatus)(order.id, status);
       if (res.ok) onChanged(res.order);
       else setError(res.error);
     });
@@ -100,7 +101,7 @@ function DetailsInner({
   function doDelete() {
     setError(null);
     startTransition(async () => {
-      const res = await deleteOrder(order.id);
+      const res = await safe(deleteOrder)(order.id);
       if (res.ok) onDeleted(order.id);
       else setError(res.error);
     });

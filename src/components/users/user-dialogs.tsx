@@ -23,6 +23,7 @@ import {
 } from "@/actions/users";
 import { MIN_PASSWORD_LENGTH } from "@/lib/validation";
 import type { Role, UserRow } from "@/lib/types";
+import { safe } from "@/lib/safe-action";
 
 // ---------------------------------------------------------------------------
 // Общие элементы
@@ -146,8 +147,8 @@ function UserFormInner({
     setError(null);
     startTransition(async () => {
       const res = isEdit
-        ? await updateUser({ id: user!.id, name, email, role })
-        : await createUser({ name, email, role, password });
+        ? await safe(updateUser)({ id: user!.id, name, email, role })
+        : await safe(createUser)({ name, email, role, password });
       if (res.ok) onSaved(res.user, !isEdit);
       else setError(res.error);
     });
@@ -267,7 +268,7 @@ function ResetPasswordInner({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const res = await resetUserPassword({ id: user.id, password });
+      const res = await safe(resetUserPassword)({ id: user.id, password });
       if (res.ok) onDone(user);
       else setError(res.error);
     });
@@ -355,7 +356,7 @@ function DeactivateInner({
   function confirm() {
     setError(null);
     startTransition(async () => {
-      const res = await setUserActive({
+      const res = await safe(setUserActive)({
         id: user.id,
         active: false,
         transferToId: hasLeads && transferTo ? transferTo : null,
@@ -431,7 +432,7 @@ export function ActivateDialog({
     if (!user) return;
     setError(null);
     startTransition(async () => {
-      const res = await setUserActive({ id: user.id, active: true });
+      const res = await safe(setUserActive)({ id: user.id, active: true });
       if (res.ok) onDone(res.user);
       else setError(res.error);
     });
@@ -525,7 +526,7 @@ function DeleteInner({
     if (!nameOk || !transferOk) return;
     setError(null);
     startTransition(async () => {
-      const res = await deleteUser({
+      const res = await safe(deleteUser)({
         id: user.id,
         transferToId: hasLeads ? transferTo : null,
         confirmName,

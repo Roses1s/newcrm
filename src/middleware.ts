@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { getJwtSecret } from "@/lib/jwt-secret";
 
 const SESSION_COOKIE = "session";
-
-function getSecret(): Uint8Array {
-  return new TextEncoder().encode(
-    process.env.JWT_SECRET || "insecure-dev-secret-change-me",
-  );
-}
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -16,7 +11,7 @@ export async function middleware(req: NextRequest) {
   let isAuthed = false;
   if (token) {
     try {
-      const { payload } = await jwtVerify(token, getSecret());
+      const { payload } = await jwtVerify(token, getJwtSecret());
       if (payload.userId) isAuthed = true;
     } catch {
       isAuthed = false;

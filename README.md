@@ -91,7 +91,15 @@ newcrm/
 сверяется с БД (`src/lib/auth.ts`): пользователь существует, не отключён и
 `sessionVersion` совпадает. Смена/сброс пароля и отключение увеличивают
 `sessionVersion` — все прежние входы этого пользователя завершаются сразу.
-Смена роли действует немедленно.
+Смена роли действует немедленно. Кнопка «Выйти» заносит текущую сессию в
+таблицу `RevokedSession` — скопированная cookie после выхода не работает
+(другие устройства остаются в системе).
+
+**Защита входа.** После 5 неудачных попыток для пары «IP + email» или 20 с
+одного IP вход с этого IP временно (15 минут) закрыт (`src/lib/rate-limit.ts`);
+дополнительно Nginx ограничивает частоту запросов к `/login`. Время ответа
+не выдаёт, существует ли email. Заголовки безопасности (запрет встраивания
+в iframe, `nosniff`, `Referrer-Policy`, HSTS) — в `next.config.mjs` и Nginx.
 
 ---
 
@@ -356,7 +364,7 @@ DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 
 > ⚠️ После первого входа смените пароли демо-пользователей
 > (`admin123`/`manager123`) — сервер доступен из интернета:
-> `~/newcrm/scripts/set-password.sh admin@detroid.ru 'НовыйПароль'`.
+> `~/newcrm/scripts/set-password.sh admin@detroid.ru` (пароль скрипт спросит сам).
 
 ### Обновление после новых коммитов
 ```bash
@@ -385,7 +393,6 @@ docker compose exec db pg_dump -U crm_user crmdetroid > backup.sql   # бэка�
 | `DATABASE_URL`    | Строка подключения к PostgreSQL (локальная разработка)|
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` | Параметры БД для Docker Compose (создаются скриптом) |
 | `JWT_SECRET`      | Секрет для подписи JWT-сессий (обязательно в проде!)  |
-| `NEXT_PUBLIC_APP_URL` | Публичный URL приложения                          |
 | `PORT`            | Порт Next.js внутри контейнера (по умолчанию 3000)    |
 | `UPLOAD_DIR`      | Папка для файлов чаттера (по умолчанию `./uploads`; в Docker — том `/app/uploads`) |
 

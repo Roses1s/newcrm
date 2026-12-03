@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
 import { prisma } from "@/lib/db";
+import { isForeignKeyViolation, isNotFound } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
 import { isOrderStatus } from "@/lib/constants";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
@@ -12,10 +13,12 @@ type OrderResult = { ok: true; order: OrderDTO } | { ok: false; error: string };
 type SimpleResult = { ok: true } | { ok: false; error: string };
 
 type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 const MAX_TEXT = 300;
 const MAX_COMMENT = 2000;
 const MAX_MONEY = 1_000_000_000;
+const ORDER_GONE = "Заявка не найдена — возможно, её уже удалили";
 
 // ---------------------------------------------------------------------------
 // Проверка и нормализация полей формы
@@ -150,12 +153,13 @@ function revalidate(leadId: string) {
 
 /** Запись в историю лида о смене статуса заявки. */
 async function logStatusChange(
+  tx: Tx,
   authorId: string,
   own: { leadId: string; number: number; status: string },
   status: string,
 ) {
   if (own.status === status) return;
-  await logLeadEvent(prisma, {
+  await logLeadEvent(tx, {
     leadId: own.leadId,
     authorId,
     changes: [
@@ -203,15 +207,26 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     throw e;
   }
 
-  const created = await prisma.order.create({
-    data: { ...data, leadId: lead.id, createdById: session.userId },
-    select: { id: true, number: true },
-  });
-  await logLeadEvent(prisma, {
-    leadId: lead.id,
-    authorId: session.userId,
-    text: `Создана заявка №${created.number}: ${data.loadingAddress} → ${data.unloadingAddress}`,
-  });
+  // Заявка и запись в истории лида сохраняются вместе (или не сохраняются вовсе).
+  let created: { id: string; number: number };
+  try {
+    created = await prisma.$transaction(async (tx) => {
+      const order = await tx.order.create({
+        data: { ...data, leadId: lead.id, createdById: session.userId },
+        select: { id: true, number: true },
+      });
+      await logLeadEvent(tx, {
+        leadId: lead.id,
+        authorId: session.userId,
+        text: `Создана заявка №${order.number}: ${data.loadingAddress} → ${data.unloadingAddress}`,
+      });
+      return order;
+    });
+  } catch (e) {
+    // Лид удалили, пока заполнялась форма.
+    if (isForeignKeyViolation(e)) return { ok: false, error: "Лид не найден — возможно, его удалили" };
+    throw e;
+  }
 
   revalidate(lead.id);
   return { ok: true, order: await loadDTO(created.id) };
@@ -232,8 +247,15 @@ export async function updateOrder(id: string, input: OrderInput): Promise<OrderR
     throw e;
   }
 
-  await prisma.order.update({ where: { id: own.id }, data });
-  await logStatusChange(session.userId, own, data.status);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.order.update({ where: { id: own.id }, data });
+      await logStatusChange(tx, session.userId, own, data.status);
+    });
+  } catch (e) {
+    if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
+    throw e;
+  }
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
 }
@@ -247,8 +269,15 @@ export async function setOrderStatus(id: string, status: OrderStatus): Promise<O
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
 
-  await prisma.order.update({ where: { id: own.id }, data: { status } });
-  await logStatusChange(session.userId, own, status);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.order.update({ where: { id: own.id }, data: { status } });
+      await logStatusChange(tx, session.userId, own, status);
+    });
+  } catch (e) {
+    if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
+    throw e;
+  }
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
 }
@@ -260,12 +289,19 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
 
-  await prisma.order.delete({ where: { id: own.id } });
-  await logLeadEvent(prisma, {
-    leadId: own.leadId,
-    authorId: session.userId,
-    text: `Удалена заявка №${own.number}`,
-  });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.order.delete({ where: { id: own.id } });
+      await logLeadEvent(tx, {
+        leadId: own.leadId,
+        authorId: session.userId,
+        text: `Удалена заявка №${own.number}`,
+      });
+    });
+  } catch (e) {
+    if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
+    throw e;
+  }
   revalidate(own.leadId);
   return { ok: true };
 }

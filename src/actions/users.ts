@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession, hashPassword, type SessionPayload } from "@/lib/auth";
 import {
   normalizeEmail,
@@ -99,15 +100,22 @@ export async function createUser(input: {
   const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (exists) return { ok: false, error: "Пользователь с таким email уже существует" };
 
-  const created = await prisma.user.create({
-    data: {
-      name,
-      email,
-      role: role!,
-      passwordHash: await hashPassword(input.password),
-    },
-    select: USER_ROW_SELECT,
-  });
+  let created;
+  try {
+    created = await prisma.user.create({
+      data: {
+        name,
+        email,
+        role: role!,
+        passwordHash: await hashPassword(input.password),
+      },
+      select: USER_ROW_SELECT,
+    });
+  } catch (e) {
+    // Одновременное создание с тем же email — проверка выше могла не успеть.
+    if (isUniqueViolation(e)) return { ok: false, error: "Пользователь с таким email уже существует" };
+    throw e;
+  }
 
   revalidateUserViews();
   return { ok: true, user: toUserRow(created) };
@@ -157,11 +165,17 @@ export async function updateUser(input: {
   });
   if (duplicate) return { ok: false, error: "Пользователь с таким email уже существует" };
 
-  const updated = await prisma.user.update({
-    where: { id: existing.id },
-    data: { name, email, role: role! },
-    select: USER_ROW_SELECT,
-  });
+  let updated;
+  try {
+    updated = await prisma.user.update({
+      where: { id: existing.id },
+      data: { name, email, role: role! },
+      select: USER_ROW_SELECT,
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: false, error: "Пользователь с таким email уже существует" };
+    throw e;
+  }
 
   revalidateUserViews();
   return { ok: true, user: toUserRow(updated) };

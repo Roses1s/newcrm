@@ -16,6 +16,7 @@ import { DeleteStageDialog } from "./delete-stage-dialog";
 import { useBoardSearch } from "@/components/board-search";
 import { reorderLeads, setLeadPriority } from "@/actions/leads";
 import { createStage, deleteStage, renameStage, reorderStages, setStageColor } from "@/actions/stages";
+import { safe } from "@/lib/safe-action";
 
 type Cards = Record<string, LeadDTO[]>;
 
@@ -153,7 +154,7 @@ export function KanbanBoard({
     patch(priority);
     setSaveError(null);
     startTransition(async () => {
-      const res = await setLeadPriority(lead.id, priority);
+      const res = await safe(setLeadPriority)(lead.id, priority);
       if (!res.ok) {
         patch(lead.priority);
         showError(res.error ?? "Не удалось сохранить приоритет");
@@ -164,7 +165,7 @@ export function KanbanBoard({
   // ---- Этапы -------------------------------------------------------------
 
   async function handleAddStage(name: string) {
-    const res = await createStage({ managerId: stageAdminId, name });
+    const res = await safe(createStage)({ managerId: stageAdminId, name });
     if (!res.ok) {
       showError(res.error);
       return;
@@ -185,7 +186,7 @@ export function KanbanBoard({
 
   async function handleRename(column: BoardColumn, name: string): Promise<boolean> {
     if (!column.stageId) return false;
-    const res = await renameStage(column.stageId, name);
+    const res = await safe(renameStage)(column.stageId, name);
     if (!res.ok) {
       showError(res.error);
       return false;
@@ -208,7 +209,7 @@ export function KanbanBoard({
     setBoardCols(next);
     syncOwnerStages(next);
     startTransition(async () => {
-      const res = await setStageColor(column.stageId!, color);
+      const res = await safe(setStageColor)(column.stageId!, color);
       if (!res.ok) {
         setBoardCols(previous);
         syncOwnerStages(previous);
@@ -220,7 +221,7 @@ export function KanbanBoard({
   async function handleDeleteConfirmed(column: BoardColumn, targetKey: string | null) {
     if (!column.stageId) return "Этап не найден";
     const target = targetKey ? boardCols.find((c) => c.key === targetKey) ?? null : null;
-    const res = await deleteStage(column.stageId, target?.stageId ?? null);
+    const res = await safe(deleteStage)(column.stageId, target?.stageId ?? null);
     if (!res.ok) return res.error;
 
     const next = boardCols.filter((c) => c.key !== column.key);
@@ -271,7 +272,7 @@ export function KanbanBoard({
       syncOwnerStages(next);
       setSaveError(null);
       startTransition(async () => {
-        const res = await reorderStages({
+        const res = await safe(reorderStages)({
           managerId: stageAdminId,
           ids: next.map((c) => c.stageId!),
         });
@@ -337,7 +338,7 @@ export function KanbanBoard({
     });
 
     startTransition(async () => {
-      const res = await reorderLeads(updates);
+      const res = await safe(reorderLeads)(updates);
       if (!res.ok) {
         // Откатываем, если сервер отказал.
         setCards(previous);

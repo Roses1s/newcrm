@@ -1,7 +1,12 @@
 // Общие проверки пользовательского ввода (используются на сервере).
 
 export const MIN_PASSWORD_LENGTH = 8;
-export const MAX_PASSWORD_LENGTH = 72; // предел bcrypt
+export const MAX_PASSWORD_LENGTH = 72; // предел bcrypt — в байтах UTF-8
+
+/** Длина строки в байтах UTF-8 (русская буква — 2 байта). */
+function utf8Length(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -25,8 +30,9 @@ export function validatePassword(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
     return `Пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов`;
   }
-  if (password.length > MAX_PASSWORD_LENGTH) {
-    return `Пароль слишком длинный (максимум ${MAX_PASSWORD_LENGTH} символа)`;
+  // bcrypt учитывает только первые 72 байта — остальное молча отбросил бы.
+  if (utf8Length(password) > MAX_PASSWORD_LENGTH) {
+    return "Пароль слишком длинный (максимум 72 латинских символа или 36 русских букв)";
   }
   return null;
 }
