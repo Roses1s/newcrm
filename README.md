@@ -11,7 +11,7 @@
 
 | Слой            | Технология                                            |
 | --------------- | ----------------------------------------------------- |
-| Фреймворк       | Next.js 14 (App Router, TypeScript)                   |
+| Фреймворк       | Next.js 15 + React 19 (App Router, TypeScript)        |
 | Стилизация      | Tailwind CSS + компоненты в стиле shadcn/UI           |
 | Темы            | next-themes (Light / Dark из коробки)                 |
 | Drag-and-Drop   | @hello-pangea/dnd (канбан-доска)                      |

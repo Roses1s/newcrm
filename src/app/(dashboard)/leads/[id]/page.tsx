@@ -20,12 +20,13 @@ import type { LeadOption, ManagerOption } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export default async function LeadPage({
-  params,
-  searchParams,
+  params: paramsPromise,
+  searchParams: searchParamsPromise,
 }: {
-  params: { id: string };
-  searchParams: { from?: string };
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
 }) {
+  const [params, searchParams] = await Promise.all([paramsPromise, searchParamsPromise]);
   const session = await getSession();
   if (!session) redirect("/api/auth/logout");
 

@@ -4,7 +4,7 @@
 // обработки интерфейс остался бы в «оптимистичном» состоянии без сообщения.
 // safe(action)(...) вместо этого возвращает { ok: false, error }.
 
-import { isRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 export const ACTION_FAILED =
   "Не удалось связаться с сервером — изменения не сохранены. Проверьте интернет и повторите.";

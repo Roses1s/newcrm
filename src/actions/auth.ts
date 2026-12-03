@@ -20,8 +20,8 @@ import {
 } from "@/lib/rate-limit";
 
 /** IP клиента: Nginx передаёт его в X-Real-IP / X-Forwarded-For. */
-function clientIp(): string {
-  const h = headers();
+async function clientIp(): Promise<string> {
+  const h = await headers();
   return (
     h.get("x-real-ip")?.trim() ||
     h.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -45,7 +45,7 @@ export async function login(
 
   // Защита от подбора: после серии неудачных попыток вход временно закрыт
   // (пароль при этом даже не проверяется — не тратим CPU на bcrypt).
-  const ip = clientIp();
+  const ip = await clientIp();
   const ipKey = `ip:${ip}`;
   const accountKey = `acc:${ip}|${email}`;
   const wait = Math.max(
@@ -86,6 +86,6 @@ export async function logout(): Promise<void> {
     // Не мешаем выйти, даже если БД недоступна: cookie всё равно удаляем.
     console.error("Не удалось отозвать сессию:", e);
   }
-  clearSessionCookie();
+  await clearSessionCookie();
   redirect("/login");
 }

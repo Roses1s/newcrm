@@ -37,7 +37,8 @@ async function cleanupStale() {
  * Загрузка файла в чаттер лида (multipart/form-data, поле «file»).
  * Файл сохраняется «черновиком» и прикрепляется к записи при нажатии «Лог».
  */
-export async function POST(req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const params = await ctx.params;
   const session = await getSession();
   if (!session) return fail("Не авторизован", 401);
 

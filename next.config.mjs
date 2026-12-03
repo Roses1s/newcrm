@@ -21,9 +21,7 @@ const nextConfig = {
   // next/image не используется — оптимизатор изображений не нужен.
   images: { unoptimized: true },
   // Prisma и её бинарники движка не должны бандлиться в серверные компоненты Next.
-  experimental: {
-    serverComponentsExternalPackages: ["@prisma/client", "prisma"],
-  },
+  serverExternalPackages: ["@prisma/client", "prisma"],
   // ESLint в проекте не настроен — не блокируем сборку.
   eslint: {
     ignoreDuringBuilds: true,

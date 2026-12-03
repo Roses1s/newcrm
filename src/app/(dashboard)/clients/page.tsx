@@ -9,10 +9,11 @@ import type { ManagerOption } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export default async function ClientsPage({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams: { manager?: string };
+  searchParams: Promise<{ manager?: string }>;
 }) {
+  const searchParams = await searchParamsPromise;
   const session = await getSession();
   if (!session) redirect("/api/auth/logout");
 

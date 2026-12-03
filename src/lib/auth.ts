@@ -78,25 +78,25 @@ async function verifyToken(token: string): Promise<TokenPayload | null> {
  * X-Forwarded-Proto). Иначе при работе по HTTP (SKIP_SSL=1, проверка по IP)
  * браузер не сохранит cookie и вход будет невозможен.
  */
-function isHttpsRequest(): boolean {
+async function isHttpsRequest(): Promise<boolean> {
   if (process.env.NODE_ENV !== "production") return false;
-  const proto = headers().get("x-forwarded-proto");
+  const proto = (await headers()).get("x-forwarded-proto");
   return proto ? proto.split(",")[0].trim() === "https" : true;
 }
 
 export async function createSessionCookie(payload: { userId: string; sv: number }) {
   const token = await signSession(payload);
-  cookies().set(SESSION_COOKIE, token, {
+  (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: isHttpsRequest(),
+    secure: await isHttpsRequest(),
     path: "/",
     maxAge: MAX_AGE,
   });
 }
 
-export function clearSessionCookie() {
-  cookies().delete(SESSION_COOKIE);
+export async function clearSessionCookie(): Promise<void> {
+  (await cookies()).delete(SESSION_COOKIE);
 }
 
 /**
@@ -105,7 +105,7 @@ export function clearSessionCookie() {
  * пользователя остаются в системе.
  */
 export async function revokeCurrentSession(): Promise<void> {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const payload = token ? await verifyToken(token) : null;
   if (!payload?.jti) return;
   const { prisma } = await import("@/lib/db");
@@ -125,7 +125,7 @@ export async function revokeCurrentSession(): Promise<void> {
  * недействительны). Результат кешируется в пределах одного запроса.
  */
 const loadSessionUser = cache(async (): Promise<SessionUser | null> => {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const payload = await verifyToken(token);
   if (!payload) return null;

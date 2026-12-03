@@ -17,7 +17,7 @@ export default async function DashboardLayout({
   // Сессия отозвана (смена пароля / отключение) — сбрасываем cookie.
   if (!user) redirect("/api/auth/logout");
 
-  const sidebarCollapsed = cookies().get(SIDEBAR_COOKIE)?.value === "1";
+  const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "1";
 
   // Админ может открыть доску менеджера, набрав его имя в поиске.
   const managers: ManagerOption[] =

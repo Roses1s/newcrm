@@ -39,7 +39,8 @@ async function loadWithAccess(id: string) {
 }
 
 /** Скачивание / просмотр файла. ?download=1 — всегда скачивать. */
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const params = await ctx.params;
   const res = await loadWithAccess(params.id);
   if ("error" in res) return res.error;
   const { att } = res;
@@ -72,7 +73,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 }
 
 /** Удаление ещё не отправленного файла (крестик у файла в поле ввода). */
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const params = await ctx.params;
   const res = await loadWithAccess(params.id);
   if ("error" in res) return res.error;
   const { session, att } = res;

@@ -31,8 +31,16 @@ const db = new pg.Client({ connectionString: DATABASE_URL.split('?')[0] });
 await db.connect();
 
 // --- карта имя действия -> id ---
+// Next 15: имена действий есть в server-reference-manifest.json.
 const ACTIONS = {};
-for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js', '(dashboard)/orders/page.js', '(dashboard)/leads/[id]/page.js']) {
+const MANIFEST = path.resolve(APP, '../server-reference-manifest.json');
+if (fs.existsSync(MANIFEST)) {
+  for (const [id, a] of Object.entries(JSON.parse(fs.readFileSync(MANIFEST, 'utf8')).node ?? {})) {
+    if (a.exportedName) ACTIONS[a.exportedName] = id;
+  }
+}
+// Next 14: id ищем в собранных страницах.
+if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js', '(dashboard)/orders/page.js', '(dashboard)/leads/[id]/page.js']) {
   const src = fs.readFileSync(`${APP}/${f}`, 'utf8');
   for (const m of src.matchAll(/"?([0-9a-f]{40})"?:\(\)=>Promise\.resolve\(\)\.then\([\w$]+\.bind\([\w$]+,\d+\)\)\.then\([\w$]+=>[\w$]+\.([\w$]+)\)/g)) {
     ACTIONS[m[2]] = m[1];
@@ -88,8 +96,11 @@ const randomIp = () => `10.${1 + Math.floor(Math.random() * 250)}.${Math.floor(M
 
 async function login(email, password, ip = randomIp()) {
   const fd = new FormData();
-  fd.append('1_email', email);
-  fd.append('1_password', password);
+  // Поля формы: React 19 (Next 15) — «_1_имя», React 18 (Next 14) — «1_имя».
+  for (const prefix of ['_1_', '1_']) {
+    fd.append(prefix + 'email', email);
+    fd.append(prefix + 'password', password);
+  }
   fd.append('0', '["$K1"]');
   const res = await fetch(BASE + '/login', {
     method: 'POST', redirect: 'manual',
