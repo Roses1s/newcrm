@@ -161,7 +161,7 @@ function DetailsInner({
       </div>
 
       {confirmDelete && (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-sm text-destructive">
           <span>Удалить заявку №{order.number} безвозвратно?</span>
           <div className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
@@ -219,7 +219,7 @@ function DetailsInner({
               ? ""
               : margin < 0
                 ? "text-destructive"
-                : "text-emerald-600 dark:text-emerald-400"
+                : "text-money"
           }
         />
       </div>
@@ -237,7 +237,7 @@ function DetailsInner({
       </div>
 
       {order.comment && (
-        <div className="rounded-md bg-muted/60 p-3">
+        <div className="rounded-xl bg-surface-2 p-3 ring-1 ring-border">
           <div className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
             <MessageSquare className="h-3.5 w-3.5" />
             Комментарий
@@ -279,7 +279,7 @@ function Stat({
   className?: string;
 }) {
   return (
-    <div className="rounded-md border p-3">
+    <div className="rounded-xl border bg-surface-2 p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`text-base font-semibold ${className ?? ""}`}>{value}</div>
     </div>

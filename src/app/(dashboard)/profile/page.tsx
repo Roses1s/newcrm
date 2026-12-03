@@ -12,7 +12,7 @@ export default async function ProfilePage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-6 pb-6">
         <div>
-          <h1 className="text-2xl font-semibold">Профиль</h1>
+          <h1 className="text-[22px] font-bold tracking-[-0.025em]">Профиль</h1>
           <p className="text-sm text-muted-foreground">
             Личные данные и пароль для входа в CRM
           </p>

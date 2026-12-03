@@ -13,7 +13,8 @@
 | --------------- | ----------------------------------------------------- |
 | Фреймворк       | Next.js 15 + React 19 (App Router, TypeScript)        |
 | Стилизация      | Tailwind CSS + компоненты в стиле shadcn/UI           |
-| Темы            | next-themes (Light / Dark), палитра «Монохром» — `src/app/globals.css` |
+| Темы            | next-themes (Light / Dark), оформление по макету «Детроид» (лаванда; акценты Лаванда / Фиолет / Изумруд) — `src/app/globals.css` |
+| Шрифты          | Inter + JetBrains Mono (@fontsource-variable, локально, без Google Fonts) |
 | Drag-and-Drop   | @hello-pangea/dnd (канбан-доска)                      |
 | База данных     | PostgreSQL + Prisma ORM                               |
 | Авторизация     | Email / Password (JWT-сессия в httpOnly cookie)       |

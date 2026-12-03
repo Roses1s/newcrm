@@ -298,7 +298,7 @@ function OrderFormInner({
                   ? "text-muted-foreground"
                   : margin < 0
                     ? "font-semibold text-destructive"
-                    : "font-semibold text-emerald-600 dark:text-emerald-400"
+                    : "font-semibold text-money"
               }
             >
               {margin == null ? "укажите обе ставки" : `${formatMoney(margin)} ₽`}
@@ -356,7 +356,7 @@ function OrderFormInner({
             rows={3}
             maxLength={2000}
             placeholder="Особые условия: ворота до 18:00, нужен пропуск…"
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="w-full rounded-xl border bg-card px-3.5 py-2.5 text-[13.5px] placeholder:text-ink-3 hover:border-line-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/15"
           />
         </Field>
 

@@ -27,6 +27,29 @@ const config: Config = {
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
+          soft: "hsl(var(--primary-soft))",
+          ink: "hsl(var(--primary-ink))",
+        },
+        surface: {
+          2: "hsl(var(--surface-2))",
+          hover: "hsl(var(--surface-hover))",
+        },
+        ink: {
+          3: "hsl(var(--ink-3))",
+          4: "hsl(var(--ink-4))",
+        },
+        "line-strong": "hsl(var(--line-strong))",
+        money: {
+          DEFAULT: "hsl(var(--money))",
+          soft: "hsl(var(--money-soft))",
+        },
+        warn: {
+          DEFAULT: "hsl(var(--warn))",
+          soft: "hsl(var(--warn-soft))",
+        },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          soft: "hsl(var(--info-soft))",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -35,6 +58,7 @@ const config: Config = {
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
+          soft: "hsl(var(--danger-soft))",
         },
         muted: {
           DEFAULT: "hsl(var(--muted))",
@@ -52,15 +76,23 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        sidebar: {
-          DEFAULT: "hsl(var(--sidebar))",
-          foreground: "hsl(var(--sidebar-foreground))",
-          muted: "hsl(var(--sidebar-muted))",
-          accent: "hsl(var(--sidebar-accent))",
-          active: "hsl(var(--sidebar-active))",
-          "active-foreground": "hsl(var(--sidebar-active-foreground))",
-          border: "hsl(var(--sidebar-border))",
-        },
+      },
+      fontFamily: {
+        // Шрифты макета — файлами из npm (@fontsource-variable), без Google Fonts.
+        sans: ['"Inter Variable"', "Inter", '"Segoe UI"', "system-ui", "-apple-system", "sans-serif"],
+        mono: ['"JetBrains Mono Variable"', '"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "Consolas", "monospace"],
+      },
+      boxShadow: {
+        xs: "var(--shadow-xs)",
+        sm: "var(--shadow-sm)",
+        DEFAULT: "var(--shadow-xs)",
+        md: "var(--shadow-md)",
+        lg: "var(--shadow-lg)",
+        xl: "var(--shadow-lg)",
+        accent: "var(--shadow-accent)",
+      },
+      transitionTimingFunction: {
+        DEFAULT: "cubic-bezier(0.22, 0.8, 0.28, 1)",
       },
       borderRadius: {
         lg: "var(--radius)",

@@ -61,7 +61,7 @@ export function UsersManager({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Пользователи</h1>
+          <h1 className="text-[22px] font-bold tracking-[-0.025em]">Пользователи</h1>
           <p className="text-sm text-muted-foreground">
             Сотрудники с доступом к CRM: роли, пароли, доступ
           </p>
@@ -73,7 +73,7 @@ export function UsersManager({
       </div>
 
       {notice && (
-        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-xl bg-money-soft px-4 py-2.5 text-sm font-medium text-money">
           {notice}
         </div>
       )}
@@ -81,7 +81,7 @@ export function UsersManager({
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
               <tr>
                 <th className="px-4 py-3 font-medium">Сотрудник</th>
                 <th className="px-4 py-3 font-medium">Роль</th>
@@ -112,8 +112,8 @@ export function UsersManager({
                     </td>
                     <td className="px-4 py-3">
                       {u.isActive ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-money">
+                          <span className="h-2 w-2 rounded-full bg-money" />
                           Активен
                         </span>
                       ) : (

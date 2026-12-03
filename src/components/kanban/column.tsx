@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MAX_STAGE_NAME, STAGE_COLORS, stageDot, stageStyle } from "@/lib/constants";
+import { MAX_STAGE_NAME, STAGE_COLORS, stageDot } from "@/lib/constants";
 import type { BoardColumn, LeadDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadCard } from "./lead-card";
@@ -55,19 +55,18 @@ export function Column({
           {...dragProvided.draggableProps}
           data-stage-column={column.name}
           className={cn(
-            "flex w-72 shrink-0 flex-col rounded-lg border-t-[3px] bg-muted/60",
-            stageStyle(column.color).bar,
-            dragSnapshot.isDragging && "shadow-xl ring-2 ring-primary",
+            "flex w-[292px] shrink-0 flex-col gap-2.5 rounded-[14px]",
+            dragSnapshot.isDragging && "bg-background/90 shadow-lg ring-2 ring-primary/40",
           )}
         >
           <div
             {...dragProvided.dragHandleProps}
-            className={cn("border-b px-3 py-2", editable && !editing && "cursor-grab")}
+            className={cn("flex flex-col gap-2.5 px-0.5 pt-1", editable && !editing && "cursor-grab")}
             title={editable ? "Перетащите, чтобы изменить порядок этапов" : undefined}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex h-[26px] items-center justify-between gap-2">
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${stageDot(column.color)}`} />
+                <span className={`h-[9px] w-[9px] shrink-0 rounded-full ${stageDot(column.color)}`} />
                 {editing ? (
                   <RenameInput
                     initial={column.name}
@@ -79,7 +78,7 @@ export function Column({
                   />
                 ) : (
                   <span
-                    className="truncate text-sm font-semibold"
+                    className="truncate text-[13px] font-[650] tracking-[-0.01em]"
                     onDoubleClick={() => editable && setEditing(true)}
                     title={editable ? "Двойной клик — переименовать" : column.name}
                   >
@@ -88,10 +87,7 @@ export function Column({
                 )}
               </div>
               <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-xs font-semibold text-foreground",
-                  stageStyle(column.color).chip,
-                )}
+                className="inline-flex h-[21px] min-w-[22px] shrink-0 items-center justify-center rounded-[7px] bg-secondary px-1.5 font-mono text-[10.5px] text-muted-foreground"
                 title={filtered ? "Найдено / всего в колонке" : "Лидов в колонке"}
               >
                 {filtered ? `${leads.length} / ${totalCount}` : leads.length}
@@ -99,7 +95,7 @@ export function Column({
               {editable && !editing && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                    className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-secondary hover:text-primary"
                     aria-label={`Действия с этапом «${column.name}»`}
                     title="Действия с этапом"
                   >
@@ -144,6 +140,7 @@ export function Column({
                 </DropdownMenu>
               )}
             </div>
+            <div className={cn("h-0.5 rounded-full opacity-75", stageDot(column.color))} />
           </div>
 
           <Droppable droppableId={column.key} type="CARD">
@@ -151,16 +148,17 @@ export function Column({
               <div
                 ref={provided.innerRef}
                 {...provided.droppableProps}
-                className={`flex flex-1 flex-col gap-2 p-2 transition-colors ${
-                  snapshot.isDraggingOver ? "bg-accent/50" : ""
-                }`}
+                className={cn(
+                  "-mx-1 flex flex-1 flex-col gap-2.5 rounded-xl px-1 pb-2 transition-colors",
+                  snapshot.isDraggingOver && "bg-primary-soft/70",
+                )}
               >
                 {leads.map((lead, i) => (
                   <LeadCard key={lead.id} lead={lead} index={i} onOpen={onOpen} onPriority={onPriority} />
                 ))}
                 {provided.placeholder}
                 {leads.length === 0 && !snapshot.isDraggingOver && (
-                  <div className="rounded-md border border-dashed py-6 text-center text-xs text-muted-foreground">
+                  <div className="rounded-[13px] border border-dashed border-line-strong py-7 text-center text-xs text-ink-3">
                     {filtered && totalCount > 0 ? "Ничего не найдено" : "Нет лидов"}
                   </div>
                 )}
@@ -241,7 +239,7 @@ export function RenameInput({
         }
       }}
       onBlur={() => void save(true)}
-      className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-2 text-sm font-semibold focus:outline-none focus:ring-1 focus:ring-ring"
+      className="h-7 min-w-0 flex-1 rounded-lg border border-primary bg-card px-2 text-[13px] font-semibold shadow-[0_0_0_3px_hsl(var(--primary-soft))] focus:outline-none"
     />
   );
 }

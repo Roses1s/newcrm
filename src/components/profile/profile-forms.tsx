@@ -216,7 +216,7 @@ export function FormStatus({
   }
   if (success) {
     return (
-      <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-money">
         <CheckCircle2 className="h-4 w-4" />
         {success}
       </p>

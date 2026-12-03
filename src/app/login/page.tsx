@@ -6,12 +6,6 @@ import { login } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { safe } from "@/lib/safe-action";
 
 export default function LoginPage() {
@@ -32,13 +26,19 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-stone-100 via-stone-200 to-stone-400 p-4 dark:from-stone-950 dark:via-stone-900 dark:to-stone-800">
-      <Card className="w-full max-w-sm shadow-xl">
-        <CardHeader className="items-center text-center">
-          <Logo className="mb-2 h-20 w-20 text-foreground" />
-          <CardTitle className="text-xl">Вход в CRM</CardTitle>
-        </CardHeader>
-        <CardContent>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
+      {/* Лавандовый фон в цветах макета */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_15%_10%,hsl(var(--primary)/0.22),transparent_70%),radial-gradient(50%_45%_at_90%_90%,hsl(var(--primary)/0.18),transparent_70%),radial-gradient(40%_35%_at_85%_15%,rgba(236,72,153,0.10),transparent_70%)]"
+      />
+      <div className="relative w-full max-w-[380px]">
+        <div className="rounded-[18px] border bg-card/95 p-8 shadow-lg backdrop-blur">
+          <div className="mb-6 flex flex-col items-center text-center">
+            <Logo className="mb-3 h-20 w-20 text-foreground" />
+            <h1 className="text-[22px] font-bold tracking-[-0.025em]">Вход в CRM</h1>
+            <p className="mt-1 text-[13px] text-ink-3">CRM Детроид</p>
+          </div>
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
@@ -61,13 +61,17 @@ export default function LoginPage() {
                 required
               />
             </div>
-            {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+            {error && (
+              <p className="rounded-xl bg-destructive-soft px-3 py-2 text-[13px] font-medium text-destructive">
+                {error}
+              </p>
+            )}
             <Button type="submit" className="w-full" disabled={pending}>
               {pending ? "Вход…" : "Войти"}
             </Button>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

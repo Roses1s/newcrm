@@ -39,7 +39,7 @@ export default async function ClientsPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Клиенты</h1>
+          <h1 className="text-[22px] font-bold tracking-[-0.025em]">Клиенты</h1>
           <p className="text-sm text-muted-foreground">
             {isAdmin
               ? "Все клиенты CRM — с заявками и без"

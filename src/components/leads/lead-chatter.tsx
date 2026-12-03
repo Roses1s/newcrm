@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
+import { UserAvatar } from "@/components/user-avatar";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
 import { addComment, deleteFeedItem, loadMoreFeed } from "@/actions/leads";
 import { compareFeedItems } from "@/lib/feed-order";
@@ -27,41 +28,8 @@ import { safe } from "@/lib/safe-action";
 // Вспомогательные функции
 // ---------------------------------------------------------------------------
 
-const AVATAR_COLORS = [
-  "bg-teal-600",
-  "bg-stone-700",
-  "bg-violet-600",
-  "bg-amber-600",
-  "bg-rose-600",
-  "bg-emerald-600",
-  "bg-lime-700",
-  "bg-orange-600",
-  "bg-fuchsia-600",
-  "bg-pink-600",
-];
-
-/** Постоянный цвет аватара для сотрудника. */
-function avatarColor(author: FeedAuthor): string {
-  const key = author.id ?? author.name;
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-}
-
 function AuthorAvatar({ author, className }: { author: FeedAuthor; className?: string }) {
-  const letter = author.name.trim().charAt(0).toUpperCase() || "?";
-  return (
-    <div
-      className={cn(
-        "flex h-9 w-9 shrink-0 select-none items-center justify-center rounded-md text-sm font-semibold text-white",
-        author.id ? avatarColor(author) : "bg-muted-foreground/60",
-        className,
-      )}
-      aria-hidden
-    >
-      {letter}
-    </div>
-  );
+  return <UserAvatar name={author.name} size="lg" muted={!author.id} className={className} />;
 }
 
 function plural(n: number, forms: [string, string, string]): string {
@@ -342,11 +310,11 @@ export function LeadChatter({
   return (
     <Card className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
       {/* Вкладки и инструменты */}
-      <div className="flex items-center gap-2 px-4 pt-3">
-        <span className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">
+      <div className="flex items-center gap-2 border-b px-4 py-2.5">
+        <span className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-[12.5px] font-semibold text-primary-ink">
           Лог примечания
         </span>
-        <div className="ml-auto flex items-center gap-1 text-muted-foreground">
+        <div className="ml-auto flex items-center gap-1 text-ink-3">
           <button
             type="button"
             onClick={() => {
@@ -354,8 +322,8 @@ export function LeadChatter({
               setQuery("");
             }}
             className={cn(
-              "rounded-md p-1.5 hover:bg-accent hover:text-accent-foreground",
-              searchOpen && "bg-accent text-accent-foreground",
+              "grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-secondary hover:text-primary",
+              searchOpen && "bg-primary-soft text-primary-ink",
             )}
             title="Поиск по истории"
             aria-label="Поиск по истории"
@@ -366,8 +334,8 @@ export function LeadChatter({
             type="button"
             onClick={() => setOnlyFiles((v) => !v)}
             className={cn(
-              "flex items-center gap-0.5 rounded-md p-1.5 text-xs hover:bg-accent hover:text-accent-foreground",
-              onlyFiles && "bg-accent text-accent-foreground",
+              "flex h-8 items-center gap-0.5 rounded-lg px-2 text-xs transition-colors hover:bg-secondary hover:text-primary",
+              onlyFiles && "bg-primary-soft text-primary-ink",
             )}
             title={onlyFiles ? "Показать всё" : "Только записи с файлами"}
             aria-label="Файлы"
@@ -380,7 +348,7 @@ export function LeadChatter({
 
       {searchOpen && (
         <div className="relative px-4 pt-3">
-          <Search className="pointer-events-none absolute left-6 top-1/2 mt-1.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-7 top-1/2 mt-1.5 h-4 w-4 -translate-y-1/2 text-ink-3" />
           <input
             ref={searchRef}
             value={query}
@@ -393,7 +361,7 @@ export function LeadChatter({
             }}
             placeholder="Поиск по истории…"
             aria-label="Поиск по истории"
-            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="h-10 w-full rounded-full border bg-card pl-10 pr-3 text-[13px] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/15"
           />
         </div>
       )}
@@ -410,7 +378,7 @@ export function LeadChatter({
           <AuthorAvatar author={{ id: currentUser.id, name: currentUser.name }} />
           <div className="min-w-0 flex-1">
             <div
-              className="rounded-lg border border-input bg-muted/30 focus-within:ring-1 focus-within:ring-ring"
+              className="rounded-[14px] border bg-surface-2 transition-[border-color,box-shadow] focus-within:border-primary focus-within:bg-card focus-within:ring-[3px] focus-within:ring-primary/15"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -438,7 +406,7 @@ export function LeadChatter({
                 placeholder="Запишите внутреннюю записку…"
                 aria-label="Новая запись"
                 disabled={pending}
-                className="block w-full resize-none bg-transparent px-3 pt-2.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-60"
+                className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] placeholder:text-ink-3 focus-visible:outline-none disabled:opacity-60"
               />
 
               {uploads.length > 0 && (
@@ -447,7 +415,7 @@ export function LeadChatter({
                     <span
                       key={u.key}
                       className={cn(
-                        "inline-flex max-w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs",
+                        "inline-flex max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs",
                         u.status === "error" && "border-destructive/50 text-destructive",
                       )}
                     >
@@ -473,11 +441,11 @@ export function LeadChatter({
                 </div>
               )}
 
-              <div className="relative mx-3 flex items-center gap-1 border-t py-1.5 text-muted-foreground">
+              <div className="relative mx-3 flex items-center gap-1 border-t py-1.5 text-ink-3">
                 <button
                   type="button"
                   onClick={() => setEmojiOpen((o) => !o)}
-                  className="rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  className="rounded-lg p-1 transition-colors hover:bg-secondary hover:text-primary"
                   title="Смайлик"
                   aria-label="Смайлик"
                 >
@@ -486,7 +454,7 @@ export function LeadChatter({
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  className="rounded-lg p-1 transition-colors hover:bg-secondary hover:text-primary"
                   title="Прикрепить файл (до 10 МБ)"
                   aria-label="Прикрепить файл"
                 >
@@ -505,7 +473,7 @@ export function LeadChatter({
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
-                  className="ml-auto rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  className="ml-auto rounded-lg p-1 transition-colors hover:bg-secondary hover:text-primary"
                   title={expanded ? "Свернуть поле" : "Развернуть поле"}
                   aria-label={expanded ? "Свернуть поле" : "Развернуть поле"}
                 >
@@ -513,13 +481,13 @@ export function LeadChatter({
                 </button>
 
                 {emojiOpen && (
-                  <div className="absolute left-0 top-full z-20 mt-1 grid grid-cols-8 gap-0.5 rounded-md border bg-popover p-1.5 shadow-lg">
+                  <div className="absolute left-0 top-full z-20 mt-1 grid grid-cols-8 gap-0.5 rounded-xl border bg-popover p-1.5 shadow-lg">
                     {EMOJI.map((em) => (
                       <button
                         key={em}
                         type="button"
                         onClick={() => insertEmoji(em)}
-                        className="rounded p-1 text-lg leading-none hover:bg-accent"
+                        className="rounded-lg p-1 text-lg leading-none hover:bg-secondary"
                       >
                         {em}
                       </button>
@@ -553,7 +521,7 @@ export function LeadChatter({
 
         {groups.map((g) => (
           <section key={g.day}>
-            <div className="my-3 flex items-center gap-3 text-xs font-semibold text-muted-foreground">
+            <div className="my-4 flex items-center gap-3 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-3">
               <span className="h-px flex-1 bg-border" />
               {g.day}
               <span className="h-px flex-1 bg-border" />
@@ -621,7 +589,7 @@ function FeedEntry({
       <AuthorAvatar author={item.author} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-1 pr-7 text-sm">
-          <span className="font-semibold">{item.author.name}</span>
+          <span className="text-[13px] font-semibold">{item.author.name}</span>
           <span
             className="text-xs text-muted-foreground"
             title={formatDate(item.createdAt)}
@@ -634,7 +602,7 @@ function FeedEntry({
           <button
             type="button"
             onClick={() => setConfirming(true)}
-            className="absolute right-0 top-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-60"
+            className="absolute right-0 top-0 rounded-lg p-1 text-ink-3 opacity-0 transition-opacity hover:bg-destructive-soft hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-60"
             title="Удалить запись"
             aria-label="Удалить запись"
           >
@@ -642,7 +610,7 @@ function FeedEntry({
           </button>
         )}
         {confirming && (
-          <div className="my-1 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs">
+          <div className="my-1 flex flex-wrap items-center gap-2 rounded-xl bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
             <span>
               {hasFiles ? "Удалить запись вместе с файлами?" : "Удалить запись?"}
             </span>
@@ -652,7 +620,7 @@ function FeedEntry({
                 setConfirming(false);
                 setErr(null);
               }}
-              className="rounded px-2 py-0.5 hover:bg-background"
+              className="rounded-full px-2.5 py-0.5 text-foreground hover:bg-card"
             >
               Отмена
             </button>
@@ -660,7 +628,7 @@ function FeedEntry({
               type="button"
               disabled={busy}
               onClick={confirmDelete}
-              className="inline-flex items-center gap-1 rounded bg-destructive px-2 py-0.5 font-medium text-destructive-foreground disabled:opacity-60"
+              className="inline-flex items-center gap-1 rounded-full bg-destructive px-2.5 py-0.5 font-semibold text-destructive-foreground disabled:opacity-60"
             >
               {busy && <Loader2 className="h-3 w-3 animate-spin" />}
               Удалить
@@ -672,7 +640,7 @@ function FeedEntry({
         {item.kind === "note" ? (
           <>
             {item.text && (
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{item.text}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words rounded-[4px_14px_14px_14px] bg-surface-2 px-3 py-2 text-[13.5px] ring-1 ring-border">{item.text}</p>
             )}
             {item.attachments.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -689,7 +657,7 @@ function FeedEntry({
               <li key={i} className="break-words">
                 <span>{c.from ?? "—"}</span>
                 <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 align-[-2px] text-muted-foreground" />
-                <span className="font-semibold text-foreground underline decoration-foreground/30 underline-offset-2">{c.to ?? "—"}</span>{" "}
+                <span className="font-semibold text-primary-ink">{c.to ?? "—"}</span>{" "}
                 <span className="italic text-muted-foreground">({c.field})</span>
               </li>
             ))}
@@ -709,7 +677,7 @@ function AttachmentTile({ a }: { a: AttachmentDTO }) {
         target="_blank"
         rel="noopener noreferrer"
         title={`${a.fileName} · ${formatSize(a.size)}`}
-        className="block overflow-hidden rounded-md border bg-muted"
+        className="block overflow-hidden rounded-xl border bg-secondary"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={url} alt={a.fileName} loading="lazy" className="h-28 max-w-[14rem] object-cover" />
@@ -717,8 +685,8 @@ function AttachmentTile({ a }: { a: AttachmentDTO }) {
     );
   }
   return (
-    <div className="flex max-w-full items-center gap-2 rounded-md border bg-muted/40 py-1.5 pl-2 pr-1 text-sm">
-      <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+    <div className="flex max-w-full items-center gap-2 rounded-xl border bg-surface-2 py-1.5 pl-2 pr-1 text-[13px]">
+      <FileText className="h-5 w-5 shrink-0 text-primary" />
       <a
         href={url}
         target="_blank"
@@ -731,7 +699,7 @@ function AttachmentTile({ a }: { a: AttachmentDTO }) {
       </a>
       <a
         href={`${url}?download=1`}
-        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        className="rounded-lg p-1 text-ink-3 hover:bg-secondary hover:text-primary"
         title="Скачать"
         aria-label={`Скачать ${a.fileName}`}
       >

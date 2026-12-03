@@ -12,7 +12,7 @@ export function ErrorView({ reset, digest }: { reset: () => void; digest?: strin
         <AlertTriangle className="h-8 w-8" />
       </div>
       <div>
-        <h1 className="text-xl font-semibold">Что-то пошло не так</h1>
+        <h1 className="text-xl font-bold tracking-[-0.02em]">Что-то пошло не так</h1>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
           Не удалось загрузить страницу. Возможно, пропала связь или сервер обновляется —
           подождите минуту и попробуйте ещё раз.

@@ -1,34 +1,20 @@
 "use client";
 
 import { Draggable } from "@hello-pangea/dnd";
-import { ClipboardList, Clock } from "lucide-react";
+import { ClipboardList, Flame, Phone } from "lucide-react";
 import type { LeadDTO } from "@/lib/types";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Card } from "@/components/ui/card";
+import { UserAvatar } from "@/components/user-avatar";
 import { PriorityStars } from "@/components/priority-stars";
-import { APP_TIME_ZONE, cn, formatDay } from "@/lib/utils";
+import { cn, formatDay, todayKey } from "@/lib/utils";
 
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-/** Сегодня «YYYY-MM-DD» по времени CRM (одинаково на сервере и в браузере). */
-function todayKey(): string {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
-}
-
+// Плашка даты звонка — как «due» в макете: пастельная по состоянию.
 function callState(day: string | null): { cls: string; title: string } {
-  if (!day) return { cls: "text-muted-foreground/60", title: "Звонок не запланирован" };
+  if (!day) return { cls: "border-border bg-surface-2 text-ink-3", title: "Звонок не запланирован" };
   const today = todayKey();
   const label = `Следующий звонок: ${formatDay(day)}`;
-  if (day < today) return { cls: "text-rose-500", title: `${label} (просрочен)` };
-  if (day === today) return { cls: "text-amber-500", title: `${label} (сегодня)` };
-  return { cls: "text-emerald-600 dark:text-emerald-400", title: label };
+  if (day < today) return { cls: "border-transparent bg-destructive-soft text-destructive", title: `${label} (просрочен)` };
+  if (day === today) return { cls: "border-transparent bg-warn-soft text-warn", title: `${label} (сегодня)` };
+  return { cls: "border-border bg-surface-2 text-muted-foreground", title: label };
 }
 
 export function LeadCard({
@@ -47,28 +33,36 @@ export function LeadCard({
   return (
     <Draggable draggableId={lead.id} index={index}>
       {(provided, snapshot) => (
-        <Card
+        <div
           ref={provided.innerRef}
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           onClick={() => onOpen(lead)}
           data-lead-card={lead.id}
-          className={`cursor-pointer p-3 shadow-sm transition-all hover:border-primary/60 hover:shadow-md ${
-            snapshot.isDragging ? "shadow-lg ring-2 ring-primary" : ""
-          }`}
-        >
-          <div className="text-sm font-semibold leading-snug">{lead.company}</div>
-          {lead.contactName && (
-            <div className="mt-0.5 text-xs text-muted-foreground">{lead.contactName}</div>
+          className={cn(
+            "flex cursor-pointer flex-col gap-[9px] rounded-[13px] border bg-card px-3.5 pb-3 pt-[13px] text-card-foreground shadow-xs transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-px hover:border-primary/25 hover:shadow-md",
+            snapshot.isDragging && "border-primary/40 shadow-lg ring-2 ring-primary/30",
           )}
+        >
+          <div>
+            <div className="flex items-start gap-1.5 text-[13.5px] font-[650] leading-[1.35] tracking-[-0.01em]">
+              {lead.priority >= 3 && (
+                <Flame className="mt-px h-3.5 w-3.5 shrink-0 text-orange-500" strokeWidth={2.2} aria-hidden />
+              )}
+              <span className="line-clamp-2 break-words">{lead.company}</span>
+            </div>
+            <div className="mt-0.5 truncate text-[11.5px] text-ink-3">
+              {lead.contactName || "Контакт не указан"}
+            </div>
+          </div>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <span className="max-w-full truncate rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-foreground/80">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full bg-primary-soft px-2 text-[11px] font-semibold text-primary-ink">
               {lead.assignedManager.name}
             </span>
             {lead.ordersCount > 0 && (
               <span
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                className="inline-flex h-[22px] items-center gap-1 rounded-full bg-money-soft px-2 text-[11px] font-semibold text-money"
                 title="Заявки по лиду"
               >
                 <ClipboardList className="h-3 w-3" />
@@ -77,24 +71,29 @@ export function LeadCard({
             )}
           </div>
 
-          <div className="mt-2 flex items-center gap-2">
-            <PriorityStars value={lead.priority} onChange={(p) => onPriority(lead, p)} />
-            <span title={call.title} aria-label={call.title} className="inline-flex items-center gap-1">
-              <Clock className={cn("h-4 w-4", call.cls)} />
-              {lead.nextCallDate && (
-                <span className={cn("text-[11px]", call.cls)}>{formatDay(lead.nextCallDate).slice(0, 5)}</span>
+          <PriorityStars value={lead.priority} onChange={(p) => onPriority(lead, p)} className="-ml-0.5 self-start" />
+
+          <div className="flex items-center gap-1.5 border-t pt-[9px]">
+            <Phone className="h-[13px] w-[13px] text-ink-3" strokeWidth={2} aria-hidden />
+            <span
+              title={call.title}
+              aria-label={call.title}
+              className={cn(
+                "inline-flex h-6 items-center rounded-lg border px-2 font-mono text-[10.5px] tabular-nums",
+                call.cls,
               )}
+            >
+              {lead.nextCallDate ? formatDay(lead.nextCallDate).slice(0, 5) : "—"}
             </span>
-            <Avatar className="ml-auto h-6 w-6" title={lead.assignedManager.name}>
-              {lead.assignedManager.avatarUrl && (
-                <AvatarImage src={lead.assignedManager.avatarUrl} alt={lead.assignedManager.name} />
-              )}
-              <AvatarFallback className="text-[10px]">
-                {getInitials(lead.assignedManager.name)}
-              </AvatarFallback>
-            </Avatar>
+            <UserAvatar
+              name={lead.assignedManager.name}
+              src={lead.assignedManager.avatarUrl}
+              size="sm"
+              className="ml-auto"
+              title={lead.assignedManager.name}
+            />
           </div>
-        </Card>
+        </div>
       )}
     </Draggable>
   );

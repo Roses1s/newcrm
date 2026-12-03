@@ -127,7 +127,7 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
 
   return (
     <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
       <Input
         ref={inputRef}
         value={query}
@@ -157,7 +157,7 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
         aria-expanded={open}
         aria-controls="board-search-suggestions"
         autoComplete="off"
-        className="h-9 pl-8 pr-8"
+        className="h-10 rounded-full bg-card pl-10 pr-9 shadow-xs"
       />
       {query && (
         <button
@@ -167,7 +167,7 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
             setQuery("");
             inputRef.current?.focus();
           }}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-foreground"
           aria-label="Очистить поиск"
         >
           <X className="h-4 w-4" />
@@ -178,7 +178,7 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
         <ul
           id="board-search-suggestions"
           role="listbox"
-          className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border bg-popover py-1 text-sm text-popover-foreground shadow-lg"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border bg-popover p-1 text-[13px] text-popover-foreground shadow-lg"
         >
           {suggestions.slice(0, 8).map((m, i) => (
             <li key={m.id} role="option" aria-selected={i === highlight}>
@@ -189,8 +189,8 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
                 onMouseEnter={() => setHighlight(i)}
                 onClick={() => openBoard(m)}
                 className={cn(
-                  "flex w-full items-center gap-2 px-3 py-2 text-left",
-                  i === highlight && "bg-accent text-accent-foreground",
+                  "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left",
+                  i === highlight && "bg-primary-soft text-primary-ink",
                 )}
               >
                 <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />

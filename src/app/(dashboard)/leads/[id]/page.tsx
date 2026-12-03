@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ClipboardList, Lock, PhoneCall } from "lucide-react";
+import { ArrowLeft, Building2, ClipboardList, Lock, PhoneCall } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
@@ -13,7 +13,12 @@ import { getLeadFeed } from "@/lib/lead-feed";
 import { Card } from "@/components/ui/card";
 import { OrdersView } from "@/components/orders/orders-view";
 import { LeadChatter } from "@/components/leads/lead-chatter";
-import { LeadHeaderActions, LeadPriorityControl } from "@/components/leads/lead-header-actions";
+import {
+  LeadHeaderActions,
+  LeadPriorityControl,
+  LeadStageStrip,
+} from "@/components/leads/lead-header-actions";
+import { UserAvatar } from "@/components/user-avatar";
 import { LeadInfoCard } from "@/components/leads/lead-info-card";
 import type { LeadOption, ManagerOption } from "@/lib/types";
 
@@ -86,25 +91,33 @@ export default async function LeadPage({
   return (
     <div className="flex flex-col gap-4">
       {/* Шапка */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Link
-            href={back.href}
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {back.label}
-          </Link>
-          <h1 className="mt-1 break-words text-2xl font-semibold">{lead.company}</h1>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Link
+        href={back.href}
+        className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-primary"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        {back.label}
+      </Link>
+      <div className="-mt-1 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-4">
+          <div className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary">
+            <Building2 className="h-6 w-6" strokeWidth={1.8} />
+          </div>
+          <div className="min-w-0">
+          <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.03em]">{lead.company}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-ink-3">
             <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
+            <span className="inline-flex items-center gap-1.5">
+              <UserAvatar name={lead.assignedManager.name} size="sm" />
+              {lead.assignedManager.name}
+            </span>
             {lead.nextCallDate && (
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
-                  callState === "overdue" && "bg-destructive/15 text-destructive",
-                  callState === "today" && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-                  callState === "planned" && "bg-muted text-foreground",
+                  "inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold",
+                  callState === "overdue" && "bg-destructive-soft text-destructive",
+                  callState === "today" && "bg-warn-soft text-warn",
+                  callState === "planned" && "bg-info-soft text-info",
                 )}
               >
                 <PhoneCall className="h-3 w-3" />
@@ -114,9 +127,12 @@ export default async function LeadPage({
               </span>
             )}
           </div>
+          </div>
         </div>
-        <LeadHeaderActions lead={lead} stages={stages} />
+        <LeadHeaderActions lead={lead} />
       </div>
+
+      <LeadStageStrip lead={lead} stages={stages} />
 
       <div className="grid items-start gap-4 lg:grid-cols-5">
         {/* Слева: информация о клиенте + заявки */}
@@ -130,15 +146,13 @@ export default async function LeadPage({
             <Stat
               label="Маржа"
               value={`${formatMoney(totals.margin)} ₽`}
-              className={
-                totals.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"
-              }
+              className={totals.margin < 0 ? "text-destructive" : "text-money"}
             />
           </div>
 
           <section className="flex flex-col gap-3">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <ClipboardList className="h-5 w-5 text-muted-foreground" />
+            <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-[-0.01em]">
+              <ClipboardList className="h-[18px] w-[18px] text-primary" />
               Заявки клиента
             </h2>
             <OrdersView
@@ -167,9 +181,9 @@ export default async function LeadPage({
 
 function Stat({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
-    <Card className="p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`truncate text-lg font-semibold ${className ?? ""}`}>{value}</div>
+    <Card className="relative overflow-hidden px-4 py-3 shadow-xs">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">{label}</div>
+      <div className={`mt-1 truncate text-lg font-bold tracking-[-0.02em] tabular-nums ${className ?? ""}`}>{value}</div>
     </Card>
   );
 }
@@ -177,11 +191,11 @@ function Stat({ label, value, className }: { label: string; value: string; class
 function NoAccess({ back }: { back: { href: string; label: string } }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+      <div className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-primary-soft text-primary">
         <Lock className="h-8 w-8" />
       </div>
       <div>
-        <h1 className="text-xl font-semibold">Нет доступа к карточке клиента</h1>
+        <h1 className="text-xl font-bold tracking-[-0.02em]">Нет доступа к карточке клиента</h1>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
           Это клиент другого менеджера. Открыть его может только ответственный менеджер
           или администратор.

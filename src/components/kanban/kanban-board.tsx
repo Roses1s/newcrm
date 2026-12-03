@@ -13,6 +13,7 @@ import { normStageName } from "../../../prisma/stages-core";
 import { Column, RenameInput } from "./column";
 import { LeadFormDialog } from "./lead-form-dialog";
 import { DeleteStageDialog } from "./delete-stage-dialog";
+import { BoardKpi } from "./board-kpi";
 import { useBoardSearch } from "@/components/board-search";
 import { reorderLeads, setLeadPriority } from "@/actions/leads";
 import { createStage, deleteStage, renameStage, reorderStages, setStageColor } from "@/actions/stages";
@@ -76,6 +77,8 @@ export function KanbanBoard({
   const draggingRef = useRef(false);
 
   const filtered = hasActiveFilters(filters);
+  // Все лиды доски (без фильтра поиска) — для плиток-показателей.
+  const allLeads = useMemo(() => Object.values(cards).flat(), [cards]);
   const stageAdminId = isAdmin ? ownerId ?? undefined : undefined;
 
   // Видимые карточки по колонкам (с учётом поиска).
@@ -348,16 +351,12 @@ export function KanbanBoard({
   }
 
   return (
-    <div className="flex h-full flex-col gap-3">
+    <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2.5">
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Создать лид
-        </Button>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="text-lg font-semibold">Лиды</h1>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="text-[19px] font-bold tracking-[-0.02em]">Воронка лидов</h1>
           {boardManager && (
-            <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted py-0.5 pl-3 pr-1 text-sm">
+            <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-primary-soft pl-3 pr-1 text-[13px] text-primary-ink">
               <span className="truncate">
                 Доска: <span className="font-medium">{boardManager.name}</span>
                 {!boardManager.isActive && (
@@ -366,7 +365,7 @@ export function KanbanBoard({
               </span>
               <Link
                 href="/leads"
-                className="rounded-full p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                className="rounded-full p-1 text-primary-ink/70 hover:bg-card hover:text-primary-ink"
                 title="Вернуться ко всем менеджерам"
                 aria-label="Вернуться ко всем менеджерам"
               >
@@ -385,7 +384,7 @@ export function KanbanBoard({
                     router.push(`/leads?manager=${encodeURIComponent(e.target.value)}`);
                   }
                 }}
-                className="h-7 w-auto py-0 text-xs"
+                className="h-8 w-auto rounded-full py-0 text-xs"
                 aria-label="Открыть доску менеджера"
               >
                 <option value="">Выберите менеджера</option>
@@ -398,7 +397,7 @@ export function KanbanBoard({
             </span>
           )}
           {filtered && (
-            <span className="text-sm text-muted-foreground">
+            <span className="text-[13px] text-muted-foreground">
               Найдено: <span className="font-medium text-foreground">{shownCount}</span> из{" "}
               {totalCount}
               <button
@@ -411,7 +410,13 @@ export function KanbanBoard({
             </span>
           )}
         </div>
+        <Button size="sm" onClick={() => setCreateOpen(true)} className="shrink-0">
+          <Plus className="h-4 w-4" />
+          Создать лид
+        </Button>
       </div>
+
+      <BoardKpi leads={allLeads} stagesCount={boardCols.length} />
 
       <DragDropContext onDragEnd={onDragEnd}>
         <Droppable droppableId="board" type="COLUMN" direction="horizontal">
@@ -419,7 +424,7 @@ export function KanbanBoard({
             <div
               ref={provided.innerRef}
               {...provided.droppableProps}
-              className="kanban-scroll flex min-h-0 flex-1 items-stretch gap-4 overflow-x-auto pb-3"
+              className="kanban-scroll flex min-h-0 flex-1 items-stretch gap-3 overflow-x-auto pb-3"
             >
               {boardCols.map((col, index) => (
                 <Column
@@ -439,9 +444,9 @@ export function KanbanBoard({
               ))}
               {provided.placeholder}
               {editable && (
-                <div className="w-64 shrink-0">
+                <div className="w-64 shrink-0 pt-1">
                   {adding ? (
-                    <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
+                    <div className="flex items-center gap-2 rounded-[10px] bg-card px-2 py-1.5 shadow-xs">
                       <RenameInput
                         initial=""
                         placeholder="Название этапа"
@@ -453,7 +458,7 @@ export function KanbanBoard({
                     <button
                       type="button"
                       onClick={() => setAdding(true)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                      className="flex h-9 w-full items-center gap-2 rounded-[10px] border border-dashed border-transparent px-2.5 text-[12.5px] text-ink-3 transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-primary"
                     >
                       <Plus className="h-4 w-4" />
                       Добавить этап
@@ -485,7 +490,7 @@ export function KanbanBoard({
       />
 
       {pending && (
-        <div className="pointer-events-none fixed bottom-4 right-4 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg">
+        <div className="pointer-events-none fixed bottom-4 right-4 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background shadow-lg">
           Сохранение…
         </div>
       )}
@@ -493,7 +498,7 @@ export function KanbanBoard({
         <button
           type="button"
           onClick={() => setSaveError(null)}
-          className="fixed bottom-4 right-4 z-50 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground shadow-lg"
+          className="fixed bottom-4 right-4 z-50 rounded-full bg-destructive px-3.5 py-1.5 text-xs font-semibold text-destructive-foreground shadow-lg"
         >
           {saveError} ✕
         </button>

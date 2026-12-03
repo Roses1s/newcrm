@@ -11,6 +11,11 @@ export function cn(...inputs: ClassValue[]) {
  */
 export const APP_TIME_ZONE = "Europe/Moscow";
 
+/** Сегодня «YYYY-MM-DD» по времени CRM (одинаково на сервере и в браузере). */
+export function todayKey(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
+}
+
 /** Форматирует ISO-строку в локализованную дату/время (ru-RU, МСК). */
 export function formatDate(iso: string): string {
   try {

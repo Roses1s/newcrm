@@ -10,31 +10,60 @@ import {
   BarChart3,
   Settings,
   UserCog,
-  ChevronLeft,
-  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/logo";
 import { SIDEBAR_COOKIE } from "@/lib/constants";
-import type { Role } from "@/lib/types";
+import { ProfileMenu } from "@/components/profile-menu";
+import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.10.1";
+const APP_VERSION = "0.11.0";
 
-
-const NAV: {
+type NavItem = {
   href: string;
   label: string;
   icon: typeof LayoutGrid;
   adminOnly?: boolean;
-}[] = [
-  { href: "/leads", label: "Лиды", icon: LayoutGrid },
-  { href: "/orders", label: "Заявки", icon: ClipboardList },
-  { href: "/clients", label: "Клиенты", icon: Users },
-  { href: "/analytics", label: "Аналитика", icon: BarChart3 },
-  { href: "/users", label: "Пользователи", icon: UserCog, adminOnly: true },
-  { href: "/settings", label: "Настройки", icon: Settings },
+};
+
+// Разделы меню — группами, как в макете.
+const NAV: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Продажи",
+    items: [
+      { href: "/leads", label: "Лиды", icon: LayoutGrid },
+      { href: "/orders", label: "Заявки", icon: ClipboardList },
+      { href: "/clients", label: "Клиенты", icon: Users },
+    ],
+  },
+  {
+    label: "Отчёты",
+    items: [{ href: "/analytics", label: "Аналитика", icon: BarChart3 }],
+  },
+  {
+    label: "Управление",
+    items: [
+      { href: "/users", label: "Пользователи", icon: UserCog, adminOnly: true },
+      { href: "/settings", label: "Настройки", icon: Settings },
+    ],
+  },
 ];
+
+/** Название раздела по адресу страницы (для шапки). */
+export function sectionOf(pathname: string): { group: string; label: string } | null {
+  for (const g of NAV) {
+    for (const item of g.items) {
+      if (pathname === item.href || pathname.startsWith(item.href + "/")) {
+        return { group: g.label, label: item.label };
+      }
+    }
+  }
+  if (pathname.startsWith("/profile")) return { group: "Аккаунт", label: "Профиль" };
+  return null;
+}
 
 function NavLinks({
   role,
@@ -46,37 +75,57 @@ function NavLinks({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const items = NAV.filter((item) => !item.adminOnly || role === "ADMIN");
 
   return (
-    <nav className={cn("flex-1 space-y-1 py-2", collapsed ? "px-2" : "px-3")}>
-      {items.map((item) => {
-        const active = pathname === item.href || pathname.startsWith(item.href + "/");
-        const Icon = item.icon;
+    <nav className="flex-1 overflow-y-auto">
+      {NAV.map((group) => {
+        const items = group.items.filter((item) => !item.adminOnly || role === "ADMIN");
+        if (items.length === 0) return null;
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-label={collapsed ? item.label : undefined}
-            className={cn(
-              "group relative flex items-center gap-3 rounded-md py-2 text-sm font-medium transition-colors",
-              collapsed ? "justify-center px-0" : "px-3",
-              active
-                ? "bg-sidebar-active text-sidebar-active-foreground shadow-sm"
-                : "text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground",
-            )}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
+          <div key={group.label} className="mb-2">
             {collapsed ? (
-              // Подсказка при наведении на иконку.
-              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md group-hover:block group-focus-visible:block">
-                {item.label}
-              </span>
+              <div className="mx-auto my-2.5 h-px w-6 bg-border" aria-hidden />
             ) : (
-              item.label
+              <div className="px-3 pb-1.5 pt-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                {group.label}
+              </div>
             )}
-          </Link>
+            <div className="space-y-0.5">
+              {items.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-label={collapsed ? item.label : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "group relative flex h-10 items-center gap-3 rounded-[10px] text-[13px] transition-colors",
+                      collapsed ? "justify-center px-0" : "px-3",
+                      active
+                        ? "bg-primary-soft font-semibold text-primary-ink"
+                        : "font-medium text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    )}
+                  >
+                    <Icon
+                      className={cn("h-[18px] w-[18px] shrink-0", active ? "text-primary" : "text-ink-3 group-hover:text-foreground")}
+                      strokeWidth={1.9}
+                    />
+                    {collapsed ? (
+                      // Подсказка при наведении на иконку.
+                      <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md group-hover:block group-focus-visible:block">
+                        {item.label}
+                      </span>
+                    ) : (
+                      item.label
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         );
       })}
     </nav>
@@ -87,16 +136,14 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <Link
       href="/leads"
-      className={cn("flex items-center gap-3 py-4", collapsed ? "justify-center px-2" : "px-5")}
-      title={collapsed ? "Детроид" : undefined}
+      className={cn("flex items-center gap-3 pb-3 pt-1", collapsed ? "justify-center" : "px-2")}
+      title={collapsed ? "CRM Детроид" : "На воронку лидов"}
     >
-      <Logo
-        className={cn("shrink-0 text-sidebar-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")}
-      />
+      <Logo className={cn("shrink-0 text-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")} />
       {!collapsed && (
-        <div>
-          <div className="text-sm font-semibold leading-tight">Детроид</div>
-          <div className="text-xs text-sidebar-muted">Логистика</div>
+        <div className="min-w-0">
+          <div className="truncate text-[14.5px] font-bold leading-tight tracking-[-0.01em]">CRM Детроид</div>
+          <div className="truncate text-[11.5px] text-ink-3">Логистика</div>
         </div>
       )}
     </Link>
@@ -105,10 +152,10 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 
 /** Боковое меню на компьютере (сворачивается до иконок). */
 export function Sidebar({
-  role,
+  user,
   initialCollapsed = false,
 }: {
-  role: Role;
+  user: SessionUser;
   initialCollapsed?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
@@ -122,30 +169,33 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 md:flex",
-        collapsed ? "w-16" : "w-64",
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-card py-4 text-card-foreground transition-[width] duration-200 md:flex",
+        collapsed ? "w-[72px] px-2.5" : "w-[248px] px-3",
       )}
       data-collapsed={collapsed ? "true" : "false"}
     >
       <Brand collapsed={collapsed} />
-      <NavLinks role={role} collapsed={collapsed} />
+      <NavLinks role={user.role} collapsed={collapsed} />
 
-      <div
-        className={cn(
-          "flex items-center border-t border-sidebar-border py-3 text-xs text-sidebar-muted",
-          collapsed ? "justify-center px-2" : "justify-between px-5",
-        )}
-      >
-        {!collapsed && <span>Версия {APP_VERSION}</span>}
-        <button
-          type="button"
-          onClick={toggle}
-          className="rounded-md p-1.5 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-          title={collapsed ? "Развернуть меню" : "Свернуть меню"}
-          aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"}
+      <div className="mt-2 space-y-1 border-t pt-3">
+        <ProfileMenu user={user} collapsed={collapsed} />
+        <div
+          className={cn(
+            "flex items-center pt-1 text-[11px] text-ink-3",
+            collapsed ? "justify-center" : "justify-between pl-2",
+          )}
         >
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-        </button>
+          {!collapsed && <span>Версия {APP_VERSION}</span>}
+          <button
+            type="button"
+            onClick={toggle}
+            className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-secondary hover:text-primary"
+            title={collapsed ? "Развернуть меню" : "Свернуть меню"}
+            aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"}
+          >
+            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
+          </button>
+        </div>
       </div>
     </aside>
   );
@@ -153,11 +203,11 @@ export function Sidebar({
 
 /** Выезжающее меню на телефоне (открывается кнопкой в шапке). */
 export function MobileNav({
-  role,
+  user,
   open,
   onClose,
 }: {
-  role: Role;
+  user: SessionUser;
   open: boolean;
   onClose: () => void;
 }) {
@@ -187,21 +237,24 @@ export function MobileNav({
 
   return (
     <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Меню">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <aside className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-xl">
-        <div className="flex items-center justify-between pr-3">
+      <div className="absolute inset-0 bg-[rgba(23,15,60,0.38)] backdrop-blur-[2px]" onClick={onClose} />
+      <aside className="absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] flex-col border-r bg-card px-3 py-4 text-card-foreground shadow-lg">
+        <div className="flex items-start justify-between">
           <Brand />
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 hover:bg-secondary hover:text-foreground"
             aria-label="Закрыть меню"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <NavLinks role={role} onNavigate={onClose} />
-        <div className="px-5 py-4 text-xs text-sidebar-muted">Версия {APP_VERSION}</div>
+        <NavLinks role={user.role} onNavigate={onClose} />
+        <div className="mt-2 border-t pt-3">
+          <ProfileMenu user={user} />
+          <div className="px-2 pt-2 text-[11px] text-ink-3">Версия {APP_VERSION}</div>
+        </div>
       </aside>
     </div>
   );

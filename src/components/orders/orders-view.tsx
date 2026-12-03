@@ -141,7 +141,7 @@ export function OrdersView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
             <Input
               ref={searchRef}
               value={filters.query}
@@ -151,13 +151,13 @@ export function OrdersView({
               }}
               placeholder="Поиск: №, клиент, адрес, водитель…"
               aria-label="Поиск заявок"
-              className="pl-8 pr-8"
+              className="rounded-full pl-10 pr-9 shadow-xs"
             />
             {filters.query && (
               <button
                 type="button"
                 onClick={() => setFilters({ ...filters, query: "" })}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-foreground"
                 aria-label="Очистить поиск"
               >
                 <X className="h-4 w-4" />
@@ -212,14 +212,14 @@ export function OrdersView({
               type="button"
               onClick={() => setFilters({ ...filters, status: b.value })}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "inline-flex h-[34px] items-center rounded-full border bg-card px-3.5 text-[12.5px] font-semibold transition-colors",
                 isActive
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  ? "border-transparent bg-primary-soft text-primary-ink"
+                  : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
               )}
             >
               {b.label}
-              <span className={cn("ml-1.5", isActive ? "opacity-80" : "opacity-60")}>{count}</span>
+              <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[10.5px] font-medium", isActive ? "bg-card/70" : "bg-secondary")}>{count}</span>
             </button>
           );
         })}
@@ -228,19 +228,19 @@ export function OrdersView({
       {/* Итоги */}
       {!compact && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
             Заявок: <span className="font-medium text-foreground">{totals.count}</span>
             {active || filters.status !== "all" ? ` из ${orders.length}` : ""}
           </span>
-          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
             Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
           </span>
-          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
             Маржа:{" "}
             <span
               className={cn(
                 "font-semibold",
-                totals.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400",
+                totals.margin < 0 ? "text-destructive" : "text-money",
               )}
             >
               {formatMoney(totals.margin)} ₽
@@ -252,8 +252,8 @@ export function OrdersView({
 
       {/* Таблица */}
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-16 text-center">
-          <ClipboardList className="h-8 w-8 text-muted-foreground" />
+        <div className="flex flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong bg-card/60 py-16 text-center">
+          <ClipboardList className="h-8 w-8 text-primary/70" />
           <p className="text-sm font-medium">
             {orders.length === 0 ? "Заявок пока нет" : "Ничего не найдено"}
           </p>
@@ -264,19 +264,19 @@ export function OrdersView({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+        <div className="overflow-x-auto rounded-[14px] border bg-card shadow-sm">
+          <table className="w-full min-w-[900px] text-[13px] tabular-nums">
+            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
               <tr>
-                <th className="px-3 py-2 font-medium">№</th>
-                <th className="px-3 py-2 font-medium">Статус</th>
-                {showClient && <th className="px-3 py-2 font-medium">Клиент</th>}
-                <th className="px-3 py-2 font-medium">Маршрут</th>
-                <th className="px-3 py-2 font-medium">Загрузка</th>
-                <th className="px-3 py-2 font-medium">Груз / ТС</th>
-                <th className="px-3 py-2 text-right font-medium">Ставка клиента</th>
-                <th className="px-3 py-2 text-right font-medium">Маржа</th>
-                {showManager && <th className="px-3 py-2 font-medium">Менеджер</th>}
+                <th className="px-3.5 py-3 font-semibold">№</th>
+                <th className="px-3.5 py-3 font-semibold">Статус</th>
+                {showClient && <th className="px-3.5 py-3 font-semibold">Клиент</th>}
+                <th className="px-3.5 py-3 font-semibold">Маршрут</th>
+                <th className="px-3.5 py-3 font-semibold">Загрузка</th>
+                <th className="px-3.5 py-3 font-semibold">Груз / ТС</th>
+                <th className="px-3.5 py-3 text-right font-semibold">Ставка клиента</th>
+                <th className="px-3.5 py-3 text-right font-semibold">Маржа</th>
+                {showManager && <th className="px-3.5 py-3 font-semibold">Менеджер</th>}
               </tr>
             </thead>
             <tbody>
@@ -292,26 +292,26 @@ export function OrdersView({
                     }}
                     tabIndex={0}
                     className={cn(
-                      "cursor-pointer border-b align-top transition-colors last:border-0 hover:bg-accent/50 focus:bg-accent/50 focus:outline-none",
+                      "cursor-pointer border-b align-top transition-colors last:border-0 hover:bg-surface-hover focus:bg-surface-hover focus:outline-none",
                       cancelled && "text-muted-foreground",
                     )}
                   >
-                    <td className="whitespace-nowrap px-3 py-2.5 font-semibold">№{o.number}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3.5 py-3 font-mono font-semibold">№{o.number}</td>
+                    <td className="px-3.5 py-3">
                       <OrderStatusBadge status={o.status} />
                     </td>
                     {showClient && (
-                      <td className="max-w-[200px] px-3 py-2.5">
+                      <td className="max-w-[200px] px-3.5 py-3">
                         <div className="truncate font-medium">{o.client.company}</div>
                         <div className="truncate text-xs text-muted-foreground">{o.client.phone}</div>
                       </td>
                     )}
-                    <td className="max-w-[260px] px-3 py-2.5">
+                    <td className="max-w-[260px] px-3.5 py-3">
                       <div className="truncate">{o.loadingAddress}</div>
                       <div className="truncate text-xs text-muted-foreground">→ {o.unloadingAddress}</div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">{formatDay(o.loadingDate)}</td>
-                    <td className="max-w-[180px] px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3.5 py-3">{formatDay(o.loadingDate)}</td>
+                    <td className="max-w-[180px] px-3.5 py-3">
                       <div className="truncate">{o.cargo ?? "—"}</div>
                       <div className="truncate text-xs text-muted-foreground">
                         {[
@@ -322,25 +322,25 @@ export function OrdersView({
                           .join(" · ")}
                       </div>
                     </td>
-                    <td className={cn("whitespace-nowrap px-3 py-2.5 text-right", cancelled && "line-through")}>
+                    <td className={cn("whitespace-nowrap px-3.5 py-3 text-right", cancelled && "line-through")}>
                       {o.clientRate != null ? `${formatMoney(o.clientRate)} ₽` : "—"}
                     </td>
                     <td
                       className={cn(
-                        "whitespace-nowrap px-3 py-2.5 text-right font-medium",
+                        "whitespace-nowrap px-3.5 py-3 text-right font-medium",
                         cancelled
                           ? "line-through"
                           : margin == null
                             ? "text-muted-foreground"
                             : margin < 0
                               ? "text-destructive"
-                              : "text-emerald-600 dark:text-emerald-400",
+                              : "text-money",
                       )}
                     >
                       {margin != null ? `${formatMoney(margin)} ₽` : "—"}
                     </td>
                     {showManager && (
-                      <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                      <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
                         {o.manager.name}
                       </td>
                     )}

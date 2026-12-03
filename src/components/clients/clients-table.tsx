@@ -80,7 +80,7 @@ export function ClientsTable({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -89,13 +89,13 @@ export function ClientsTable({
             }}
             placeholder="Поиск: компания, контакт, телефон, менеджер…"
             aria-label="Поиск клиентов"
-            className="pl-8 pr-8"
+            className="rounded-full pl-10 pr-9 shadow-xs"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-foreground"
               aria-label="Очистить поиск"
             >
               <X className="h-4 w-4" />
@@ -112,14 +112,14 @@ export function ClientsTable({
                 type="button"
                 onClick={() => setScope(s.value)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "inline-flex h-[34px] items-center rounded-full border bg-card px-3.5 text-[12.5px] font-semibold transition-colors",
                   active
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    ? "border-transparent bg-primary-soft text-primary-ink"
+                    : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
                 )}
               >
                 {s.label}
-                <span className={cn("ml-1.5", active ? "opacity-80" : "opacity-60")}>{s.count}</span>
+                <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[10.5px] font-medium", active ? "bg-card/70" : "bg-secondary")}>{s.count}</span>
               </button>
             );
           })}
@@ -127,19 +127,19 @@ export function ClientsTable({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
           Показано: <span className="font-medium text-foreground">{visible.length}</span> из{" "}
           {clients.length}
         </span>
-        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
           Заявок: <span className="font-medium text-foreground">{totals.orders}</span>
         </span>
-        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
           Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
         </span>
-        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
           Маржа:{" "}
-          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+          <span className="font-semibold text-money">
             {formatMoney(totals.margin)} ₽
           </span>
         </span>
@@ -152,8 +152,8 @@ export function ClientsTable({
       </div>
 
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-16 text-center">
-          <Users className="h-8 w-8 text-muted-foreground" />
+        <div className="flex flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong bg-card/60 py-16 text-center">
+          <Users className="h-8 w-8 text-primary/70" />
           <p className="text-sm font-medium">
             {clients.length === 0 ? "Клиентов пока нет" : "Ничего не найдено"}
           </p>
@@ -164,19 +164,19 @@ export function ClientsTable({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+        <div className="overflow-x-auto rounded-[14px] border bg-card shadow-sm">
+          <table className="w-full min-w-[900px] text-[13px] tabular-nums">
+            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
               <tr>
-                <th className="px-3 py-2 font-medium">Клиент</th>
-                <th className="px-3 py-2 font-medium">Телефон</th>
-                <th className="px-3 py-2 font-medium">Этап</th>
-                <th className="px-3 py-2 text-center font-medium">Заявок</th>
-                <th className="px-3 py-2 text-center font-medium">В работе</th>
-                <th className="px-3 py-2 text-right font-medium">Оборот</th>
-                <th className="px-3 py-2 text-right font-medium">Маржа</th>
-                <th className="px-3 py-2 font-medium">Последняя заявка</th>
-                <th className="px-3 py-2 font-medium">Менеджер</th>
+                <th className="px-3.5 py-3 font-semibold">Клиент</th>
+                <th className="px-3.5 py-3 font-semibold">Телефон</th>
+                <th className="px-3.5 py-3 font-semibold">Этап</th>
+                <th className="px-3.5 py-3 text-center font-semibold">Заявок</th>
+                <th className="px-3.5 py-3 text-center font-semibold">В работе</th>
+                <th className="px-3.5 py-3 text-right font-semibold">Оборот</th>
+                <th className="px-3.5 py-3 text-right font-semibold">Маржа</th>
+                <th className="px-3.5 py-3 font-semibold">Последняя заявка</th>
+                <th className="px-3.5 py-3 font-semibold">Менеджер</th>
               </tr>
             </thead>
             <tbody>
@@ -201,10 +201,10 @@ export function ClientsTable({
                       "border-b transition-colors last:border-0",
                       locked
                         ? "cursor-not-allowed bg-muted/20 text-muted-foreground"
-                        : "cursor-pointer hover:bg-accent/50 focus:bg-accent/50 focus:outline-none",
+                        : "cursor-pointer hover:bg-surface-hover focus:bg-surface-hover focus:outline-none",
                     )}
                   >
-                    <td className="max-w-[260px] px-3 py-2.5">
+                    <td className="max-w-[260px] px-3.5 py-3">
                       <div className="flex items-center gap-1.5">
                         {locked && <Lock className="h-3.5 w-3.5 shrink-0" aria-label={LOCK_TITLE} />}
                         <span className={cn("truncate", !locked && "font-medium")}>{c.company}</span>
@@ -213,26 +213,26 @@ export function ClientsTable({
                         <div className="truncate text-xs text-muted-foreground">{c.contactName}</div>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3.5 py-3">
                       {locked ? <Hidden /> : c.phone}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3.5 py-3">
                       <span className="inline-flex items-center gap-1.5 text-xs">
                         <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
                         {stage.label}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-center font-medium">
+                    <td className="px-3.5 py-3 text-center font-medium">
                       {locked ? <Hidden /> : c.ordersCount}
                     </td>
-                    <td className="px-3 py-2.5 text-center">
+                    <td className="px-3.5 py-3 text-center">
                       {locked ? (
                         <Hidden />
                       ) : (
                         <span
                           className={cn(
                             (c.activeOrdersCount ?? 0) > 0
-                              ? "rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
+                              ? "rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary-ink"
                               : "text-muted-foreground",
                           )}
                         >
@@ -240,24 +240,24 @@ export function ClientsTable({
                         </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                    <td className="whitespace-nowrap px-3.5 py-3 text-right">
                       {locked ? <Hidden /> : `${formatMoney(c.turnover ?? 0)} ₽`}
                     </td>
                     <td
                       className={cn(
-                        "whitespace-nowrap px-3 py-2.5 text-right font-medium",
+                        "whitespace-nowrap px-3.5 py-3 text-right font-medium",
                         !locked &&
                           ((c.margin ?? 0) < 0
                             ? "text-destructive"
-                            : "text-emerald-600 dark:text-emerald-400"),
+                            : "text-money"),
                       )}
                     >
                       {locked ? <Hidden /> : `${formatMoney(c.margin ?? 0)} ₽`}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                    <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
                       {locked ? <Hidden /> : c.lastOrderAt ? formatDate(c.lastOrderAt) : "—"}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                    <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
                       {c.manager.name}
                     </td>
                   </tr>

@@ -32,7 +32,7 @@ export default async function DashboardLayout({
   return (
     <BoardSearchProvider managers={managers}>
       <div className="flex min-h-screen">
-        <Sidebar role={user.role} initialCollapsed={sidebarCollapsed} />
+        <Sidebar user={user} initialCollapsed={sidebarCollapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header user={user} />
           <main className="flex-1 overflow-hidden p-4 md:p-6">{children}</main>

@@ -341,6 +341,7 @@ console.log('\n▶ Страница лида');
   check('справа — чаттер с историей', pl.html.includes('Лог примечания') && pl.html.includes('Запишите внутреннюю записку') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
   check('под информацией — заявки клиента', pl.html.includes('Заявки клиента') && pl.html.includes('Нижний Новгород'));
   check('кнопка «Назад» ведёт на доску', pl.html.includes('href="/leads"'));
+  check('этапы — полосой (v0.11), текущий отмечен', pl.html.includes('data-stage-strip') && pl.html.includes('aria-label="Этап воронки"') && /aria-pressed="true"[^>]*title="Текущий этап: /.test(pl.html));
   pl = await page('/leads/' + l.id + '?from=clients', MGR1p);
   check('из «Клиентов» — «Назад» ведёт в «Клиенты»', pl.html.includes('href="/clients"'));
   pl = await page('/clients/' + l.id, MGR1p);
@@ -508,7 +509,8 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
 
   let p = await page('/leads', MGR1s);
   check('менеджер: колонки из его этапов + «Добавить этап»', p.status === 200 && DEFAULTS.every((n) => p.html.includes(`data-stage-column="${n}"`)) && p.html.includes('Добавить этап'));
-  check('кнопка «Создать лид» и заголовок «Лиды» уменьшены', /<button[^>]*h-8[^>]*>.{0,400}Создать лид/s.test(p.html) && p.html.includes('<h1 class="text-lg font-semibold">Лиды</h1>'));
+  check('кнопка «Создать лид» (h-8) и заголовок «Воронка лидов»', /<button[^>]*h-8[^>]*>.{0,400}Создать лид/s.test(p.html) && p.html.includes('>Воронка лидов</h1>'));
+  check('плитки-показатели над доской (v0.11)', p.html.includes('data-board-kpi') && ['Лидов в работе', 'Горячие (★★★)', 'Звонок сегодня', 'Просрочено'].every((t) => p.html.includes(t)));
   check('карточка: звёзды, часы, аватар, тег менеджера', p.html.includes('aria-label="Приоритет: Высокий приоритет"') && p.html.includes('Звонок не запланирован')
     && p.html.includes((await db.query('select name from "User" where id=$1', [m1])).rows[0].name + '</span>'));
   p = await page('/leads', ADMs);
@@ -722,10 +724,17 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.10.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.10.1'));
+check('меню развёрнуто по умолчанию + версия 0.11.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.0'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
+p = await page('/leads', ADMIN);
+check('оформление v0.11: группы меню и профиль внизу меню', ['Продажи', 'Отчёты', 'Управление'].every((t) => p.html.includes(t)) && p.html.includes('aria-label="Меню профиля"'));
+check('акцент по умолчанию — лаванда', p.html.includes('data-accent="lavender"'));
+p = await page('/leads', ADMIN + '; crm-accent=emerald');
+check('акцент берётся из cookie (без мигания)', p.html.includes('data-accent="emerald"'));
+p = await page('/leads', ADMIN + '; crm-accent=evil"x');
+check('неизвестный акцент → лаванда', p.html.includes('data-accent="lavender"') && !p.html.includes('evil'));
 const loginHtml = (await page('/login')).html;
 check('на странице входа нет «логистическая компания»', !loginHtml.includes('логистическая компания') && !loginHtml.includes('Детройд'));
 p = await page('/leads?manager=' + m3, ADMIN);
