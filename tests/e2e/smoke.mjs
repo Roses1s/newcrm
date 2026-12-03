@@ -722,7 +722,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.10', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.10'));
+check('меню развёрнуто по умолчанию + версия 0.10.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.10.1'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

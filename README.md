@@ -13,7 +13,7 @@
 | --------------- | ----------------------------------------------------- |
 | Фреймворк       | Next.js 15 + React 19 (App Router, TypeScript)        |
 | Стилизация      | Tailwind CSS + компоненты в стиле shadcn/UI           |
-| Темы            | next-themes (Light / Dark из коробки)                 |
+| Темы            | next-themes (Light / Dark), палитра «Монохром» — `src/app/globals.css` |
 | Drag-and-Drop   | @hello-pangea/dnd (канбан-доска)                      |
 | База данных     | PostgreSQL + Prisma ORM                               |
 | Авторизация     | Email / Password (JWT-сессия в httpOnly cookie)       |

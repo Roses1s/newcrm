@@ -227,26 +227,26 @@ export function OrdersView({
 
       {/* Итоги */}
       {!compact && (
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
-          <span>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
             Заявок: <span className="font-medium text-foreground">{totals.count}</span>
             {active || filters.status !== "all" ? ` из ${orders.length}` : ""}
           </span>
-          <span>
-            Оборот: <span className="font-medium text-foreground">{formatMoney(totals.turnover)} ₽</span>
+          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+            Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
           </span>
-          <span>
+          <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
             Маржа:{" "}
             <span
               className={cn(
-                "font-medium",
+                "font-semibold",
                 totals.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400",
               )}
             >
               {formatMoney(totals.margin)} ₽
             </span>
           </span>
-          <span className="hidden text-xs lg:inline">отменённые не учитываются · «/» — поиск</span>
+          <span className="hidden px-1 text-xs lg:inline">отменённые не учитываются · «/» — поиск</span>
         </div>
       )}
 

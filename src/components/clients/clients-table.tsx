@@ -126,20 +126,20 @@ export function ClientsTable({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
-        <span>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
           Показано: <span className="font-medium text-foreground">{visible.length}</span> из{" "}
           {clients.length}
         </span>
-        <span>
+        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
           Заявок: <span className="font-medium text-foreground">{totals.orders}</span>
         </span>
-        <span>
-          Оборот: <span className="font-medium text-foreground">{formatMoney(totals.turnover)} ₽</span>
+        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
+          Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
         </span>
-        <span>
+        <span className="rounded-md border bg-card px-3 py-1 shadow-sm">
           Маржа:{" "}
-          <span className="font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
             {formatMoney(totals.margin)} ₽
           </span>
         </span>
@@ -232,7 +232,7 @@ export function ClientsTable({
                         <span
                           className={cn(
                             (c.activeOrdersCount ?? 0) > 0
-                              ? "rounded-full bg-blue-500/15 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300"
+                              ? "rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
                               : "text-muted-foreground",
                           )}
                         >

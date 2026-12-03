@@ -53,7 +53,7 @@ export function LeadCard({
           {...provided.dragHandleProps}
           onClick={() => onOpen(lead)}
           data-lead-card={lead.id}
-          className={`cursor-pointer p-3 transition-shadow hover:border-primary/50 ${
+          className={`cursor-pointer p-3 shadow-sm transition-all hover:border-primary/60 hover:shadow-md ${
             snapshot.isDragging ? "shadow-lg ring-2 ring-primary" : ""
           }`}
         >

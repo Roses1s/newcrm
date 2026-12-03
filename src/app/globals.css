@@ -3,51 +3,73 @@
 @tailwind utilities;
 
 @layer base {
+  /*
+   * Палитра «Монохром»: тёплый графит и чёрный, без синевы.
+   * Акцент — почти чёрный (в тёмной теме — почти белый). Цвет дают только
+   * этапы воронки, статусы заявок и знаки маржи.
+   */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 30 8% 97%;
+    --foreground: 24 10% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 24 10% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --popover-foreground: 24 10% 10%;
+    --primary: 24 10% 10%;
+    --primary-foreground: 60 9% 98%;
+    --secondary: 30 6% 93%;
+    --secondary-foreground: 24 10% 10%;
+    --muted: 30 6% 93%;
+    --muted-foreground: 25 5% 42%;
+    --accent: 30 6% 91%;
+    --accent-foreground: 24 10% 10%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 30 6% 87%;
+    --input: 30 6% 83%;
+    --ring: 24 10% 10%;
     --radius: 0.5rem;
+
+    /* Боковое меню — тёмное в обеих темах */
+    --sidebar: 24 10% 9%;
+    --sidebar-foreground: 60 9% 96%;
+    --sidebar-muted: 30 5% 65%;
+    --sidebar-accent: 24 7% 17%;
+    --sidebar-active: 60 9% 97%;
+    --sidebar-active-foreground: 24 10% 10%;
+    --sidebar-border: 24 7% 16%;
   }
 
   .dark {
     /* Нативные элементы (календарь в полях даты, списки select) — в тёмной теме */
     color-scheme: dark;
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --background: 24 8% 6%;
+    --foreground: 60 9% 96%;
+    --card: 24 7% 9%;
+    --card-foreground: 60 9% 96%;
+    --popover: 24 7% 10%;
+    --popover-foreground: 60 9% 96%;
+    --primary: 60 9% 96%;
+    --primary-foreground: 24 10% 10%;
+    --secondary: 24 6% 15%;
+    --secondary-foreground: 60 9% 96%;
+    --muted: 24 6% 13%;
+    --muted-foreground: 30 5% 64%;
+    --accent: 24 6% 16%;
+    --accent-foreground: 60 9% 96%;
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 24 6% 17%;
+    --input: 24 6% 21%;
+    --ring: 60 9% 80%;
+
+    --sidebar: 24 10% 4%;
+    --sidebar-foreground: 60 9% 96%;
+    --sidebar-muted: 30 5% 62%;
+    --sidebar-accent: 24 7% 13%;
+    --sidebar-active: 60 9% 96%;
+    --sidebar-active-foreground: 24 10% 10%;
+    --sidebar-border: 24 7% 12%;
   }
 }
 

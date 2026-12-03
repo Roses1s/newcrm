@@ -19,7 +19,7 @@ import { Logo } from "@/components/logo";
 import { SIDEBAR_COOKIE } from "@/lib/constants";
 import type { Role } from "@/lib/types";
 
-const APP_VERSION = "0.10";
+const APP_VERSION = "0.10.1";
 
 
 const NAV: {
@@ -63,8 +63,8 @@ function NavLinks({
               "group relative flex items-center gap-3 rounded-md py-2 text-sm font-medium transition-colors",
               collapsed ? "justify-center px-0" : "px-3",
               active
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                ? "bg-sidebar-active text-sidebar-active-foreground shadow-sm"
+                : "text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground",
             )}
           >
             <Icon className="h-4 w-4 shrink-0" />
@@ -91,12 +91,12 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
       title={collapsed ? "Детроид" : undefined}
     >
       <Logo
-        className={cn("shrink-0 text-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")}
+        className={cn("shrink-0 text-sidebar-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")}
       />
       {!collapsed && (
         <div>
           <div className="text-sm font-semibold leading-tight">Детроид</div>
-          <div className="text-xs text-muted-foreground">Логистика</div>
+          <div className="text-xs text-sidebar-muted">Логистика</div>
         </div>
       )}
     </Link>
@@ -122,7 +122,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-card transition-[width] duration-200 md:flex",
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 md:flex",
         collapsed ? "w-16" : "w-64",
       )}
       data-collapsed={collapsed ? "true" : "false"}
@@ -132,7 +132,7 @@ export function Sidebar({
 
       <div
         className={cn(
-          "flex items-center py-3 text-xs text-muted-foreground",
+          "flex items-center border-t border-sidebar-border py-3 text-xs text-sidebar-muted",
           collapsed ? "justify-center px-2" : "justify-between px-5",
         )}
       >
@@ -140,7 +140,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={toggle}
-          className="rounded-md p-1.5 hover:bg-accent hover:text-accent-foreground"
+          className="rounded-md p-1.5 hover:bg-sidebar-accent hover:text-sidebar-foreground"
           title={collapsed ? "Развернуть меню" : "Свернуть меню"}
           aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"}
         >
@@ -188,20 +188,20 @@ export function MobileNav({
   return (
     <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Меню">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <aside className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col border-r bg-card shadow-xl">
+      <aside className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-xl">
         <div className="flex items-center justify-between pr-3">
           <Brand />
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            className="rounded-md p-1.5 text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground"
             aria-label="Закрыть меню"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
         <NavLinks role={role} onNavigate={onClose} />
-        <div className="px-5 py-4 text-xs text-muted-foreground">Версия {APP_VERSION}</div>
+        <div className="px-5 py-4 text-xs text-sidebar-muted">Версия {APP_VERSION}</div>
       </aside>
     </div>
   );

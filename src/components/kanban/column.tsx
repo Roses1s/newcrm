@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MAX_STAGE_NAME, STAGE_COLORS, stageDot } from "@/lib/constants";
+import { MAX_STAGE_NAME, STAGE_COLORS, stageDot, stageStyle } from "@/lib/constants";
 import type { BoardColumn, LeadDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadCard } from "./lead-card";
@@ -55,7 +55,8 @@ export function Column({
           {...dragProvided.draggableProps}
           data-stage-column={column.name}
           className={cn(
-            "flex w-72 shrink-0 flex-col rounded-lg bg-muted/50",
+            "flex w-72 shrink-0 flex-col rounded-lg border-t-[3px] bg-muted/60",
+            stageStyle(column.color).bar,
             dragSnapshot.isDragging && "shadow-xl ring-2 ring-primary",
           )}
         >
@@ -87,7 +88,10 @@ export function Column({
                 )}
               </div>
               <span
-                className="rounded-full bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs font-semibold text-foreground",
+                  stageStyle(column.color).chip,
+                )}
                 title={filtered ? "Найдено / всего в колонке" : "Лидов в колонке"}
               >
                 {filtered ? `${leads.length} / ${totalCount}` : leads.length}

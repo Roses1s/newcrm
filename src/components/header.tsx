@@ -41,7 +41,7 @@ export function Header({ user }: { user: SessionUser }) {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-3 md:px-6">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b-2 border-primary bg-card px-3 shadow-sm md:px-6">
       {/* Слева: меню (телефон) */}
       <div className={cn("flex min-w-0 items-center gap-2 md:flex-1", !showSearch && "flex-1")}>
         <Button

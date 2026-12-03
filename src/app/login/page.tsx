@@ -32,8 +32,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-sm">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-stone-100 via-stone-200 to-stone-400 p-4 dark:from-stone-950 dark:via-stone-900 dark:to-stone-800">
+      <Card className="w-full max-w-sm shadow-xl">
         <CardHeader className="items-center text-center">
           <Logo className="mb-2 h-20 w-20 text-foreground" />
           <CardTitle className="text-xl">Вход в CRM</CardTitle>

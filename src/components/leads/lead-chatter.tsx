@@ -29,15 +29,15 @@ import { safe } from "@/lib/safe-action";
 
 const AVATAR_COLORS = [
   "bg-teal-600",
-  "bg-sky-600",
+  "bg-stone-700",
   "bg-violet-600",
   "bg-amber-600",
   "bg-rose-600",
   "bg-emerald-600",
-  "bg-indigo-600",
+  "bg-lime-700",
   "bg-orange-600",
   "bg-fuchsia-600",
-  "bg-cyan-700",
+  "bg-pink-600",
 ];
 
 /** Постоянный цвет аватара для сотрудника. */
@@ -689,7 +689,7 @@ function FeedEntry({
               <li key={i} className="break-words">
                 <span>{c.from ?? "—"}</span>
                 <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 align-[-2px] text-muted-foreground" />
-                <span className="font-semibold text-sky-600 dark:text-sky-400">{c.to ?? "—"}</span>{" "}
+                <span className="font-semibold text-foreground underline decoration-foreground/30 underline-offset-2">{c.to ?? "—"}</span>{" "}
                 <span className="italic text-muted-foreground">({c.field})</span>
               </li>
             ))}
