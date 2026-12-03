@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { isOrderStatus } from "@/lib/constants";
@@ -120,17 +121,23 @@ function canAccessLead(session: Session, assignedManagerId: string): boolean {
 async function loadOwnOrder(
   session: Session,
   id: unknown,
-): Promise<{ id: string; leadId: string } | string> {
+): Promise<{ id: string; leadId: string; number: number; status: string } | string> {
   if (typeof id !== "string" || !id) return "Заявка не найдена";
   const order = await prisma.order.findUnique({
     where: { id },
-    select: { id: true, leadId: true, lead: { select: { assignedManagerId: true } } },
+    select: {
+      id: true,
+      leadId: true,
+      number: true,
+      status: true,
+      lead: { select: { assignedManagerId: true } },
+    },
   });
   if (!order) return "Заявка не найдена";
   if (!canAccessLead(session, order.lead.assignedManagerId)) {
     return "Нет доступа к этой заявке";
   }
-  return { id: order.id, leadId: order.leadId };
+  return { id: order.id, leadId: order.leadId, number: order.number, status: order.status };
 }
 
 function revalidate(leadId: string) {
@@ -138,6 +145,27 @@ function revalidate(leadId: string) {
   revalidatePath("/clients");
   revalidatePath(`/clients/${leadId}`);
   revalidatePath("/leads");
+  revalidatePath(`/leads/${leadId}`);
+}
+
+/** Запись в историю лида о смене статуса заявки. */
+async function logStatusChange(
+  authorId: string,
+  own: { leadId: string; number: number; status: string },
+  status: string,
+) {
+  if (own.status === status) return;
+  await logLeadEvent(prisma, {
+    leadId: own.leadId,
+    authorId,
+    changes: [
+      {
+        field: `Статус заявки №${own.number}`,
+        from: orderStatusLabel(own.status),
+        to: orderStatusLabel(status),
+      },
+    ],
+  });
 }
 
 async function loadDTO(id: string): Promise<OrderDTO> {
@@ -177,7 +205,12 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
 
   const created = await prisma.order.create({
     data: { ...data, leadId: lead.id, createdById: session.userId },
-    select: { id: true },
+    select: { id: true, number: true },
+  });
+  await logLeadEvent(prisma, {
+    leadId: lead.id,
+    authorId: session.userId,
+    text: `Создана заявка №${created.number}: ${data.loadingAddress} → ${data.unloadingAddress}`,
   });
 
   revalidate(lead.id);
@@ -200,6 +233,7 @@ export async function updateOrder(id: string, input: OrderInput): Promise<OrderR
   }
 
   await prisma.order.update({ where: { id: own.id }, data });
+  await logStatusChange(session.userId, own, data.status);
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
 }
@@ -214,6 +248,7 @@ export async function setOrderStatus(id: string, status: OrderStatus): Promise<O
   if (typeof own === "string") return { ok: false, error: own };
 
   await prisma.order.update({ where: { id: own.id }, data: { status } });
+  await logStatusChange(session.userId, own, status);
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
 }
@@ -226,6 +261,11 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
   if (typeof own === "string") return { ok: false, error: own };
 
   await prisma.order.delete({ where: { id: own.id } });
+  await logLeadEvent(prisma, {
+    leadId: own.leadId,
+    authorId: session.userId,
+    text: `Удалена заявка №${own.number}`,
+  });
   revalidate(own.leadId);
   return { ok: true };
 }

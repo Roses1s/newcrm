@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarClock,
   ClipboardList,
+  PhoneCall,
   Lock,
   Package,
   Phone,
@@ -19,7 +20,8 @@ import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { getOrders } from "@/lib/orders-data";
 import { computeTotals } from "@/lib/order-filters";
 import { getOrderStatusMeta, getStageMeta } from "@/lib/constants";
-import { formatDate, formatMoney } from "@/lib/utils";
+import { APP_TIME_ZONE, cn, formatDate, formatDay, formatMoney } from "@/lib/utils";
+import { getLeadFeed } from "@/lib/lead-feed";
 import { Card } from "@/components/ui/card";
 import { OrdersView } from "@/components/orders/orders-view";
 import { LeadChatter } from "@/components/leads/lead-chatter";
@@ -56,8 +58,9 @@ export default async function LeadPage({
   }
 
   const lead = toLeadDTO(raw);
-  const [orders, managers] = await Promise.all([
+  const [orders, feed, managers] = await Promise.all([
     getOrders(null, lead.id),
+    getLeadFeed(lead.id),
     isAdmin
       ? (prisma.user.findMany({
           where: { role: "MANAGER", isActive: true },
@@ -70,6 +73,16 @@ export default async function LeadPage({
   const totals = computeTotals(orders);
   const activeCount = orders.filter((o) => getOrderStatusMeta(o.status).active).length;
   const stage = getStageMeta(lead.stage);
+
+  // Дата следующего звонка: сегодня — жёлтая, просрочена — красная.
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
+  const callState = !lead.nextCallDate
+    ? null
+    : lead.nextCallDate < today
+      ? "overdue"
+      : lead.nextCallDate === today
+        ? "today"
+        : "planned";
 
   const leadOption: LeadOption = {
     id: lead.id,
@@ -100,6 +113,21 @@ export default async function LeadPage({
               {stage.label}
             </span>
             <span>Ответственный: {lead.assignedManager.name}</span>
+            {lead.nextCallDate && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                  callState === "overdue" && "bg-destructive/15 text-destructive",
+                  callState === "today" && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+                  callState === "planned" && "bg-muted text-foreground",
+                )}
+              >
+                <PhoneCall className="h-3 w-3" />
+                Звонок: {formatDay(lead.nextCallDate)}
+                {callState === "today" && " (сегодня)"}
+                {callState === "overdue" && " (просрочен)"}
+              </span>
+            )}
           </div>
         </div>
         <LeadHeaderActions lead={lead} isAdmin={isAdmin} managers={managers} />
@@ -124,6 +152,20 @@ export default async function LeadPage({
               </Info>
               <Info icon={User} label="Ответственный менеджер">
                 {lead.assignedManager.name}
+              </Info>
+              <Info icon={PhoneCall} label="Дата следующего звонка">
+                {lead.nextCallDate ? (
+                  <span
+                    className={cn(
+                      callState === "overdue" && "text-destructive",
+                      callState === "today" && "text-amber-600 dark:text-amber-400",
+                    )}
+                  >
+                    {formatDay(lead.nextCallDate)}
+                    {callState === "today" && " — сегодня"}
+                    {callState === "overdue" && " — просрочен"}
+                  </span>
+                ) : null}
               </Info>
               <Info icon={Route} label="Маршрут">
                 {lead.route}
@@ -177,8 +219,8 @@ export default async function LeadPage({
         {/* Справа: чаттер */}
         <LeadChatter
           leadId={lead.id}
-          initialComments={lead.comments}
-          currentUserId={session.userId}
+          initialItems={feed}
+          currentUser={{ id: session.userId, name: session.name }}
           className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[600px]"
         />
       </div>

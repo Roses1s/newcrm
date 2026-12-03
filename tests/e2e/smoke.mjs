@@ -302,7 +302,7 @@ console.log('\n▶ Страница лида');
   let pl = await page('/leads/' + l.id, MGR1p);
   check('страница лида открывается', pl.status === 200, pl.status);
   check('слева — информация о клиенте', pl.html.includes('Информация о клиенте') && pl.html.includes(l.phone));
-  check('справа — чаттер с историей', pl.html.includes('Чаттер') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
+  check('справа — чаттер с историей', pl.html.includes('Лог примечания') && pl.html.includes('Запишите внутреннюю записку') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
   check('под информацией — заявки клиента', pl.html.includes('Заявки клиента') && pl.html.includes('Нижний Новгород'));
   check('кнопка «Назад» ведёт на доску', pl.html.includes('href="/leads"'));
   pl = await page('/leads/' + l.id + '?from=clients', MGR1p);
@@ -311,10 +311,10 @@ console.log('\n▶ Страница лида');
   check('старый адрес /clients/<id> перенаправляет на страницу лида',
     [307, 308].includes(pl.status) && pl.location?.includes('/leads/' + l.id), `${pl.status} ${pl.location}`);
   pl = await page('/leads/' + l.id, MGR2p);
-  check('чужой лид не открывается', pl.html.includes('Нет доступа к карточке клиента') && !pl.html.includes(l.phone) && !pl.html.includes('Чаттер'));
+  check('чужой лид не открывается', pl.html.includes('Нет доступа к карточке клиента') && !pl.html.includes(l.phone) && !pl.html.includes('Лог примечания'));
 
   let r2 = await action('addComment', [l.id, 'Созвонились, ждём заявку на январь'], { cookie: MGR1p, path: '/leads/' + l.id });
-  check('комментарий в чаттер', r2.data?.ok === true && r2.data.comment.text === 'Созвонились, ждём заявку на январь', JSON.stringify(r2.data));
+  check('комментарий в чаттер', r2.data?.ok === true && r2.data.item.kind === 'note' && r2.data.item.text === 'Созвонились, ждём заявку на январь', JSON.stringify(r2.data));
   r2 = await action('addComment', [l.id, 'чужой'], { cookie: MGR2p, path: '/leads/' + l.id });
   check('чужой менеджер не пишет в чаттер', r2.data?.ok === false, JSON.stringify(r2.data));
   r2 = await action('addComment', [l.id, 'x'.repeat(5001)], { cookie: MGR1p, path: '/leads/' + l.id });
@@ -325,6 +325,8 @@ console.log('\n▶ Страница лида');
   const after = (await db.query('select stage, position from "Lead" where id=$1', [l.id])).rows[0];
   check('смена этапа со страницы лида (в конец колонки)', r2.data?.ok === true && after.stage === 'LPR' && after.position === lastPos,
     JSON.stringify({ r: r2.data, after, lastPos }));
+  const ev = (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [l.id])).rows[0];
+  check('смена этапа записана в историю', ev?.changes?.[0]?.field === 'Этап' && ev.changes[0].to === 'Вышел на ЛПР', JSON.stringify(ev));
   r2 = await action('setLeadStage', [l.id, 'HACK'], { cookie: MGR1p, path: '/leads/' + l.id });
   check('неизвестный этап — ошибка', r2.data?.ok === false, JSON.stringify(r2.data));
   r2 = await action('setLeadStage', [l.id, 'NEW'], { cookie: MGR2p, path: '/leads/' + l.id });
@@ -332,6 +334,86 @@ console.log('\n▶ Страница лида');
   pl = await page('/leads/' + l.id, MGR1p);
   check('на странице новый комментарий', pl.html.includes('Созвонились, ждём заявку на январь'));
   await action('setLeadStage', [l.id, l.stage], { cookie: MGR1p, path: '/leads/' + l.id });
+
+  console.log('\n▶ Чаттер: история изменений и файлы');
+  const full = (await db.query('select * from "Lead" where id=$1', [l.id])).rows[0];
+  const base = { id: l.id, company: full.company, contactName: full.contactName, phone: full.phone, dealAmount: full.dealAmount,
+    stage: full.stage, route: full.route, cargoType: full.cargoType, budget: full.budget };
+  r2 = await action('updateLead', [{ ...base, phone: '+7 999 111-22-33', route: 'Москва → Тверь', nextCallDate: '2027-01-10' }], { cookie: MGR1p, path: '/leads/' + l.id });
+  const ev2 = (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [l.id])).rows[0];
+  const fields = (ev2?.changes ?? []).map((c) => c.field);
+  check('изменение полей → одна запись с изменениями', r2.data?.ok === true && r2.data.lead.nextCallDate === '2027-01-10'
+    && fields.length === 3 && fields.includes('Телефон') && fields.includes('Маршрут') && fields.includes('Дата следующего звонка'), JSON.stringify(ev2));
+  check('значения в истории в человеческом виде', ev2?.changes?.find((c) => c.field === 'Дата следующего звонка')?.to === '10.01.2027'
+    && ev2.changes.find((c) => c.field === 'Телефон')?.from === full.phone);
+  const evCount = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count);
+  r2 = await action('updateLead', [{ ...base, phone: '+7 999 111-22-33', route: 'Москва → Тверь', nextCallDate: '2027-01-10' }], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('сохранение без изменений не пишет историю', r2.data?.ok === true && Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count) === evCount);
+  r2 = await action('updateLead', [{ ...base, nextCallDate: '2027-02-30' }], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('некорректная дата звонка — ошибка', r2.data?.ok === false && String(r2.data.error).includes('Дата следующего звонка'), JSON.stringify(r2.data));
+  pl = await page('/leads/' + l.id, MGR1p);
+  check('дата звонка на странице лида', pl.html.includes('Дата следующего звонка') && pl.html.includes('10.01.2027') && pl.html.includes('Звонок: '));
+  check('история в чаттере (поле, новое значение)', pl.html.includes('Москва → Тверь') && pl.html.includes('Телефон') && pl.html.includes('data-kind="event"'));
+  check('разделитель по дням', /\d{1,2} [а-я]+ \d{4} г\./.test(pl.html));
+  // вернуть исходные данные
+  await action('updateLead', [{ ...base, nextCallDate: null }], { cookie: MGR1p, path: '/leads/' + l.id });
+
+  // Перетаскивание на доске в другую колонку → запись «Этап».
+  const target = full.stage === 'WAITING' ? 'NEW' : 'WAITING';
+  const srcIds = (await db.query('select id from "Lead" where stage=$1 and "assignedManagerId"=$2 and id<>$3 order by position', [full.stage, m1, l.id])).rows.map((x) => x.id);
+  const dstIds = (await db.query('select id from "Lead" where stage=$1 and "assignedManagerId"=$2 order by position', [target, m1])).rows.map((x) => x.id);
+  r2 = await action('reorderLeads', [[{ stage: full.stage, ids: srcIds }, { stage: target, ids: [l.id, ...dstIds] }]], { cookie: MGR1p });
+  const ev3 = (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [l.id])).rows[0];
+  const ev3count = Number((await db.query(`select count(*) from "LeadEvent" where "leadId" = any($1) and "createdAt" > now() - interval '5 seconds'`, [dstIds.length ? dstIds : ['-']])).rows[0].count);
+  check('перетаскивание в другую колонку → запись «Этап»', r2.data?.ok === true && ev3?.changes?.[0]?.field === 'Этап', JSON.stringify(ev3));
+  check('перестановка внутри колонки историю не пишет', ev3count === 0, ev3count);
+  await action('reorderLeads', [[{ stage: target, ids: dstIds }, { stage: full.stage, ids: [...srcIds.slice(0, full.position), l.id, ...srcIds.slice(full.position)] }]], { cookie: MGR1p });
+
+  check('создание заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Создана заявка №%'`)).rows[0].count) > 0);
+  check('смена статуса заявки записана в историю', Number((await db.query(`select count(*) from "LeadEvent" where changes::text like '%Статус заявки №%'`)).rows[0].count) > 0);
+  check('удаление заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Удалена заявка №%'`)).rows[0].count) > 0);
+
+  // Файлы
+  const upload = async (cookie, name, type, body, leadId = l.id) => {
+    const fd = new FormData();
+    fd.append('file', new Blob([body], { type }), name);
+    const res = await fetch(`${BASE}/api/leads/${leadId}/attachments`, { method: 'POST', body: fd, headers: { Cookie: cookie }, redirect: 'manual' });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  let up = await upload(MGR1p, 'Договор №5.txt', 'text/plain', 'Привет, файл');
+  check('загрузка файла', up.status === 200 && up.data?.ok && up.data.attachment.fileName === 'Договор №5.txt' && up.data.attachment.size > 0, JSON.stringify(up));
+  const att1 = up.data?.attachment?.id;
+  let fr = await fetch(`${BASE}/api/attachments/${att1}`, { headers: { Cookie: MGR1p } });
+  const ftext = await fr.text();
+  check('скачивание файла владельцем', fr.status === 200 && ftext === 'Привет, файл' && (fr.headers.get('content-disposition') || '').includes("filename*=UTF-8''"), fr.status);
+  fr = await fetch(`${BASE}/api/attachments/${att1}`, { headers: { Cookie: MGR2p } });
+  check('чужой менеджер не скачивает файл', fr.status === 404, fr.status);
+  up = await upload(MGR2p, 'x.txt', 'text/plain', 'x');
+  check('чужой менеджер не загружает файл', up.status === 403, up.status);
+  up = await upload(MGR1p, 'big.bin', 'application/octet-stream', new Uint8Array(10_000_001));
+  check('файл больше 10 МБ — отказ', up.status === 413, up.status);
+  up = await upload(MGR1p, 'evil.html', 'text/html', '<script>alert(1)</script>');
+  fr = await fetch(`${BASE}/api/attachments/${up.data?.attachment?.id}`, { headers: { Cookie: MGR1p } });
+  check('HTML отдаётся только как скачивание', fr.headers.get('content-type') === 'application/octet-stream'
+    && (fr.headers.get('content-disposition') || '').startsWith('attachment') && fr.headers.get('x-content-type-options') === 'nosniff');
+  fr = await fetch(`${BASE}/api/attachments/${up.data?.attachment?.id}`, { method: 'DELETE', headers: { Cookie: MGR1p } });
+  check('неотправленный файл можно убрать', fr.status === 200 && Number((await db.query('select count(*) from "Attachment" where id=$1', [up.data?.attachment?.id])).rows[0].count) === 0, fr.status);
+  const ADMf = (await login('admin@detroid.ru', 'NewAdminPass1')).cookie;
+  const upA = await upload(ADMf, 'admin.txt', 'text/plain', 'a');
+  r2 = await action('addComment', [l.id, 'с чужим файлом', [upA.data?.attachment?.id]], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('нельзя прикрепить чужой загруженный файл', r2.data?.ok === false, JSON.stringify(r2.data));
+  r2 = await action('addComment', [l.id, '', [att1]], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('запись только с файлом', r2.data?.ok === true && r2.data.item.attachments.length === 1 && r2.data.item.attachments[0].id === att1, JSON.stringify(r2.data));
+  r2 = await action('addComment', [l.id, 'ещё раз', [att1]], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('отправленный файл повторно не прикрепить', r2.data?.ok === false, JSON.stringify(r2.data));
+  fr = await fetch(`${BASE}/api/attachments/${att1}`, { method: 'DELETE', headers: { Cookie: MGR1p } });
+  check('файл из истории удалить нельзя', fr.status === 400, fr.status);
+  r2 = await action('addComment', [l.id, '   ', []], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('пустая запись без файлов — ошибка', r2.data?.ok === false, JSON.stringify(r2.data));
+  pl = await page('/leads/' + l.id, MGR1p);
+  check('файл виден в чаттере', pl.html.includes('Договор №5.txt') && pl.html.includes('/api/attachments/' + att1));
+  fr = await fetch(`${BASE}/api/attachments/${att1}`, { redirect: 'manual' });
+  check('без входа файл недоступен', fr.status !== 200, fr.status);
 }
 
 console.log('\n▶ Отключение с передачей лидов');
@@ -349,6 +431,7 @@ r = await action('setUserActive', [{ id: m1, active: false, transferToId: m2 }],
 check(`отключение + передача ${m1Leads} лидов`, r.data?.ok === true && r.data.transferred === m1Leads && r.data.user.isActive === false, JSON.stringify(r.data));
 const m2LeadsAfter = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
 check('лиды в БД у нового менеджера', m2LeadsAfter === m2LeadsBefore + m1Leads, `${m2LeadsBefore} → ${m2LeadsAfter}`);
+check(`передача лидов записана в историю (${m1Leads})`, Number((await db.query(`select count(*) from "LeadEvent" where changes::text like '%Ответственный%' and "createdAt" > now() - interval '30 seconds'`)).rows[0].count) === m1Leads);
 check(`заявки (${m1Orders}) перешли вместе с лидами`, m1Orders > 0 && (await ordersOf(m2)) === m2OrdersBefore + m1Orders && (await ordersOf(m1)) === 0);
 p = await page('/leads', MGR1);
 check('сессия отключённого завершена', p.status === 307, `${p.status} ${p.location}`);
@@ -390,7 +473,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.6', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.6'));
+check('меню развёрнуто по умолчанию + версия 0.7', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.7'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
@@ -438,6 +521,7 @@ const keptComments = Number((await db.query('select count(*) from "Comment" wher
 check(`комментарии (${m1Comments}) сохранились с именем автора`, m1Comments > 0 && keptComments === m1Comments, `${m1Comments} → ${keptComments}`);
 const keptOrders = Number((await db.query('select count(*) from "Order" where "createdById" is null and "createdByName"=$1', [m1Name])).rows[0].count);
 check(`заявки (${m1CreatedOrders}) сохранились с именем автора`, m1CreatedOrders > 0 && keptOrders === m1CreatedOrders, `${m1CreatedOrders} → ${keptOrders}`);
+check('записи истории удалённого сохранили имя', Number((await db.query('select count(*) from "LeadEvent" where "authorId" is null and "authorName"=$1', [m1Name])).rows[0].count) > 0);
 p = await page('/leads/' + commentLead, ADMIN);
 check('в чате лида — «Имя (удалён)»', p.status === 200 && p.html.includes(m1Name + ' (удалён)'), p.status);
 p = await page('/orders', ADMIN);

@@ -19,7 +19,7 @@ import { Logo } from "@/components/logo";
 import { SIDEBAR_COOKIE } from "@/lib/constants";
 import type { Role } from "@/lib/types";
 
-const APP_VERSION = "0.6";
+const APP_VERSION = "0.7";
 
 
 const NAV: {

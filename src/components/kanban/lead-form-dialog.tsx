@@ -91,6 +91,7 @@ function LeadFormInner({
   const [route, setRoute] = useState(lead?.route ?? "");
   const [cargoType, setCargoType] = useState(lead?.cargoType ?? "");
   const [budget, setBudget] = useState(lead?.budget ?? "");
+  const [nextCallDate, setNextCallDate] = useState(lead?.nextCallDate ?? "");
   const [managerId, setManagerId] = useState(
     lead?.assignedManager.id ?? managers[0]?.id ?? "",
   );
@@ -117,6 +118,7 @@ function LeadFormInner({
       route,
       cargoType,
       budget,
+      nextCallDate: nextCallDate || null,
       assignedManagerId: isAdmin ? managerId : undefined,
       comment: mode === "create" ? comment : undefined,
     };
@@ -216,11 +218,20 @@ function LeadFormInner({
           />
         </Field>
 
-        <Field label="Бюджет" className="col-span-2">
+        <Field label="Бюджет">
           <Input
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
             placeholder="до 300 000 ₽"
+          />
+        </Field>
+
+        <Field label="Дата следующего звонка">
+          <Input
+            type="date"
+            value={nextCallDate}
+            onChange={(e) => setNextCallDate(e.target.value)}
+            aria-label="Дата следующего звонка"
           />
         </Field>
 

@@ -169,6 +169,14 @@ crontab -e
 0 3 * * * cd ~/newcrm && docker compose exec -T db pg_dump -U crm_user crmdetroid | gzip > ~/backups/crm-$(date +\%F).sql.gz && find ~/backups -name '*.sql.gz' -mtime +14 -delete
 ```
 
+**Файлы из чаттера** (скрепка на странице лида) хранятся не в БД, а в
+Docker-томе `uploads` (`/app/uploads` в контейнере). Добавьте в тот же
+`crontab` вторую строку — архив файлов в 3:30, хранить 14 дней:
+
+```bash
+30 3 * * * cd ~/newcrm && docker compose exec -T app tar czf - -C /app/uploads . > ~/backups/files-$(date +\%F).tar.gz && find ~/backups -name 'files-*.tar.gz' -mtime +14 -delete
+```
+
 Периодически копируйте `~/backups` на другой компьютер/хранилище.
 
 ---

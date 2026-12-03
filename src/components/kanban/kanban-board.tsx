@@ -160,7 +160,11 @@ export function KanbanBoard({
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          Создать лид
+        </Button>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-2xl font-semibold">Лиды</h1>
           {boardManager && (
@@ -195,10 +199,6 @@ export function KanbanBoard({
             </span>
           )}
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Создать лид
-        </Button>
       </div>
 
       <DragDropContext onDragEnd={onDragEnd}>

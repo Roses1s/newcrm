@@ -1,130 +1,615 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { Loader2, MessageSquare, Send } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  ArrowRight,
+  Download,
+  FileText,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Paperclip,
+  Search,
+  Smile,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { cn, formatDate } from "@/lib/utils";
+import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
+import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
 import { addComment } from "@/actions/leads";
-import type { CommentDTO } from "@/lib/types";
+import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 
-function initials(name: string): string {
-  return name
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+// ---------------------------------------------------------------------------
+// Вспомогательные функции
+// ---------------------------------------------------------------------------
+
+const AVATAR_COLORS = [
+  "bg-teal-600",
+  "bg-sky-600",
+  "bg-violet-600",
+  "bg-amber-600",
+  "bg-rose-600",
+  "bg-emerald-600",
+  "bg-indigo-600",
+  "bg-orange-600",
+  "bg-fuchsia-600",
+  "bg-cyan-700",
+];
+
+/** Постоянный цвет аватара для сотрудника. */
+function avatarColor(author: FeedAuthor): string {
+  const key = author.id ?? author.name;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-/** Чаттер лида: история комментариев и поле нового сообщения. */
+function AuthorAvatar({ author, className }: { author: FeedAuthor; className?: string }) {
+  const letter = author.name.trim().charAt(0).toUpperCase() || "?";
+  return (
+    <div
+      className={cn(
+        "flex h-9 w-9 shrink-0 select-none items-center justify-center rounded-md text-sm font-semibold text-white",
+        author.id ? avatarColor(author) : "bg-muted-foreground/60",
+        className,
+      )}
+      aria-hidden
+    >
+      {letter}
+    </div>
+  );
+}
+
+function plural(n: number, forms: [string, string, string]): string {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return forms[0];
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return forms[1];
+  return forms[2];
+}
+
+/** «2 месяца назад», «5 минут назад», «только что». */
+function timeAgo(iso: string, now: number): string {
+  const sec = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  const min = Math.floor(sec / 60);
+  if (min < 1) return "только что";
+  if (min < 60) return `${min} ${plural(min, ["минуту", "минуты", "минут"])} назад`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} ${plural(hours, ["час", "часа", "часов"])} назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${plural(days, ["день", "дня", "дней"])} назад`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} ${plural(months, ["месяц", "месяца", "месяцев"])} назад`;
+  const years = Math.floor(days / 365);
+  return `${years} ${plural(years, ["год", "года", "лет"])} назад`;
+}
+
+/** Заголовок дня: «7 сентября 2026 г.» (по московскому времени). */
+function dayLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString("ru-RU", {
+    timeZone: APP_TIME_ZONE,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} МБ`;
+}
+
+function isImage(a: AttachmentDTO): boolean {
+  return /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
+}
+
+function matches(item: FeedItem, q: string): boolean {
+  const parts: (string | null)[] = [item.author.name];
+  if (item.kind === "note") {
+    parts.push(item.text, ...item.attachments.map((a) => a.fileName));
+  } else {
+    parts.push(item.text);
+    for (const c of item.changes) parts.push(c.field, c.from, c.to);
+  }
+  return parts.some((p) => p && p.toLowerCase().includes(q));
+}
+
+const EMOJI = ["👍", "👌", "🙏", "😊", "😂", "🔥", "✅", "❌", "⚠️", "📞", "📦", "🚚", "💰", "📅", "⏰", "❗"];
+
+type Upload = {
+  key: string;
+  name: string;
+  size: number;
+  status: "uploading" | "done" | "error";
+  attachment?: AttachmentDTO;
+  error?: string;
+};
+
+// ---------------------------------------------------------------------------
+// Чаттер
+// ---------------------------------------------------------------------------
+
+/** Чаттер лида в стиле Odoo: «Лог примечания», история изменений, файлы. */
 export function LeadChatter({
   leadId,
-  initialComments,
-  currentUserId,
+  initialItems,
+  currentUser,
   className,
 }: {
   leadId: string;
-  initialComments: CommentDTO[];
-  currentUserId: string;
+  initialItems: FeedItem[];
+  currentUser: { id: string; name: string };
   className?: string;
 }) {
-  const [comments, setComments] = useState(initialComments);
+  // Новые записи, добавленные в этой вкладке (до обновления данных страницы).
+  const [local, setLocal] = useState<FeedItem[]>([]);
   const [text, setText] = useState("");
+  const [uploads, setUploads] = useState<Upload[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const listRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [onlyFiles, setOnlyFiles] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  // Прокрутка к последнему сообщению (при открытии и после отправки).
+  // «N минут назад» обновляется раз в минуту.
   useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [comments.length]);
+    const t = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
+
+  // Все записи, новые сверху (без дублей после обновления страницы).
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    const all: FeedItem[] = [];
+    for (const it of [...local, ...initialItems]) {
+      if (seen.has(it.id)) continue;
+      seen.add(it.id);
+      all.push(it);
+    }
+    return all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  }, [local, initialItems]);
+
+  const attachmentsCount = useMemo(
+    () => items.reduce((n, it) => n + (it.kind === "note" ? it.attachments.length : 0), 0),
+    [items],
+  );
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter(
+      (it) =>
+        (!onlyFiles || (it.kind === "note" && it.attachments.length > 0)) &&
+        (!q || matches(it, q)),
+    );
+  }, [items, query, onlyFiles]);
+
+  // Группы по дням.
+  const groups = useMemo(() => {
+    const out: { day: string; items: FeedItem[] }[] = [];
+    for (const it of visible) {
+      const day = dayLabel(it.createdAt);
+      const last = out[out.length - 1];
+      if (last && last.day === day) last.items.push(it);
+      else out.push({ day, items: [it] });
+    }
+    return out;
+  }, [visible]);
+
+  const uploading = uploads.some((u) => u.status === "uploading");
+  const readyIds = uploads.filter((u) => u.status === "done").map((u) => u.attachment!.id);
+  const canSend = !pending && !uploading && (text.trim() !== "" || readyIds.length > 0);
+
+  // ----- файлы -----
+
+  async function uploadFiles(files: FileList | File[]) {
+    setError(null);
+    const list = Array.from(files);
+    if (uploads.length + list.length > MAX_ATTACHMENTS_PER_NOTE) {
+      setError(`Не больше ${MAX_ATTACHMENTS_PER_NOTE} файлов в одной записи`);
+      return;
+    }
+    for (const file of list) {
+      const key = `${Date.now()}-${Math.random()}`;
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setUploads((prev) => [
+          ...prev,
+          { key, name: file.name, size: file.size, status: "error", error: "больше 10 МБ" },
+        ]);
+        continue;
+      }
+      setUploads((prev) => [...prev, { key, name: file.name, size: file.size, status: "uploading" }]);
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch(`/api/leads/${leadId}/attachments`, { method: "POST", body: fd });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) {
+          const msg = res.status === 413 ? "больше 10 МБ" : data?.error ?? "ошибка загрузки";
+          setUploads((prev) =>
+            prev.map((u) => (u.key === key ? { ...u, status: "error", error: msg } : u)),
+          );
+        } else {
+          setUploads((prev) =>
+            prev.map((u) =>
+              u.key === key ? { ...u, status: "done", attachment: data.attachment } : u,
+            ),
+          );
+        }
+      } catch {
+        setUploads((prev) =>
+          prev.map((u) => (u.key === key ? { ...u, status: "error", error: "нет связи" } : u)),
+        );
+      }
+    }
+  }
+
+  function removeUpload(u: Upload) {
+    setUploads((prev) => prev.filter((x) => x.key !== u.key));
+    if (u.attachment) {
+      fetch(`/api/attachments/${u.attachment.id}`, { method: "DELETE" }).catch(() => {});
+    }
+  }
+
+  // ----- отправка -----
 
   function send() {
-    const body = text.trim();
-    if (!body || pending) return;
+    if (!canSend) return;
     setError(null);
+    const body = text.trim();
     startTransition(async () => {
-      const res = await addComment(leadId, body);
-      if (res.ok && res.comment) {
-        setComments((prev) => [...prev, res.comment as CommentDTO]);
+      const res = await addComment(leadId, body, readyIds);
+      if (res.ok && res.item) {
+        setLocal((prev) => [res.item as FeedItem, ...prev]);
         setText("");
+        setUploads([]);
+        setEmojiOpen(false);
       } else {
-        setError(res.error ?? "Не удалось добавить комментарий");
+        setError(res.error ?? "Не удалось добавить запись");
       }
     });
   }
 
+  function insertEmoji(emoji: string) {
+    const el = textRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    setText(next);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + emoji.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  }
+
   return (
-    <Card className={cn("flex min-h-0 flex-col", className)}>
-      <div className="flex items-center gap-2 border-b px-4 py-3">
-        <MessageSquare className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold">Чаттер</h2>
-        <span className="text-xs text-muted-foreground">{comments.length}</span>
+    <Card className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
+      {/* Вкладки и инструменты */}
+      <div className="flex items-center gap-2 px-4 pt-3">
+        <span className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">
+          Лог примечания
+        </span>
+        <div className="ml-auto flex items-center gap-1 text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((o) => !o);
+              setQuery("");
+            }}
+            className={cn(
+              "rounded-md p-1.5 hover:bg-accent hover:text-accent-foreground",
+              searchOpen && "bg-accent text-accent-foreground",
+            )}
+            title="Поиск по истории"
+            aria-label="Поиск по истории"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyFiles((v) => !v)}
+            className={cn(
+              "flex items-center gap-0.5 rounded-md p-1.5 text-xs hover:bg-accent hover:text-accent-foreground",
+              onlyFiles && "bg-accent text-accent-foreground",
+            )}
+            title={onlyFiles ? "Показать всё" : "Только записи с файлами"}
+            aria-label="Файлы"
+          >
+            <Paperclip className="h-4 w-4" />
+            <sup className="text-[10px]">{attachmentsCount}</sup>
+          </button>
+        </div>
       </div>
 
-      <div ref={listRef} className="min-h-[200px] flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        {comments.length === 0 && (
-          <p className="py-10 text-center text-sm text-muted-foreground">
-            Пока нет комментариев. Запишите итог звонка или договорённости.
-          </p>
-        )}
-        {comments.map((c) => {
-          const mine = c.author.id === currentUserId;
-          return (
-            <div key={c.id} className={cn("flex gap-2", mine && "flex-row-reverse")}>
-              <Avatar className="h-7 w-7 shrink-0">
-                <AvatarFallback className="text-[10px]">{initials(c.author.name)}</AvatarFallback>
-              </Avatar>
-              <div
-                className={cn(
-                  "max-w-[85%] rounded-lg px-3 py-2",
-                  mine ? "bg-primary/10" : "bg-muted/70",
-                )}
-              >
-                <div className="mb-0.5 flex items-baseline justify-between gap-3">
-                  <span className="text-xs font-medium">{c.author.name}</span>
-                  <span className="text-[10px] text-muted-foreground">{formatDate(c.createdAt)}</span>
-                </div>
-                <p className="whitespace-pre-wrap break-words text-sm">{c.text}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {searchOpen && (
+        <div className="relative px-4 pt-3">
+          <Search className="pointer-events-none absolute left-6 top-1/2 mt-1.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setQuery("");
+                setSearchOpen(false);
+              }
+            }}
+            placeholder="Поиск по истории…"
+            aria-label="Поиск по истории"
+            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          />
+        </div>
+      )}
 
+      {/* Поле ввода */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           send();
         }}
-        className="border-t p-3"
+        className="px-4 pb-3 pt-4"
       >
-        <div className="flex items-end gap-2">
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+        <div className="flex gap-3">
+          <AuthorAvatar author={{ id: currentUser.id, name: currentUser.name }} />
+          <div className="min-w-0 flex-1">
+            <div
+              className="rounded-lg border border-input bg-muted/30 focus-within:ring-1 focus-within:ring-ring"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
                 e.preventDefault();
-                send();
-              }
-            }}
-            rows={2}
-            maxLength={5000}
-            placeholder="Комментарий… (Enter — отправить, Shift+Enter — новая строка)"
-            aria-label="Новый комментарий"
-            disabled={pending}
-            className="max-h-40 min-h-[2.5rem] flex-1 resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
-          />
-          <Button type="submit" size="icon" disabled={pending || !text.trim()} aria-label="Отправить">
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          </Button>
+                if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+              }}
+            >
+              <textarea
+                ref={textRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                onPaste={(e) => {
+                  if (e.clipboardData.files.length) {
+                    e.preventDefault();
+                    uploadFiles(e.clipboardData.files);
+                  }
+                }}
+                rows={expanded ? 8 : 2}
+                maxLength={5000}
+                placeholder="Запишите внутреннюю записку…"
+                aria-label="Новая запись"
+                disabled={pending}
+                className="block w-full resize-none bg-transparent px-3 pt-2.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-60"
+              />
+
+              {uploads.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 px-3 pb-1 pt-1.5">
+                  {uploads.map((u) => (
+                    <span
+                      key={u.key}
+                      className={cn(
+                        "inline-flex max-w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs",
+                        u.status === "error" && "border-destructive/50 text-destructive",
+                      )}
+                    >
+                      {u.status === "uploading" ? (
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                      ) : (
+                        <FileText className="h-3 w-3 shrink-0" />
+                      )}
+                      <span className="max-w-[12rem] truncate">{u.name}</span>
+                      <span className="text-muted-foreground">
+                        {u.status === "error" ? u.error : formatSize(u.size)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeUpload(u)}
+                        className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                        aria-label={`Убрать файл ${u.name}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative mx-3 flex items-center gap-1 border-t py-1.5 text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => setEmojiOpen((o) => !o)}
+                  className="rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  title="Смайлик"
+                  aria-label="Смайлик"
+                >
+                  <Smile className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  title="Прикрепить файл (до 10 МБ)"
+                  aria-label="Прикрепить файл"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    if (e.target.files?.length) uploadFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  className="ml-auto rounded p-1 hover:bg-accent hover:text-accent-foreground"
+                  title={expanded ? "Свернуть поле" : "Развернуть поле"}
+                  aria-label={expanded ? "Свернуть поле" : "Развернуть поле"}
+                >
+                  {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
+
+                {emojiOpen && (
+                  <div className="absolute left-0 top-full z-20 mt-1 grid grid-cols-8 gap-0.5 rounded-md border bg-popover p-1.5 shadow-lg">
+                    {EMOJI.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => insertEmoji(em)}
+                        className="rounded p-1 text-lg leading-none hover:bg-accent"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-center gap-3">
+              <Button type="submit" size="sm" disabled={!canSend}>
+                {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Лог
+              </Button>
+              {error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+          </div>
         </div>
-        {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
       </form>
+
+      {/* Лента */}
+      <div className="min-h-[200px] flex-1 overflow-y-auto px-4 pb-4">
+        {items.length === 0 && (
+          <p className="py-10 text-center text-sm text-muted-foreground">
+            История пуста. Запишите итог звонка или договорённости.
+          </p>
+        )}
+        {items.length > 0 && visible.length === 0 && (
+          <p className="py-10 text-center text-sm text-muted-foreground">Ничего не найдено</p>
+        )}
+
+        {groups.map((g) => (
+          <section key={g.day}>
+            <div className="my-3 flex items-center gap-3 text-xs font-semibold text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              {g.day}
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <div className="space-y-4">
+              {g.items.map((it) => (
+                <FeedEntry key={it.id} item={it} now={now} />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
     </Card>
+  );
+}
+
+function FeedEntry({ item, now }: { item: FeedItem; now: number }) {
+  return (
+    <article className="flex gap-3" data-kind={item.kind}>
+      <AuthorAvatar author={item.author} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-1 text-sm">
+          <span className="font-semibold">{item.author.name}</span>
+          <span
+            className="text-xs text-muted-foreground"
+            title={formatDate(item.createdAt)}
+            suppressHydrationWarning
+          >
+            - {timeAgo(item.createdAt, now)}
+          </span>
+        </div>
+
+        {item.kind === "note" ? (
+          <>
+            {item.text && (
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{item.text}</p>
+            )}
+            {item.attachments.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {item.attachments.map((a) => (
+                  <AttachmentTile key={a.id} a={a} />
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-sm marker:text-muted-foreground">
+            {item.text && <li className="break-words">{item.text}</li>}
+            {item.changes.map((c, i) => (
+              <li key={i} className="break-words">
+                <span>{c.from ?? "—"}</span>
+                <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 align-[-2px] text-muted-foreground" />
+                <span className="font-semibold text-sky-600 dark:text-sky-400">{c.to ?? "—"}</span>{" "}
+                <span className="italic text-muted-foreground">({c.field})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function AttachmentTile({ a }: { a: AttachmentDTO }) {
+  const url = `/api/attachments/${a.id}`;
+  if (isImage(a)) {
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`${a.fileName} · ${formatSize(a.size)}`}
+        className="block overflow-hidden rounded-md border bg-muted"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={url} alt={a.fileName} loading="lazy" className="h-28 max-w-[14rem] object-cover" />
+      </a>
+    );
+  }
+  return (
+    <div className="flex max-w-full items-center gap-2 rounded-md border bg-muted/40 py-1.5 pl-2 pr-1 text-sm">
+      <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="min-w-0 hover:underline"
+        title={a.fileName}
+      >
+        <div className="max-w-[14rem] truncate font-medium">{a.fileName}</div>
+        <div className="text-xs text-muted-foreground">{formatSize(a.size)}</div>
+      </a>
+      <a
+        href={`${url}?download=1`}
+        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        title="Скачать"
+        aria-label={`Скачать ${a.fileName}`}
+      >
+        <Download className="h-4 w-4" />
+      </a>
+    </div>
   );
 }

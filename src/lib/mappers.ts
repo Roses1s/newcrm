@@ -45,6 +45,7 @@ export type LeadWithRelations = {
   route: string | null;
   cargoType: string | null;
   budget: string | null;
+  nextCallDate?: Date | string | null;
   assignedManager: UserSummary;
   comments: {
     id: string;
@@ -90,6 +91,7 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     route: l.route,
     cargoType: l.cargoType,
     budget: l.budget,
+    nextCallDate: day(l.nextCallDate ?? null),
     assignedManager: l.assignedManager,
     comments,
     ordersCount: l._count?.orders ?? 0,

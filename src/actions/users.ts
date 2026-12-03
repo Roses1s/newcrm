@@ -10,6 +10,7 @@ import {
   validatePassword,
 } from "@/lib/validation";
 import type { ActionResult, Role, UserRow } from "@/lib/types";
+import { logManagerTransfer } from "@/lib/lead-events";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -206,11 +207,12 @@ export async function setUserActive(input: {
 
   const existing = await prisma.user.findUnique({
     where: { id: input.id },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, name: true, role: true, isActive: true },
   });
   if (!existing) return { ok: false, error: "Пользователь не найден" };
 
   let transferred = 0;
+  let transferToName = "";
 
   if (!input.active) {
     if (existing.id === session.userId) {
@@ -226,22 +228,34 @@ export async function setUserActive(input: {
       }
       const target = await prisma.user.findUnique({
         where: { id: input.transferToId },
-        select: { role: true, isActive: true },
+        select: { name: true, role: true, isActive: true },
       });
       if (!target || target.role !== "MANAGER" || !target.isActive) {
         return { ok: false, error: "Лиды можно передать только активному менеджеру" };
       }
+      transferToName = target.name;
     }
 
     const transferToId = input.transferToId;
     transferred = await prisma.$transaction(async (tx) => {
       let count = 0;
       if (transferToId) {
+        const leads = await tx.lead.findMany({
+          where: { assignedManagerId: existing.id },
+          select: { id: true },
+        });
         const moved = await tx.lead.updateMany({
           where: { assignedManagerId: existing.id },
           data: { assignedManagerId: transferToId },
         });
         count = moved.count;
+        await logManagerTransfer(
+          tx,
+          session.userId,
+          leads.map((l) => l.id),
+          existing.name,
+          transferToName,
+        );
       }
       // Отключаем и завершаем все активные сессии пользователя.
       await tx.user.update({
@@ -299,6 +313,7 @@ export async function deleteUser(input: {
 
   const leadsCount = existing._count.assignedLeads;
   let transferToId: string | null = null;
+  let transferToName = "";
   if (leadsCount > 0) {
     if (!input.transferToId) {
       return { ok: false, error: `Выберите, кому передать лиды сотрудника (${leadsCount})` };
@@ -308,22 +323,34 @@ export async function deleteUser(input: {
     }
     const target = await prisma.user.findUnique({
       where: { id: input.transferToId },
-      select: { role: true, isActive: true },
+      select: { name: true, role: true, isActive: true },
     });
     if (!target || target.role !== "MANAGER" || !target.isActive) {
       return { ok: false, error: "Лиды можно передать только активному менеджеру" };
     }
     transferToId = input.transferToId;
+    transferToName = target.name;
   }
 
   const transferred = await prisma.$transaction(async (tx) => {
     let count = 0;
     if (transferToId) {
+      const leads = await tx.lead.findMany({
+        where: { assignedManagerId: existing.id },
+        select: { id: true },
+      });
       const moved = await tx.lead.updateMany({
         where: { assignedManagerId: existing.id },
         data: { assignedManagerId: transferToId },
       });
       count = moved.count;
+      await logManagerTransfer(
+        tx,
+        session.userId,
+        leads.map((l) => l.id),
+        `${existing.name} (удалён)`,
+        transferToName,
+      );
     }
     // Сохраняем имя автора — после удаления связь обнулится (onDelete: SetNull).
     await tx.comment.updateMany({
@@ -333,6 +360,14 @@ export async function deleteUser(input: {
     await tx.order.updateMany({
       where: { createdById: existing.id },
       data: { createdByName: existing.name },
+    });
+    await tx.leadEvent.updateMany({
+      where: { authorId: existing.id },
+      data: { authorName: existing.name },
+    });
+    await tx.attachment.updateMany({
+      where: { uploadedById: existing.id },
+      data: { uploadedByName: existing.name },
     });
     await tx.user.delete({ where: { id: existing.id } });
     return count;

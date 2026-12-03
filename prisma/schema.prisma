@@ -65,6 +65,10 @@ model User {
   comments      Comment[]
   // Заявки, созданные пользователем
   createdOrders Order[] @relation("CreatedOrders")
+  // Записи истории изменений лидов (чаттер)
+  leadEvents    LeadEvent[]
+  // Загруженные файлы
+  attachments   Attachment[]
 }
 
 model Lead {
@@ -78,12 +82,17 @@ model Lead {
   route     String?  // Маршрут перевозки
   cargoType String?  // Тип груза
   budget    String?  // Бюджет (текстом, т.к. может быть договорным)
+  nextCallDate DateTime? @db.Date // Дата следующего звонка
 
   assignedManagerId String
   // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)
   assignedManager   User     @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Restrict)
 
   comments Comment[]
+  /// История изменений (этап, менеджер, поля, заявки) — показывается в чаттере
+  events      LeadEvent[]
+  /// Файлы, прикреплённые в чаттере
+  attachments Attachment[]
   /// Заявки на перевозку. Лид с заявками отображается в «Клиентах».
   orders   Order[]
   createdAt DateTime @default(now())
@@ -106,7 +115,56 @@ model Comment {
   author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
   authorName String?
 
+  attachments Attachment[]
+
   @@index([leadId])
+}
+
+/// Автоматическая запись истории лида: «Перезвонить → Вышел на ЛПР (Этап)».
+model LeadEvent {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// null — автор удалён; имя сохранено в authorName
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
+
+  /// Событие текстом: «Лид создан», «Создана заявка №12» (если не изменение полей)
+  text    String?
+  /// Изменения полей: [{ field: "Этап", from: "Новый", to: "Перезвонить" }]
+  changes Json?
+
+  @@index([leadId, createdAt])
+}
+
+/// Файл, прикреплённый к лиду в чаттере. Сам файл хранится на диске
+/// (UPLOAD_DIR/<id>), в БД — только описание.
+model Attachment {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// Запись чаттера, к которой прикреплён файл (null — загружен, но ещё не отправлен)
+  commentId String?
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  /// null — автор удалён; имя сохранено в uploadedByName
+  uploadedById   String?
+  uploadedBy     User?   @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedByName String?
+
+  fileName String
+  mimeType String
+  size     Int
+
+  @@index([leadId])
+  @@index([commentId])
 }
 
 /// Заявка на перевозку. Всегда создаётся из лида; ответственный менеджер

@@ -81,3 +81,8 @@ export const VEHICLE_TYPES = [
 
 /** Cookie со свёрнутым боковым меню (читается на сервере — без «мигания»). */
 export const SIDEBAR_COOKIE = "sidebar_collapsed";
+
+/** Максимальный размер одного файла в чаттере (10 МБ; nginx пропускает до 10m). */
+export const MAX_UPLOAD_BYTES = 10_000_000;
+/** Сколько файлов можно прикрепить к одной записи чаттера. */
+export const MAX_ATTACHMENTS_PER_NOTE = 10;

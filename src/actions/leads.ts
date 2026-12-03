@@ -3,10 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { LEAD_INCLUDE, authorOrDeleted, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import {
+  LEAD_SNAPSHOT_SELECT,
+  diffLeads,
+  logLeadEvent,
+  logStageChanges,
+  stageLabel,
+  toSnapshot,
+} from "@/lib/lead-events";
+import { NOTE_INCLUDE, toNoteItem } from "@/lib/lead-feed";
+import { removeAttachmentFiles } from "@/lib/uploads";
+import { MAX_ATTACHMENTS_PER_NOTE } from "@/lib/constants";
 import type {
-  CommentDTO,
   CreateLeadInput,
+  FeedItem,
   LeadDTO,
   LeadStage,
   UpdateLeadInput,
@@ -15,6 +26,18 @@ import type {
 function parseAmount(value: number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
   return value;
+}
+
+/** «YYYY-MM-DD» → Date (UTC-полночь); пусто → null; ошибка → строка. */
+function parseNextCallDate(value: unknown): Date | null | string {
+  if (value === null || value === undefined || value === "") return null;
+  const bad = "«Дата следующего звонка» — некорректная дата";
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return bad;
+  const d = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) return bad;
+  const year = d.getUTCFullYear();
+  if (year < 2000 || year > 2100) return bad;
+  return d;
 }
 
 /**
@@ -29,11 +52,13 @@ export async function reorderLeads(
   if (!session) return { ok: false, error: "Не авторизован" };
 
   const allIds = columns.flatMap((c) => c.ids);
+  let stageById = new Map<string, string>();
   if (allIds.length > 0) {
     const owned = await prisma.lead.findMany({
       where: { id: { in: allIds } },
-      select: { id: true, assignedManagerId: true },
+      select: { id: true, assignedManagerId: true, stage: true },
     });
+    stageById = new Map(owned.map((l) => [l.id, l.stage as string]));
     const managerById = new Map(
       owned.map((l: { id: string; assignedManagerId: string }) => [
         l.id,
@@ -61,19 +86,32 @@ export async function reorderLeads(
     ),
   );
 
+  // История: смена этапа у перенесённых карточек.
+  const moved = columns.flatMap((col) =>
+    col.ids
+      .filter((id) => stageById.has(id) && stageById.get(id) !== col.stage)
+      .map((id) => ({ leadId: id, from: stageById.get(id) as string, to: col.stage })),
+  );
+  await logStageChanges(prisma, session.userId, moved);
+  for (const m of moved) revalidatePath(`/leads/${m.leadId}`);
+
   return { ok: true };
 }
 
-/** Добавляет комментарий (запись в «Chatter») к лиду. */
+/**
+ * Добавляет примечание («Лог») в чаттер лида: текст и/или ранее загруженные
+ * файлы (см. POST /api/leads/<id>/attachments).
+ */
 export async function addComment(
   leadId: string,
   text: string,
-): Promise<{ ok: boolean; error?: string; comment?: CommentDTO }> {
+  attachmentIds: string[] = [],
+): Promise<{ ok: boolean; error?: string; item?: FeedItem }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
 
   const lead = await prisma.lead.findUnique({
-    where: { id: leadId },
+    where: { id: typeof leadId === "string" ? leadId : "" },
     select: { assignedManagerId: true },
   });
   if (!lead) return { ok: false, error: "Лид не найден" };
@@ -82,24 +120,41 @@ export async function addComment(
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
 
+  const ids = Array.isArray(attachmentIds)
+    ? Array.from(new Set(attachmentIds.filter((x): x is string => typeof x === "string")))
+    : [];
+  if (ids.length > MAX_ATTACHMENTS_PER_NOTE) {
+    return { ok: false, error: `Не больше ${MAX_ATTACHMENTS_PER_NOTE} файлов в одной записи` };
+  }
+
   const clean = typeof text === "string" ? text.trim() : "";
-  if (!clean) return { ok: false, error: "Пустой комментарий" };
+  if (!clean && ids.length === 0) return { ok: false, error: "Пустой комментарий" };
   if (clean.length > 5000) return { ok: false, error: "Комментарий длиннее 5000 символов" };
 
-  const created = await prisma.comment.create({
-    data: { leadId, authorId: session.userId, text: clean },
-    include: { author: { select: { id: true, name: true } } },
+  if (ids.length > 0) {
+    // Файлы должны быть загружены этим пользователем к этому лиду и ещё не отправлены.
+    const pending = await prisma.attachment.count({
+      where: { id: { in: ids }, leadId, commentId: null, uploadedById: session.userId },
+    });
+    if (pending !== ids.length) {
+      return { ok: false, error: "Файл не найден — загрузите его заново" };
+    }
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const comment = await tx.comment.create({
+      data: { leadId, authorId: session.userId, text: clean },
+    });
+    if (ids.length > 0) {
+      await tx.attachment.updateMany({
+        where: { id: { in: ids } },
+        data: { commentId: comment.id },
+      });
+    }
+    return tx.comment.findUniqueOrThrow({ where: { id: comment.id }, include: NOTE_INCLUDE });
   });
 
-  return {
-    ok: true,
-    comment: {
-      id: created.id,
-      text: created.text,
-      createdAt: created.createdAt.toISOString(),
-      author: authorOrDeleted(created.author, created.authorName),
-    },
-  };
+  return { ok: true, item: toNoteItem(created) };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +191,9 @@ export async function createLead(
     assignedManagerId = input.assignedManagerId;
   }
 
+  const nextCallDate = parseNextCallDate(input.nextCallDate);
+  if (typeof nextCallDate === "string") return { ok: false, error: nextCallDate };
+
   const stage = (input.stage || "NEW") as LeadStage;
   const position = await prisma.lead.count({ where: { stage } });
   const comment = input.comment?.trim();
@@ -151,7 +209,14 @@ export async function createLead(
       route: input.route?.trim() || null,
       cargoType: input.cargoType?.trim() || null,
       budget: input.budget?.trim() || null,
+      nextCallDate,
       assignedManagerId,
+      events: {
+        create: {
+          authorId: session.userId,
+          text: `Лид создан (этап «${stageLabel(stage)}»)`,
+        },
+      },
       comments: comment
         ? { create: { authorId: session.userId, text: comment } }
         : undefined,
@@ -171,7 +236,12 @@ export async function updateLead(
 
   const existing = await prisma.lead.findUnique({
     where: { id: input.id },
-    select: { id: true, assignedManagerId: true, stage: true, position: true },
+    select: {
+      id: true,
+      assignedManagerId: true,
+      position: true,
+      ...LEAD_SNAPSHOT_SELECT,
+    },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
   if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {
@@ -203,30 +273,42 @@ export async function updateLead(
     assignedManagerId = input.assignedManagerId;
   }
 
+  const nextCallDate = parseNextCallDate(input.nextCallDate);
+  if (typeof nextCallDate === "string") return { ok: false, error: nextCallDate };
+
   const stage = (input.stage || existing.stage) as LeadStage;
+  if (!STAGE_VALUES.includes(stage)) return { ok: false, error: "Некорректный этап" };
   let position = existing.position;
   if (stage !== existing.stage) {
     position = await prisma.lead.count({ where: { stage } });
   }
 
-  const updated = await prisma.lead.update({
-    where: { id: input.id },
-    data: {
-      company,
-      contactName: input.contactName?.trim() || null,
-      phone,
-      dealAmount: parseAmount(input.dealAmount),
-      stage,
-      position,
-      route: input.route?.trim() || null,
-      cargoType: input.cargoType?.trim() || null,
-      budget: input.budget?.trim() || null,
-      assignedManagerId,
-    },
-    include: LEAD_INCLUDE,
+  const updated = await prisma.$transaction(async (tx) => {
+    const lead = await tx.lead.update({
+      where: { id: input.id },
+      data: {
+        company,
+        contactName: input.contactName?.trim() || null,
+        phone,
+        dealAmount: parseAmount(input.dealAmount),
+        stage,
+        position,
+        route: input.route?.trim() || null,
+        cargoType: input.cargoType?.trim() || null,
+        budget: input.budget?.trim() || null,
+        nextCallDate,
+        assignedManagerId,
+      },
+      include: LEAD_INCLUDE,
+    });
+    // История: какие поля изменились.
+    const changes = diffLeads(toSnapshot(existing), toSnapshot(lead));
+    await logLeadEvent(tx, { leadId: lead.id, authorId: session.userId, changes });
+    return lead;
   });
 
   revalidatePath("/leads");
+  revalidatePath(`/leads/${input.id}`);
   return { ok: true, lead: toLeadDTO(updated as unknown as LeadWithRelations) };
 }
 
@@ -252,7 +334,9 @@ export async function deleteLead(
     };
   }
 
+  const files = await prisma.attachment.findMany({ where: { leadId: id }, select: { id: true } });
   await prisma.lead.delete({ where: { id } });
+  await removeAttachmentFiles(files.map((f) => f.id));
   revalidatePath("/leads");
   return { ok: true };
 }
@@ -279,7 +363,10 @@ export async function setLeadStage(
   if (existing.stage === stage) return { ok: true };
 
   const position = await prisma.lead.count({ where: { stage } });
-  await prisma.lead.update({ where: { id }, data: { stage, position } });
+  await prisma.$transaction(async (tx) => {
+    await tx.lead.update({ where: { id }, data: { stage, position } });
+    await logStageChanges(tx, session.userId, [{ leadId: id, from: existing.stage, to: stage }]);
+  });
   revalidatePath("/leads");
   revalidatePath(`/leads/${id}`);
   revalidatePath("/clients");

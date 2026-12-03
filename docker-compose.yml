@@ -30,9 +30,14 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       NODE_ENV: production
       PORT: "3000"
+      # Файлы из чаттера лидов (отдельный volume — переживает пересборку)
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
     # Публикуем только на localhost — доступ будет через Nginx на хосте
     ports:
       - "127.0.0.1:3000:3000"
 
 volumes:
   pgdata:
+  uploads:

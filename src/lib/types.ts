@@ -52,6 +52,8 @@ export interface LeadDTO {
   route: string | null;
   cargoType: string | null;
   budget: string | null;
+  /** Дата следующего звонка «YYYY-MM-DD» или null. */
+  nextCallDate: string | null;
   assignedManager: UserSummary;
   comments: CommentDTO[];
   /** Количество заявок по лиду. */
@@ -77,6 +79,8 @@ export interface CreateLeadInput {
   route?: string | null;
   cargoType?: string | null;
   budget?: string | null;
+  /** Дата следующего звонка «YYYY-MM-DD» (пусто — не задана). */
+  nextCallDate?: string | null;
   /** Только для Admin — кому назначить лида. */
   assignedManagerId?: string;
   /** Необязательный первый комментарий (Chatter). */
@@ -93,6 +97,8 @@ export interface UpdateLeadInput {
   route?: string | null;
   cargoType?: string | null;
   budget?: string | null;
+  /** Дата следующего звонка «YYYY-MM-DD» (пусто — не задана). */
+  nextCallDate?: string | null;
   /** Только для Admin — переназначение менеджера. */
   assignedManagerId?: string;
 }
@@ -211,3 +217,47 @@ export interface ClientRow {
   margin: number | null;
   lastOrderAt: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Чаттер лида: записи, история изменений, файлы
+// ---------------------------------------------------------------------------
+
+export interface AttachmentDTO {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Изменение поля: «старое → новое (Поле)». */
+export interface FieldChange {
+  field: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface FeedAuthor {
+  /** null — автор удалён (name = «Имя (удалён)»). */
+  id: string | null;
+  name: string;
+}
+
+/** Запись чаттера: примечание (текст + файлы) или событие истории. */
+export type FeedItem =
+  | {
+      kind: "note";
+      id: string;
+      createdAt: string;
+      author: FeedAuthor;
+      text: string;
+      attachments: AttachmentDTO[];
+    }
+  | {
+      kind: "event";
+      id: string;
+      createdAt: string;
+      author: FeedAuthor;
+      text: string | null;
+      changes: FieldChange[];
+    };
