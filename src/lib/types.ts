@@ -187,18 +187,25 @@ export interface LeadOption {
   managerName: string;
 }
 
-/** Строка раздела «Клиенты». */
+/**
+ * Строка раздела «Клиенты» — все лиды CRM.
+ * Для чужих клиентов (canOpen = false) сервер отдаёт только название, этап и
+ * ответственного менеджера: контакты и финансы обнулены и в браузер не попадают.
+ */
 export interface ClientRow {
   id: string;
   company: string;
-  contactName: string | null;
-  phone: string;
+  stage: LeadStage;
   manager: { id: string; name: string };
-  ordersCount: number;
-  activeOrdersCount: number;
+  /** Свой клиент (или пользователь — Admin): можно открыть карточку. */
+  canOpen: boolean;
+  contactName: string | null;
+  phone: string | null;
+  ordersCount: number | null;
+  activeOrdersCount: number | null;
   /** Сумма ставок клиента по неотменённым заявкам */
-  turnover: number;
+  turnover: number | null;
   /** Сумма маржи по неотменённым заявкам (где указаны обе ставки) */
-  margin: number;
+  margin: number | null;
   lastOrderAt: string | null;
 }

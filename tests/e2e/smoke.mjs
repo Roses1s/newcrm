@@ -196,6 +196,30 @@ console.log('\n▶ Заявки и клиенты');
   check('тестовые лиды найдены', !!greb && !!stroy, JSON.stringify({ greb, stroy }));
   const GREB = greb.company;
 
+  // «Клиенты» — вся база CRM: и лиды без заявок, и чужие клиенты (без деталей).
+  {
+    const leadsOf = async (id) => (await db.query(
+      'select id, company, phone, "contactName" from "Lead" where "assignedManagerId"=$1', [id])).rows;
+    const own = await leadsOf(m1);
+    const foreign = await leadsOf(m2);
+    const pc = await page('/clients', MGR1o);
+    check('«Клиенты»: лид без заявок тоже в списке', pc.status === 200 && pc.html.includes(GREB), pc.status);
+    check('«Клиенты»: видны все клиенты CRM, включая чужих',
+      [...own, ...foreign].every((l) => pc.html.includes(l.company)));
+    check('«Клиенты»: свои контакты видны', own.every((l) => pc.html.includes(l.phone)));
+    const leaked = foreign.filter((l) => pc.html.includes(l.phone) || (l.contactName && pc.html.includes(l.contactName)));
+    check('«Клиенты»: телефоны и контакты чужих клиентов не попадают в браузер', leaked.length === 0,
+      leaked.map((l) => l.company).join(', '));
+    const pf = await page('/clients/' + foreign[0].id, MGR1o);
+    check('чужую карточку клиента открыть нельзя',
+      pf.html.includes('Нет доступа к карточке клиента') && !pf.html.includes(foreign[0].phone) && !pf.html.includes('Заявки клиента'),
+      pf.status);
+    const pa = await page('/clients/' + foreign[0].id, ADMIN);
+    check('админ открывает любую карточку', pa.status === 200 && pa.html.includes('Заявки клиента') && pa.html.includes(foreign[0].phone));
+    const p404 = await page('/clients/nope-not-exists', MGR1o);
+    check('несуществующий клиент — 404', p404.status === 404, p404.status);
+  }
+
   let p1 = await page('/orders', MGR1o);
   check('/orders у менеджера — только свои заявки',
     p1.status === 200 && p1.html.includes('ТрансЛогистик') && !p1.html.includes('СтройГрупп'), p1.status);
@@ -243,16 +267,12 @@ console.log('\n▶ Заявки и клиенты');
   o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: ADMIN, path: '/orders' });
   check('админ меняет статус любой заявки', o.data?.ok === true, JSON.stringify(o.data));
 
-  p1 = await page('/clients', MGR1o);
-  check('лид с заявкой появился в «Клиентах»', p1.status === 200 && p1.html.includes(GREB) && !p1.html.includes('СтройГрупп'), p1.status);
-  p1 = await page('/clients', MGR2o);
-  check('чужие клиенты не видны', !p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
   p1 = await page('/clients', ADMIN);
   check('админ видит всех клиентов', p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
   p1 = await page('/clients/' + greb.id, MGR1o);
   check('карточка клиента с его заявками', p1.status === 200 && p1.html.includes('Заявки клиента') && p1.html.includes('Тула, Заводская 2'), p1.status);
   p1 = await page('/clients/' + greb.id, MGR2o);
-  check('чужая карточка клиента — 404', p1.status === 404, p1.status);
+  check('чужой менеджер не видит заявки клиента', p1.html.includes('Нет доступа к карточке клиента') && !p1.html.includes('Тула, Заводская 2'));
   p1 = await page('/leads', MGR1o);
   check('на доске видно число заявок по лиду', p1.html.includes('Заявок: '));
 
@@ -263,7 +283,7 @@ console.log('\n▶ Заявки и клиенты');
   o = await action('deleteOrder', [created.id], { cookie: MGR1o, path: '/orders' });
   check('удаление заявки', o.data?.ok === true, JSON.stringify(o.data));
   p1 = await page('/clients', MGR1o);
-  check('без заявок лид пропал из «Клиентов»', !p1.html.includes(GREB));
+  check('после удаления заявки клиент остаётся в базе', p1.html.includes(GREB));
 
   for (const path of ['/icon.svg', '/favicon.ico', '/apple-icon.png']) {
     const res = await fetch(BASE + path, { redirect: 'manual' });

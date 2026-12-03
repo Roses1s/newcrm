@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, LayoutGrid, Package, Phone, Route, User, Wallet } from "lucide-react";
+import { ArrowLeft, LayoutGrid, Lock, Package, Phone, Route, User, Wallet } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getOrders } from "@/lib/orders-data";
@@ -32,9 +32,10 @@ export default async function ClientPage({ params }: { params: { id: string } })
       assignedManager: { select: { name: true } },
     },
   });
-  // Менеджер не должен узнать даже о существовании чужого клиента.
-  if (!lead || (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId)) {
-    notFound();
+  if (!lead) notFound();
+  // Чужой клиент: карточку не показываем и данные клиента не отдаём.
+  if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
+    return <NoAccess />;
   }
 
   const isAdmin = session.role === "ADMIN";
@@ -142,5 +143,29 @@ function Stat({ label, value, className }: { label: string; value: string; class
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`text-lg font-semibold ${className ?? ""}`}>{value}</div>
     </Card>
+  );
+}
+
+function NoAccess() {
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
+      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+        <Lock className="h-8 w-8" />
+      </div>
+      <div>
+        <h1 className="text-xl font-semibold">Нет доступа к карточке клиента</h1>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          Это клиент другого менеджера. Открыть его может только ответственный менеджер
+          или администратор.
+        </p>
+      </div>
+      <Link
+        href="/clients"
+        className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Все клиенты
+      </Link>
+    </div>
   );
 }

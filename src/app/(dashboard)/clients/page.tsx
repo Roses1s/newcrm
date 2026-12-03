@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getClients, scopeManagerId } from "@/lib/orders-data";
+import { getClients } from "@/lib/orders-data";
 import { ManagerFilter } from "@/components/kanban/manager-filter";
 import { ClientsTable } from "@/components/clients/clients-table";
 import type { ManagerOption } from "@/lib/types";
@@ -17,10 +17,14 @@ export default async function ClientsPage({
   if (!session) redirect("/api/auth/logout");
 
   const isAdmin = session.role === "ADMIN";
-  const managerId = scopeManagerId(session, searchParams.manager);
+  // Фильтр по менеджеру — только у Admin. Менеджер видит всю базу (чужие — без деталей).
+  const managerId =
+    isAdmin && searchParams.manager && searchParams.manager !== "all"
+      ? searchParams.manager
+      : null;
 
   const [clients, managers] = await Promise.all([
-    getClients(managerId),
+    getClients(session, managerId),
     isAdmin
       ? (prisma.user.findMany({
           where: { role: "MANAGER" },
@@ -36,7 +40,9 @@ export default async function ClientsPage({
         <div>
           <h1 className="text-2xl font-semibold">Клиенты</h1>
           <p className="text-sm text-muted-foreground">
-            Лиды, по которым есть хотя бы одна заявка
+            {isAdmin
+              ? "Все клиенты CRM — с заявками и без"
+              : "Все клиенты CRM. Открыть карточку можно только своего клиента"}
           </p>
         </div>
         {isAdmin && (
@@ -44,7 +50,7 @@ export default async function ClientsPage({
         )}
       </div>
 
-      <ClientsTable clients={clients} showManager={isAdmin && !managerId} />
+      <ClientsTable key={managerId ?? "all"} clients={clients} isAdmin={isAdmin} />
     </div>
   );
 }

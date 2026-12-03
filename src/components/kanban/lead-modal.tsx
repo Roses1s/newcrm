@@ -228,14 +228,12 @@ function LeadModalContent({
                 Заявок: {lead.ordersCount}
               </div>
               <div className="flex flex-wrap gap-1">
-                {lead.ordersCount > 0 && (
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href={`/clients/${lead.id}`}>
-                      <ExternalLink className="mr-1 h-3 w-3" />
-                      Карточка клиента
-                    </Link>
-                  </Button>
-                )}
+                <Button variant="ghost" size="sm" asChild>
+                  <Link href={`/clients/${lead.id}`}>
+                    <ExternalLink className="mr-1 h-3 w-3" />
+                    Карточка клиента
+                  </Link>
+                </Button>
                 <Button size="sm" onClick={() => setOrderFormOpen(true)}>
                   <Plus className="mr-1 h-3 w-3" />
                   Создать заявку

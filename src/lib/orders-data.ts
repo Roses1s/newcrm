@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import type { ClientRow, LeadOption, OrderDTO, OrderStatus } from "@/lib/types";
+import type { ClientRow, LeadOption, LeadStage, OrderDTO, OrderStatus } from "@/lib/types";
 
 /**
  * Чьи данные показывать: Manager — всегда только свои;
@@ -75,33 +75,63 @@ type ClientOrderRow = {
   createdAt: Date;
 };
 
-/** Клиенты — лиды, по которым есть хотя бы одна заявка. */
-export async function getClients(managerId: string | null): Promise<ClientRow[]> {
+/**
+ * Клиенты — все лиды CRM (с заявками и без).
+ * Manager видит в списке и чужих клиентов, но только название, этап и
+ * ответственного; открыть карточку чужого клиента нельзя.
+ * Admin видит всё; managerId — необязательный фильтр админа по менеджеру.
+ */
+export async function getClients(
+  viewer: { userId: string; role: string },
+  managerId: string | null,
+): Promise<ClientRow[]> {
+  const isAdmin = viewer.role === "ADMIN";
   const leads = (await prisma.lead.findMany({
-    where: {
-      orders: { some: {} },
-      ...(managerId ? { assignedManagerId: managerId } : {}),
-    },
+    where: isAdmin && managerId ? { assignedManagerId: managerId } : {},
     select: {
       id: true,
       company: true,
       contactName: true,
       phone: true,
+      stage: true,
+      assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
       orders: {
         select: { status: true, clientRate: true, carrierRate: true, createdAt: true },
       },
     },
+    orderBy: { company: "asc" },
   })) as unknown as {
     id: string;
     company: string;
     contactName: string | null;
     phone: string;
+    stage: LeadStage;
+    assignedManagerId: string;
     assignedManager: { id: string; name: string };
     orders: ClientOrderRow[];
   }[];
 
-  const rows: ClientRow[] = leads.map((l) => {
+  return leads.map((l): ClientRow => {
+    const canOpen = isAdmin || l.assignedManagerId === viewer.userId;
+    if (!canOpen) {
+      // Чужой клиент: только то, что нужно, чтобы не дублировать клиента.
+      return {
+        id: l.id,
+        company: l.company,
+        stage: l.stage,
+        manager: l.assignedManager,
+        canOpen: false,
+        contactName: null,
+        phone: null,
+        ordersCount: null,
+        activeOrdersCount: null,
+        turnover: null,
+        margin: null,
+        lastOrderAt: null,
+      };
+    }
+
     let turnover = 0;
     let margin = 0;
     let active = 0;
@@ -119,9 +149,11 @@ export async function getClients(managerId: string | null): Promise<ClientRow[]>
     return {
       id: l.id,
       company: l.company,
+      stage: l.stage,
+      manager: l.assignedManager,
+      canOpen: true,
       contactName: l.contactName,
       phone: l.phone,
-      manager: l.assignedManager,
       ordersCount: l.orders.length,
       activeOrdersCount: active,
       turnover,
@@ -129,8 +161,4 @@ export async function getClients(managerId: string | null): Promise<ClientRow[]>
       lastOrderAt: last ? last.toISOString() : null,
     };
   });
-
-  // Сначала клиенты с последними заявками.
-  rows.sort((a, b) => (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? ""));
-  return rows;
 }
