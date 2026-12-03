@@ -21,6 +21,8 @@ enum Role {
 }
 
 /// Этапы воронки лида (колонки канбан-доски)
+/// Устаревший фиксированный список этапов (до Этапа 8). Остался только для
+/// переноса старых данных в таблицу Stage — в коде не используется.
 enum LeadStage {
   NEW       // Новый
   CALLBACK  // Перезвонить
@@ -69,6 +71,27 @@ model User {
   leadEvents    LeadEvent[]
   // Загруженные файлы
   attachments   Attachment[]
+  // Свои этапы воронки (у каждого менеджера свой набор колонок)
+  stages        Stage[]
+}
+
+/// Этап воронки (колонка канбана). У каждого менеджера — свой набор этапов.
+model Stage {
+  id       String @id @default(cuid())
+  ownerId  String
+  owner    User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name     String
+  /// Ключ цвета точки: slate, amber, blue, violet, rose, emerald, sky, orange, teal, pink
+  color    String @default("slate")
+  /// Порядок колонок на доске
+  position Int    @default(0)
+
+  leads Lead[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, name])
+  @@index([ownerId, position])
 }
 
 model Lead {
@@ -77,8 +100,15 @@ model Lead {
   contactName String? // ФИО контактного лица
   phone     String
   dealAmount Float? // Сумма сделки (если есть)
-  stage     LeadStage @default(NEW)
+  /// Этап воронки (из этапов ответственного менеджера).
+  /// null только у старых записей до переноса (prisma/migrate-stages.ts).
+  stageId   String?
+  stage     Stage?   @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  /// Устаревшее поле этапа (до Этапа 8) — только для переноса данных
+  legacyStage LeadStage? @map("stage")
   position  Int      @default(0) // Порядок в колонке (для Drag-and-Drop)
+  /// Приоритет: 0–3 звезды
+  priority  Int      @default(0)
   route     String?  // Маршрут перевозки
   cargoType String?  // Тип груза
   budget    String?  // Бюджет (текстом, т.к. может быть договорным)
@@ -98,7 +128,7 @@ model Lead {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([stage])
+  @@index([stageId])
   @@index([assignedManagerId])
 }
 

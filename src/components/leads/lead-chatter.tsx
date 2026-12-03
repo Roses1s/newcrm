@@ -11,13 +11,14 @@ import {
   Paperclip,
   Search,
   Smile,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { addComment } from "@/actions/leads";
+import { addComment, deleteFeedItem } from "@/actions/leads";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
@@ -136,15 +137,20 @@ export function LeadChatter({
   leadId,
   initialItems,
   currentUser,
+  isAdmin = false,
   className,
 }: {
   leadId: string;
   initialItems: FeedItem[];
   currentUser: { id: string; name: string };
+  /** Администратор может удалять любые записи. */
+  isAdmin?: boolean;
   className?: string;
 }) {
   // Новые записи, добавленные в этой вкладке (до обновления данных страницы).
   const [local, setLocal] = useState<FeedItem[]>([]);
+  // Удалённые в этой вкладке записи.
+  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
   const [text, setText] = useState("");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -174,12 +180,19 @@ export function LeadChatter({
     const seen = new Set<string>();
     const all: FeedItem[] = [];
     for (const it of [...local, ...initialItems]) {
-      if (seen.has(it.id)) continue;
+      if (seen.has(it.id) || removed.has(it.id)) continue;
       seen.add(it.id);
       all.push(it);
     }
     return all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-  }, [local, initialItems]);
+  }, [local, initialItems, removed]);
+
+  async function removeItem(item: FeedItem): Promise<string | null> {
+    const res = await deleteFeedItem(leadId, item.kind, item.id);
+    if (!res.ok) return res.error ?? "Не удалось удалить запись";
+    setRemoved((prev) => new Set(prev).add(item.id));
+    return null;
+  }
 
   const attachmentsCount = useMemo(
     () => items.reduce((n, it) => n + (it.kind === "note" ? it.attachments.length : 0), 0),
@@ -516,7 +529,13 @@ export function LeadChatter({
             </div>
             <div className="space-y-4">
               {g.items.map((it) => (
-                <FeedEntry key={it.id} item={it} now={now} />
+                <FeedEntry
+                  key={it.id}
+                  item={it}
+                  now={now}
+                  canDelete={isAdmin || (it.author.id !== null && it.author.id === currentUser.id)}
+                  onDelete={removeItem}
+                />
               ))}
             </div>
           </section>
@@ -526,12 +545,36 @@ export function LeadChatter({
   );
 }
 
-function FeedEntry({ item, now }: { item: FeedItem; now: number }) {
+function FeedEntry({
+  item,
+  now,
+  canDelete,
+  onDelete,
+}: {
+  item: FeedItem;
+  now: number;
+  canDelete: boolean;
+  onDelete: (item: FeedItem) => Promise<string | null>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function confirmDelete() {
+    setBusy(true);
+    setErr(null);
+    const e = await onDelete(item);
+    setBusy(false);
+    if (e) setErr(e);
+  }
+
+  const hasFiles = item.kind === "note" && item.attachments.length > 0;
+
   return (
-    <article className="flex gap-3" data-kind={item.kind}>
+    <article className="group relative flex gap-3" data-kind={item.kind} data-feed-id={item.id}>
       <AuthorAvatar author={item.author} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-1 text-sm">
+        <div className="flex flex-wrap items-baseline gap-x-1 pr-7 text-sm">
           <span className="font-semibold">{item.author.name}</span>
           <span
             className="text-xs text-muted-foreground"
@@ -541,6 +584,44 @@ function FeedEntry({ item, now }: { item: FeedItem; now: number }) {
             - {timeAgo(item.createdAt, now)}
           </span>
         </div>
+        {canDelete && !confirming && (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="absolute right-0 top-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-60"
+            title="Удалить запись"
+            aria-label="Удалить запись"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {confirming && (
+          <div className="my-1 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs">
+            <span>
+              {hasFiles ? "Удалить запись вместе с файлами?" : "Удалить запись?"}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                setErr(null);
+              }}
+              className="rounded px-2 py-0.5 hover:bg-background"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={confirmDelete}
+              className="inline-flex items-center gap-1 rounded bg-destructive px-2 py-0.5 font-medium text-destructive-foreground disabled:opacity-60"
+            >
+              {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+              Удалить
+            </button>
+            {err && <span className="text-destructive">{err}</span>}
+          </div>
+        )}
 
         {item.kind === "note" ? (
           <>

@@ -13,34 +13,35 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { STAGES } from "@/lib/constants";
-import { createLead, updateLead } from "@/actions/leads";
-import type {
-  CreateLeadInput,
-  LeadDTO,
-  LeadStage,
-  UpdateLeadInput,
-} from "@/lib/types";
+import { NativeSelect } from "@/components/ui/native-select";
+import { PriorityStars } from "@/components/priority-stars";
+import { createLead } from "@/actions/leads";
+import type { LeadDTO, StageDTO } from "@/lib/types";
 
 interface ManagerOption {
   id: string;
   name: string;
 }
 
+/**
+ * Создание лида. Редактирование — на странице лида (по одному полю).
+ */
 export function LeadFormDialog({
   open,
-  mode,
-  lead,
   isAdmin,
   managers,
+  defaultManagerId,
+  stagesByManager,
   onSaved,
   onCancel,
 }: {
   open: boolean;
-  mode: "create" | "edit";
-  lead?: LeadDTO;
   isAdmin: boolean;
   managers: ManagerOption[];
+  /** Админ на доске менеджера — он выбран по умолчанию. */
+  defaultManagerId?: string | null;
+  /** Этапы менеджеров (у менеджера — только его). */
+  stagesByManager: Record<string, StageDTO[]>;
   onSaved: (lead: LeadDTO) => void;
   onCancel: () => void;
 }) {
@@ -53,11 +54,10 @@ export function LeadFormDialog({
     >
       {open && (
         <LeadFormInner
-          key={`${mode}-${lead?.id ?? "new"}`}
-          mode={mode}
-          lead={lead}
           isAdmin={isAdmin}
           managers={managers}
+          defaultManagerId={defaultManagerId ?? null}
+          stagesByManager={stagesByManager}
           onSaved={onSaved}
           onCancel={onCancel}
         />
@@ -67,34 +67,35 @@ export function LeadFormDialog({
 }
 
 function LeadFormInner({
-  mode,
-  lead,
   isAdmin,
   managers,
+  defaultManagerId,
+  stagesByManager,
   onSaved,
   onCancel,
 }: {
-  mode: "create" | "edit";
-  lead?: LeadDTO;
   isAdmin: boolean;
   managers: ManagerOption[];
+  defaultManagerId: string | null;
+  stagesByManager: Record<string, StageDTO[]>;
   onSaved: (lead: LeadDTO) => void;
   onCancel: () => void;
 }) {
-  const [company, setCompany] = useState(lead?.company ?? "");
-  const [contactName, setContactName] = useState(lead?.contactName ?? "");
-  const [phone, setPhone] = useState(lead?.phone ?? "");
-  const [dealAmount, setDealAmount] = useState(
-    lead?.dealAmount != null ? String(lead.dealAmount) : "",
-  );
-  const [stage, setStage] = useState<LeadStage>(lead?.stage ?? "NEW");
-  const [route, setRoute] = useState(lead?.route ?? "");
-  const [cargoType, setCargoType] = useState(lead?.cargoType ?? "");
-  const [budget, setBudget] = useState(lead?.budget ?? "");
-  const [nextCallDate, setNextCallDate] = useState(lead?.nextCallDate ?? "");
+  const [company, setCompany] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [priority, setPriority] = useState(0);
+  const [nextCallDate, setNextCallDate] = useState("");
   const [managerId, setManagerId] = useState(
-    lead?.assignedManager.id ?? managers[0]?.id ?? "",
+    defaultManagerId && managers.some((m) => m.id === defaultManagerId)
+      ? defaultManagerId
+      : managers[0]?.id ?? "",
   );
+  // У менеджера — его собственные этапы (единственный ключ).
+  const stageOwner = isAdmin ? managerId : Object.keys(stagesByManager)[0] ?? "";
+  const stages = stagesByManager[stageOwner] ?? [];
+  const [stageId, setStageId] = useState("");
+  const effectiveStageId = stages.some((s) => s.id === stageId) ? stageId : stages[0]?.id ?? "";
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -102,58 +103,31 @@ function LeadFormInner({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    const deal = dealAmount.trim() === "" ? null : Number(dealAmount);
-    if (dealAmount.trim() !== "" && Number.isNaN(deal)) {
-      setError("Сумма сделки должна быть числом");
-      return;
-    }
-
-    const payload = {
-      company,
-      contactName,
-      phone,
-      dealAmount: deal,
-      stage,
-      route,
-      cargoType,
-      budget,
-      nextCallDate: nextCallDate || null,
-      assignedManagerId: isAdmin ? managerId : undefined,
-      comment: mode === "create" ? comment : undefined,
-    };
-
     startTransition(async () => {
-      if (mode === "create") {
-        const res = await createLead(payload as CreateLeadInput);
-        if (res.ok && res.lead) onSaved(res.lead);
-        else setError(res.error ?? "Не удалось создать лида");
-      } else if (lead) {
-        const res = await updateLead({
-          id: lead.id,
-          ...(payload as Omit<CreateLeadInput, "comment">),
-        } as UpdateLeadInput);
-        if (res.ok && res.lead) onSaved(res.lead);
-        else setError(res.error ?? "Не удалось сохранить изменения");
-      }
+      const res = await createLead({
+        company,
+        contactName,
+        phone,
+        stageId: effectiveStageId || null,
+        priority,
+        nextCallDate: nextCallDate || null,
+        assignedManagerId: isAdmin ? managerId : undefined,
+        comment,
+      });
+      if (res.ok && res.lead) onSaved(res.lead);
+      else setError(res.error ?? "Не удалось создать лида");
     });
   }
 
   return (
     <DialogContent className="max-w-lg">
       <DialogHeader>
-        <DialogTitle>
-          {mode === "create" ? "Создать лида" : "Редактировать лида"}
-        </DialogTitle>
-        <DialogDescription>
-          {mode === "create"
-            ? "Заполните данные нового лида"
-            : "Внесите изменения и сохраните"}
-        </DialogDescription>
+        <DialogTitle>Создать лида</DialogTitle>
+        <DialogDescription>Заполните данные нового лида</DialogDescription>
       </DialogHeader>
 
       <form onSubmit={submit} className="grid grid-cols-2 gap-3">
-        <Field label="Название компании / ФИО" required className="col-span-2">
+        <Field label="Компания" required className="col-span-2">
           <Input
             value={company}
             onChange={(e) => setCompany(e.target.value)}
@@ -179,51 +153,40 @@ function LeadFormInner({
           />
         </Field>
 
-        <Field label="Сумма сделки, ₽">
-          <Input
-            value={dealAmount}
-            onChange={(e) => setDealAmount(e.target.value)}
-            inputMode="numeric"
-            placeholder="250000"
-          />
-        </Field>
+        {isAdmin ? (
+          <Field label="Ответственный" required className="col-span-2">
+            <NativeSelect
+              value={managerId}
+              onChange={(e) => setManagerId(e.target.value)}
+              required
+              aria-label="Ответственный"
+            >
+              {managers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </NativeSelect>
+            {managers.length === 0 && (
+              <p className="text-xs text-destructive">
+                Нет активных менеджеров. Добавьте менеджера в разделе «Пользователи».
+              </p>
+            )}
+          </Field>
+        ) : null}
 
         <Field label="Этап">
-          <select
-            value={stage}
-            onChange={(e) => setStage(e.target.value as LeadStage)}
-            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          <NativeSelect
+            value={effectiveStageId}
+            onChange={(e) => setStageId(e.target.value)}
+            aria-label="Этап"
           >
-            {STAGES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
+            {stages.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
-          </select>
-        </Field>
-
-        <Field label="Маршрут">
-          <Input
-            value={route}
-            onChange={(e) => setRoute(e.target.value)}
-            placeholder="Москва → Казань"
-          />
-        </Field>
-
-        <Field label="Тип груза">
-          <Input
-            value={cargoType}
-            onChange={(e) => setCargoType(e.target.value)}
-            placeholder="Палетированный"
-          />
-        </Field>
-
-        <Field label="Бюджет">
-          <Input
-            value={budget}
-            onChange={(e) => setBudget(e.target.value)}
-            placeholder="до 300 000 ₽"
-          />
+          </NativeSelect>
         </Field>
 
         <Field label="Дата следующего звонка">
@@ -235,52 +198,25 @@ function LeadFormInner({
           />
         </Field>
 
-        {isAdmin ? (
-          <Field label="Ответственный менеджер" required className="col-span-2">
-            <select
-              value={managerId}
-              onChange={(e) => setManagerId(e.target.value)}
-              required
-              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              {lead && !managers.some((m) => m.id === lead.assignedManager.id) && (
-                <option value={lead.assignedManager.id}>
-                  {`${lead.assignedManager.name} (отключён)`}
-                </option>
-              )}
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            {managers.length === 0 && (
-              <p className="text-xs text-destructive">
-                Нет активных менеджеров. Добавьте менеджера в разделе «Пользователи».
-              </p>
-            )}
-          </Field>
-        ) : (
+        <Field label="Приоритет" className="col-span-2">
+          <PriorityStars value={priority} onChange={setPriority} size="md" />
+        </Field>
+
+        {!isAdmin && (
           <p className="col-span-2 text-xs text-muted-foreground">
-            Ответственный менеджер — вы. Назначить другого может администратор.
+            Ответственный — вы. Назначить другого может администратор.
           </p>
         )}
 
-        {mode === "create" && (
-          <Field label="Комментарий (необязательно)" className="col-span-2">
-            <Input
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder="Первый комментарий в Chatter"
-            />
-          </Field>
-        )}
+        <Field label="Комментарий (необязательно)" className="col-span-2">
+          <Input
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Первое примечание в чаттере"
+          />
+        </Field>
 
-        {error && (
-          <p className="col-span-2 text-sm font-medium text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <p className="col-span-2 text-sm font-medium text-destructive">{error}</p>}
 
         <DialogFooter className="col-span-2">
           <Button type="button" variant="outline" onClick={onCancel}>
@@ -288,7 +224,7 @@ function LeadFormInner({
           </Button>
           <Button type="submit" disabled={pending}>
             {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "create" ? "Создать" : "Сохранить"}
+            Создать
           </Button>
         </DialogFooter>
       </form>

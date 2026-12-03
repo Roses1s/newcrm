@@ -1,5 +1,6 @@
 import { PrismaClient, Role, LeadStage, OrderStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { ensureManagerStages } from "./stages-core";
 
 const prisma = new PrismaClient();
 
@@ -59,6 +60,8 @@ async function main() {
   await prisma.order.deleteMany();
   await prisma.comment.deleteMany();
   await prisma.lead.deleteMany();
+  // Этапы — после лидов (связь Lead → Stage с ограничением удаления).
+  await prisma.stage.deleteMany();
 
   // --- Тестовые лиды ---
   type SeedLead = {
@@ -179,16 +182,34 @@ async function main() {
     },
   ];
 
+  // Этапы менеджеров (у каждого свои; стандартный набор).
+  const stagesOf: Record<string, { id: string }[]> = {
+    [manager1.id]: await ensureManagerStages(prisma, manager1.id),
+    [manager2.id]: await ensureManagerStages(prisma, manager2.id),
+  };
+  // Приоритеты для наглядности (звёзды на карточках).
+  const PRIORITY: Record<string, number> = {
+    "ООО «ТрансЛогистик»": 3,
+    "ООО «ТехноИмпорт»": 2,
+    "ООО «СтройГрупп»": 2,
+    "ЗАО «АгроТрейд»": 1,
+  };
+
   // Создаём лиды и выставляем позицию внутри каждой колонки
   for (const stage of STAGES) {
     const inStage = leads.filter((l) => l.stage === stage);
-    for (let i = 0; i < inStage.length; i++) {
-      const l = inStage[i];
-      const { comments, ...leadData } = l;
+    const stageIndex = STAGES.indexOf(stage);
+    const counters: Record<string, number> = {};
+    for (const l of inStage) {
+      const { comments, stage: _legacy, ...leadData } = l;
+      void _legacy;
+      const position = (counters[l.assignedManagerId] = (counters[l.assignedManagerId] ?? -1) + 1);
       const created = await prisma.lead.create({
         data: {
           ...leadData,
-          position: i,
+          stageId: stagesOf[l.assignedManagerId][stageIndex].id,
+          priority: PRIORITY[l.company] ?? 0,
+          position,
           comments: comments
             ? { create: comments.map((c) => ({ text: c.text, authorId: c.authorId })) }
             : undefined,

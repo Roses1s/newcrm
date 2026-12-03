@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Search, Users, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { getStageMeta } from "@/lib/constants";
+import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
 
@@ -181,7 +181,7 @@ export function ClientsTable({
             </thead>
             <tbody>
               {visible.map((c) => {
-                const stage = getStageMeta(c.stage);
+                const stage = { dot: stageDot(c.stage?.color), label: c.stage?.name ?? "—" };
                 const locked = !c.canOpen;
                 return (
                   <tr

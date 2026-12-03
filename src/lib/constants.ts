@@ -1,32 +1,31 @@
-import type { LeadStage, OrderStatus } from "@/lib/types";
+import type { OrderStatus } from "@/lib/types";
 
-export interface StageMeta {
-  value: LeadStage;
-  label: string;
-  /** Цвет точки/акцента колонки (tailwind-класс фона). */
-  dot: string;
+/** Цвет точки этапа по ключу (ключи — STAGE_COLOR_KEYS в prisma/stages-core.ts). */
+export const STAGE_COLORS: Record<string, { dot: string; label: string }> = {
+  slate: { dot: "bg-slate-400", label: "Серый" },
+  amber: { dot: "bg-amber-400", label: "Жёлтый" },
+  blue: { dot: "bg-blue-400", label: "Синий" },
+  violet: { dot: "bg-violet-400", label: "Фиолетовый" },
+  rose: { dot: "bg-rose-400", label: "Красный" },
+  emerald: { dot: "bg-emerald-400", label: "Зелёный" },
+  sky: { dot: "bg-sky-400", label: "Голубой" },
+  orange: { dot: "bg-orange-400", label: "Оранжевый" },
+  teal: { dot: "bg-teal-400", label: "Бирюзовый" },
+  pink: { dot: "bg-pink-400", label: "Розовый" },
+};
+
+export function stageDot(color: string | null | undefined): string {
+  return STAGE_COLORS[color ?? ""]?.dot ?? STAGE_COLORS.slate.dot;
 }
 
-/** Порядок колонок канбан-доски (совпадает с порядком в Prisma-схеме). */
-export const STAGES: StageMeta[] = [
-  { value: "NEW", label: "Новый", dot: "bg-slate-400" },
-  { value: "CALLBACK", label: "Перезвонить", dot: "bg-amber-400" },
-  { value: "LPR", label: "Вышел на ЛПР", dot: "bg-blue-400" },
-  { value: "POTENTIAL", label: "Потенциальный", dot: "bg-violet-400" },
-  { value: "LEFT", label: "Уехали", dot: "bg-rose-400" },
-  { value: "WAITING", label: "Ждем заявку", dot: "bg-emerald-400" },
-];
+/** Максимальная длина названия этапа. */
+export const MAX_STAGE_NAME = 40;
+/** Максимальный приоритет (звёзд). */
+export const MAX_PRIORITY = 3;
 
-const STAGE_MAP: Record<LeadStage, StageMeta> = STAGES.reduce(
-  (acc, s) => {
-    acc[s.value] = s;
-    return acc;
-  },
-  {} as Record<LeadStage, StageMeta>,
-);
-
-export function getStageMeta(stage: LeadStage): StageMeta {
-  return STAGE_MAP[stage];
+export function priorityStars(p: number): string {
+  const n = Math.max(0, Math.min(MAX_PRIORITY, Math.round(p)));
+  return "★".repeat(n) + "☆".repeat(MAX_PRIORITY - n);
 }
 
 export const ROLE_LABELS: Record<"ADMIN" | "MANAGER", string> = {

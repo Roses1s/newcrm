@@ -1,7 +1,6 @@
 import type {
   CommentDTO,
   LeadDTO,
-  LeadStage,
   OrderDTO,
   OrderStatus,
   UserSummary,
@@ -12,6 +11,7 @@ export const LEAD_INCLUDE = {
   assignedManager: {
     select: { id: true, name: true, email: true, role: true, avatarUrl: true },
   },
+  stage: { select: { id: true, name: true, color: true } },
   comments: {
     include: { author: { select: { id: true, name: true } } },
     orderBy: { createdAt: "asc" as const },
@@ -40,8 +40,9 @@ export type LeadWithRelations = {
   contactName: string | null;
   phone: string;
   dealAmount: number | null;
-  stage: string;
+  stage: { id: string; name: string; color: string } | null;
   position: number;
+  priority?: number;
   route: string | null;
   cargoType: string | null;
   budget: string | null;
@@ -86,8 +87,10 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     contactName: l.contactName,
     phone: l.phone,
     dealAmount: l.dealAmount,
-    stage: l.stage as LeadStage,
+    // Этап есть всегда (prisma/migrate-stages.ts), заглушка — на всякий случай.
+    stage: l.stage ?? { id: "", name: "Без этапа", color: "slate" },
     position: l.position,
+    priority: l.priority ?? 0,
     route: l.route,
     cargoType: l.cargoType,
     budget: l.budget,

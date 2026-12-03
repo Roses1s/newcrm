@@ -3,9 +3,9 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { getOrderStatusMeta, getStageMeta } from "@/lib/constants";
-import { formatDay, formatMoney } from "@/lib/utils";
-import type { FieldChange, LeadStage, OrderStatus } from "@/lib/types";
+import { getOrderStatusMeta, priorityStars } from "@/lib/constants";
+import { formatDay } from "@/lib/utils";
+import type { FieldChange, OrderStatus } from "@/lib/types";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -14,11 +14,8 @@ export interface LeadSnapshot {
   company: string;
   contactName: string | null;
   phone: string;
-  dealAmount: number | null;
-  stage: string;
-  route: string | null;
-  cargoType: string | null;
-  budget: string | null;
+  stageName: string;
+  priority: number;
   nextCallDate: Date | null;
   managerName: string;
 }
@@ -27,12 +24,9 @@ export const LEAD_SNAPSHOT_SELECT = {
   company: true,
   contactName: true,
   phone: true,
-  dealAmount: true,
-  stage: true,
-  route: true,
-  cargoType: true,
-  budget: true,
+  priority: true,
   nextCallDate: true,
+  stage: { select: { name: true } },
   assignedManager: { select: { name: true } },
 } as const;
 
@@ -41,41 +35,36 @@ export function toSnapshot(l: {
   company: string;
   contactName: string | null;
   phone: string;
-  dealAmount: number | null;
-  stage: string;
-  route: string | null;
-  cargoType: string | null;
-  budget: string | null;
+  priority: number;
   nextCallDate: Date | null;
+  stage: { name: string } | null;
   assignedManager: { name: string };
 }): LeadSnapshot {
-  return { ...l, managerName: l.assignedManager.name };
-}
-
-export function stageLabel(stage: string): string {
-  return getStageMeta(stage as LeadStage).label;
+  return {
+    company: l.company,
+    contactName: l.contactName,
+    phone: l.phone,
+    priority: l.priority,
+    nextCallDate: l.nextCallDate,
+    stageName: l.stage?.name ?? "",
+    managerName: l.assignedManager.name,
+  };
 }
 
 function dayOf(d: Date | null): string | null {
   return d ? formatDay(d.toISOString().slice(0, 10)) : null;
 }
 
-function money(v: number | null): string | null {
-  return v == null ? null : `${formatMoney(v)} ₽`;
-}
 
 /** Поля в порядке показа: [подпись, значение для показа]. */
 const FIELDS: [string, (s: LeadSnapshot) => string | null][] = [
-  ["Этап", (s) => stageLabel(s.stage)],
+  ["Этап", (s) => s.stageName],
+  ["Приоритет", (s) => priorityStars(s.priority)],
   ["Ответственный", (s) => s.managerName],
-  ["Компания / ФИО", (s) => s.company],
+  ["Компания", (s) => s.company],
   ["Контактное лицо", (s) => s.contactName],
   ["Телефон", (s) => s.phone],
   ["Дата следующего звонка", (s) => dayOf(s.nextCallDate)],
-  ["Маршрут", (s) => s.route],
-  ["Тип груза", (s) => s.cargoType],
-  ["Бюджет", (s) => s.budget],
-  ["Сумма сделки", (s) => money(s.dealAmount)],
 ];
 
 /** Список изменённых полей между двумя состояниями лида. */
@@ -117,9 +106,7 @@ export async function logStageChanges(
     data: items.map((i) => ({
       leadId: i.leadId,
       authorId,
-      changes: [
-        { field: "Этап", from: stageLabel(i.from), to: stageLabel(i.to) },
-      ] as unknown as Prisma.InputJsonValue,
+      changes: [{ field: "Этап", from: i.from, to: i.to }] as unknown as Prisma.InputJsonValue,
     })),
   });
 }
@@ -128,19 +115,17 @@ export async function logStageChanges(
 export async function logManagerTransfer(
   db: Db,
   authorId: string,
-  leadIds: string[],
+  moved: { leadId: string; fromStage: string | null; toStage: string }[],
   fromName: string,
   toName: string,
 ): Promise<void> {
-  if (leadIds.length === 0) return;
+  if (moved.length === 0) return;
   await db.leadEvent.createMany({
-    data: leadIds.map((leadId) => ({
-      leadId,
-      authorId,
-      changes: [
-        { field: "Ответственный", from: fromName, to: toName },
-      ] as unknown as Prisma.InputJsonValue,
-    })),
+    data: moved.map((m) => {
+      const changes: FieldChange[] = [{ field: "Ответственный", from: fromName, to: toName }];
+      if (m.fromStage !== m.toStage) changes.push({ field: "Этап", from: m.fromStage, to: m.toStage });
+      return { leadId: m.leadId, authorId, changes: changes as unknown as Prisma.InputJsonValue };
+    }),
   });
 }
 

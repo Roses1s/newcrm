@@ -1,41 +1,67 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { STAGES } from "@/lib/constants";
-import { deleteLead, setLeadStage } from "@/actions/leads";
-import { LeadFormDialog } from "@/components/kanban/lead-form-dialog";
-import type { LeadDTO, LeadStage, ManagerOption } from "@/lib/types";
+import { PriorityStars } from "@/components/priority-stars";
+import { stageDot } from "@/lib/constants";
+import { deleteLead, setLeadPriority, setLeadStage } from "@/actions/leads";
+import type { LeadDTO, StageDTO } from "@/lib/types";
 
-/** Действия на странице лида: этап, редактирование, удаление. */
-export function LeadHeaderActions({
-  lead,
-  isAdmin,
-  managers,
-}: {
-  lead: LeadDTO;
-  isAdmin: boolean;
-  /** Активные менеджеры — для переназначения (только Admin). */
-  managers: ManagerOption[];
-}) {
+/** Приоритет (звёзды) в шапке страницы лида. */
+export function LeadPriorityControl({ leadId, priority }: { leadId: string; priority: number }) {
   const router = useRouter();
-  const [stage, setStage] = useState<LeadStage>(lead.stage);
-  const [editOpen, setEditOpen] = useState(false);
+  const [value, setValue] = useState(priority);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => setValue(priority), [priority]);
+
+  function change(next: number) {
+    const prev = value;
+    setValue(next);
+    setError(null);
+    startTransition(async () => {
+      const res = await setLeadPriority(leadId, next);
+      if (!res.ok) {
+        setValue(prev);
+        setError(res.error ?? "Не удалось сохранить приоритет");
+      } else {
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5" data-lead-priority>
+      <PriorityStars value={value} onChange={change} size="md" disabled={pending} />
+      {error && <span className="text-xs text-destructive">{error}</span>}
+    </span>
+  );
+}
+
+/** Действия на странице лида: этап, удаление. */
+export function LeadHeaderActions({ lead, stages }: { lead: LeadDTO; stages: StageDTO[] }) {
+  const router = useRouter();
+  const [stageId, setStageId] = useState(lead.stage.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function changeStage(next: LeadStage) {
-    const prev = stage;
-    setStage(next);
+  useEffect(() => setStageId(lead.stage.id), [lead.stage.id]);
+
+  const current = stages.find((s) => s.id === stageId);
+
+  function changeStage(next: string) {
+    const prev = stageId;
+    setStageId(next);
     setError(null);
     startTransition(async () => {
       const res = await setLeadStage(lead.id, next);
       if (!res.ok) {
-        setStage(prev);
+        setStageId(prev);
         setError(res.error ?? "Не удалось сменить этап");
       } else {
         router.refresh();
@@ -60,23 +86,21 @@ export function LeadHeaderActions({
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
+        <span className={`h-2.5 w-2.5 rounded-full ${stageDot(current?.color)}`} aria-hidden />
         <NativeSelect
-          value={stage}
-          onChange={(e) => changeStage(e.target.value as LeadStage)}
+          value={stageId}
+          onChange={(e) => changeStage(e.target.value)}
           disabled={pending}
           aria-label="Этап воронки"
-          className="w-48"
+          className="w-52"
         >
-          {STAGES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
+          {!current && <option value={stageId}>{lead.stage.name}</option>}
+          {stages.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
             </option>
           ))}
         </NativeSelect>
-        <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-          <Pencil className="h-3.5 w-3.5" />
-          Изменить
-        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -111,20 +135,6 @@ export function LeadHeaderActions({
         </div>
       )}
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-
-      <LeadFormDialog
-        open={editOpen}
-        mode="edit"
-        lead={{ ...lead, stage }}
-        isAdmin={isAdmin}
-        managers={managers}
-        onSaved={(saved) => {
-          setEditOpen(false);
-          setStage(saved.stage);
-          router.refresh();
-        }}
-        onCancel={() => setEditOpen(false)}
-      />
     </div>
   );
 }

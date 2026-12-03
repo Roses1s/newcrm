@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["seed.ts"]
+  "include": ["seed.ts", "stages-core.ts", "migrate-stages.ts"]
 }

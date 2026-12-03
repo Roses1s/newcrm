@@ -1,31 +1,20 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import {
-  ArrowLeft,
-  Building2,
-  CalendarClock,
-  ClipboardList,
-  PhoneCall,
-  Lock,
-  Package,
-  Phone,
-  Route,
-  User,
-  UserCircle,
-  Wallet,
-} from "lucide-react";
+import { ArrowLeft, ClipboardList, Lock, PhoneCall } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { getOrders } from "@/lib/orders-data";
 import { computeTotals } from "@/lib/order-filters";
-import { getOrderStatusMeta, getStageMeta } from "@/lib/constants";
-import { APP_TIME_ZONE, cn, formatDate, formatDay, formatMoney } from "@/lib/utils";
+import { getOrderStatusMeta } from "@/lib/constants";
+import { APP_TIME_ZONE, cn, formatDay, formatMoney } from "@/lib/utils";
+import { ensureManagerStages } from "@/lib/stages";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { Card } from "@/components/ui/card";
 import { OrdersView } from "@/components/orders/orders-view";
 import { LeadChatter } from "@/components/leads/lead-chatter";
-import { LeadHeaderActions } from "@/components/leads/lead-header-actions";
+import { LeadHeaderActions, LeadPriorityControl } from "@/components/leads/lead-header-actions";
+import { LeadInfoCard } from "@/components/leads/lead-info-card";
 import type { LeadOption, ManagerOption } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +47,7 @@ export default async function LeadPage({
   }
 
   const lead = toLeadDTO(raw);
-  const [orders, feed, managers] = await Promise.all([
+  const [orders, feed, managers, stages] = await Promise.all([
     getOrders(null, lead.id),
     getLeadFeed(lead.id),
     isAdmin
@@ -68,11 +57,12 @@ export default async function LeadPage({
           orderBy: { name: "asc" },
         }) as Promise<ManagerOption[]>)
       : Promise.resolve([] as ManagerOption[]),
+    // Этапы ответственного менеджера (у каждого менеджера свои).
+    ensureManagerStages(prisma, lead.assignedManager.id),
   ]);
 
   const totals = computeTotals(orders);
   const activeCount = orders.filter((o) => getOrderStatusMeta(o.status).active).length;
-  const stage = getStageMeta(lead.stage);
 
   // Дата следующего звонка: сегодня — жёлтая, просрочена — красная.
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
@@ -108,11 +98,7 @@ export default async function LeadPage({
           </Link>
           <h1 className="mt-1 break-words text-2xl font-semibold">{lead.company}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
-              <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
-              {stage.label}
-            </span>
-            <span>Ответственный: {lead.assignedManager.name}</span>
+            <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
             {lead.nextCallDate && (
               <span
                 className={cn(
@@ -130,63 +116,13 @@ export default async function LeadPage({
             )}
           </div>
         </div>
-        <LeadHeaderActions lead={lead} isAdmin={isAdmin} managers={managers} />
+        <LeadHeaderActions lead={lead} stages={stages} />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-5">
         {/* Слева: информация о клиенте + заявки */}
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
-          <Card className="p-4">
-            <h2 className="mb-3 text-sm font-semibold">Информация о клиенте</h2>
-            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              <Info icon={Building2} label="Компания / ФИО">
-                {lead.company}
-              </Info>
-              <Info icon={UserCircle} label="Контактное лицо">
-                {lead.contactName}
-              </Info>
-              <Info icon={Phone} label="Телефон">
-                <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} className="hover:underline">
-                  {lead.phone}
-                </a>
-              </Info>
-              <Info icon={User} label="Ответственный менеджер">
-                {lead.assignedManager.name}
-              </Info>
-              <Info icon={PhoneCall} label="Дата следующего звонка">
-                {lead.nextCallDate ? (
-                  <span
-                    className={cn(
-                      callState === "overdue" && "text-destructive",
-                      callState === "today" && "text-amber-600 dark:text-amber-400",
-                    )}
-                  >
-                    {formatDay(lead.nextCallDate)}
-                    {callState === "today" && " — сегодня"}
-                    {callState === "overdue" && " — просрочен"}
-                  </span>
-                ) : null}
-              </Info>
-              <Info icon={Route} label="Маршрут">
-                {lead.route}
-              </Info>
-              <Info icon={Package} label="Тип груза">
-                {lead.cargoType}
-              </Info>
-              <Info icon={Wallet} label="Бюджет">
-                {lead.budget}
-              </Info>
-              <Info icon={Wallet} label="Сумма сделки">
-                {lead.dealAmount != null ? `${formatMoney(lead.dealAmount)} ₽` : null}
-              </Info>
-              <Info icon={CalendarClock} label="Создан">
-                {formatDate(lead.createdAt)}
-              </Info>
-              <Info icon={CalendarClock} label="Изменён">
-                {formatDate(lead.updatedAt)}
-              </Info>
-            </div>
-          </Card>
+          <LeadInfoCard lead={lead} isAdmin={isAdmin} managers={managers} />
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Заявок" value={String(totals.count)} />
@@ -221,28 +157,9 @@ export default async function LeadPage({
           leadId={lead.id}
           initialItems={feed}
           currentUser={{ id: session.userId, name: session.name }}
+          isAdmin={isAdmin}
           className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[600px]"
         />
-      </div>
-    </div>
-  );
-}
-
-function Info({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 items-start gap-2">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="break-words text-sm font-medium">{children || "—"}</div>
       </div>
     </div>
   );

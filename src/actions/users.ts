@@ -11,6 +11,7 @@ import {
 } from "@/lib/validation";
 import type { ActionResult, Role, UserRow } from "@/lib/types";
 import { logManagerTransfer } from "@/lib/lead-events";
+import { ensureManagerStages, transferLeads } from "@/lib/stages";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -240,22 +241,10 @@ export async function setUserActive(input: {
     transferred = await prisma.$transaction(async (tx) => {
       let count = 0;
       if (transferToId) {
-        const leads = await tx.lead.findMany({
-          where: { assignedManagerId: existing.id },
-          select: { id: true },
-        });
-        const moved = await tx.lead.updateMany({
-          where: { assignedManagerId: existing.id },
-          data: { assignedManagerId: transferToId },
-        });
-        count = moved.count;
-        await logManagerTransfer(
-          tx,
-          session.userId,
-          leads.map((l) => l.id),
-          existing.name,
-          transferToName,
-        );
+        // Этап каждого лида подбирается в воронке нового менеджера.
+        const moved = await transferLeads(tx, existing.id, transferToId);
+        count = moved.length;
+        await logManagerTransfer(tx, session.userId, moved, existing.name, transferToName);
       }
       // Отключаем и завершаем все активные сессии пользователя.
       await tx.user.update({
@@ -335,22 +324,9 @@ export async function deleteUser(input: {
   const transferred = await prisma.$transaction(async (tx) => {
     let count = 0;
     if (transferToId) {
-      const leads = await tx.lead.findMany({
-        where: { assignedManagerId: existing.id },
-        select: { id: true },
-      });
-      const moved = await tx.lead.updateMany({
-        where: { assignedManagerId: existing.id },
-        data: { assignedManagerId: transferToId },
-      });
-      count = moved.count;
-      await logManagerTransfer(
-        tx,
-        session.userId,
-        leads.map((l) => l.id),
-        `${existing.name} (удалён)`,
-        transferToName,
-      );
+      const moved = await transferLeads(tx, existing.id, transferToId);
+      count = moved.length;
+      await logManagerTransfer(tx, session.userId, moved, `${existing.name} (удалён)`, transferToName);
     }
     // Сохраняем имя автора — после удаления связь обнулится (onDelete: SetNull).
     await tx.comment.updateMany({

@@ -5,13 +5,34 @@
 
 export type Role = "ADMIN" | "MANAGER";
 
-export type LeadStage =
-  | "NEW"
-  | "CALLBACK"
-  | "LPR"
-  | "POTENTIAL"
-  | "LEFT"
-  | "WAITING";
+/** Этап воронки (колонка). У каждого менеджера свой набор. */
+export interface StageDTO {
+  id: string;
+  name: string;
+  /** Ключ цвета (см. STAGE_COLORS). */
+  color: string;
+  position: number;
+  ownerId: string;
+}
+
+/**
+ * Колонка доски. На доске одного менеджера — его этап (stageId задан);
+ * на общей доске администратора — этапы разных менеджеров с одинаковым
+ * названием, объединённые в одну колонку (stageId = null).
+ */
+export interface BoardColumn {
+  key: string;
+  stageId: string | null;
+  name: string;
+  color: string;
+}
+
+/** Краткие сведения об этапе лида. */
+export interface LeadStageInfo {
+  id: string;
+  name: string;
+  color: string;
+}
 
 export type OrderStatus =
   | "NEW"
@@ -47,8 +68,10 @@ export interface LeadDTO {
   contactName: string | null;
   phone: string;
   dealAmount: number | null;
-  stage: LeadStage;
+  stage: LeadStageInfo;
   position: number;
+  /** Приоритет 0–3 (звёзды). */
+  priority: number;
   route: string | null;
   cargoType: string | null;
   budget: string | null;
@@ -74,11 +97,10 @@ export interface CreateLeadInput {
   company: string;
   contactName?: string | null;
   phone: string;
-  dealAmount?: number | null;
-  stage: LeadStage;
-  route?: string | null;
-  cargoType?: string | null;
-  budget?: string | null;
+  /** Этап (из этапов ответственного менеджера); пусто — первый этап. */
+  stageId?: string | null;
+  /** Приоритет 0–3. */
+  priority?: number;
   /** Дата следующего звонка «YYYY-MM-DD» (пусто — не задана). */
   nextCallDate?: string | null;
   /** Только для Admin — кому назначить лида. */
@@ -87,19 +109,19 @@ export interface CreateLeadInput {
   comment?: string;
 }
 
+/**
+ * Изменение лида: передаются только изменяемые поля
+ * (не переданные — остаются как были).
+ */
 export interface UpdateLeadInput {
   id: string;
-  company: string;
+  company?: string;
   contactName?: string | null;
-  phone: string;
-  dealAmount?: number | null;
-  stage: LeadStage;
-  route?: string | null;
-  cargoType?: string | null;
-  budget?: string | null;
-  /** Дата следующего звонка «YYYY-MM-DD» (пусто — не задана). */
+  phone?: string;
+  stageId?: string;
+  priority?: number;
   nextCallDate?: string | null;
-  /** Только для Admin — переназначение менеджера. */
+  /** Только для Admin — переназначение менеджера (этап подбирается автоматически). */
   assignedManagerId?: string;
 }
 
@@ -203,7 +225,7 @@ export interface LeadOption {
 export interface ClientRow {
   id: string;
   company: string;
-  stage: LeadStage;
+  stage: LeadStageInfo | null;
   manager: { id: string; name: string };
   /** Свой клиент (или пользователь — Admin): можно открыть карточку. */
   canOpen: boolean;

@@ -33,9 +33,6 @@ export function createLeadMatcher(f: LeadFilters): (lead: LeadDTO) => boolean {
       lead.company,
       lead.contactName,
       lead.phone,
-      lead.route,
-      lead.cargoType,
-      lead.budget,
       lead.assignedManager.name,
     ]
       .filter(Boolean)

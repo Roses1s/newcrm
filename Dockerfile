@@ -38,5 +38,6 @@ EXPOSE 3000
 
 # Синхронизируем схему БД (без --accept-data-loss: если изменение схемы
 # грозит потерей данных — контейнер не стартует, данные не пострадают)
+# переносим данные этапов (prisma/migrate-stages.ts, повторно безопасно)
 # и запускаем приложение.
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npm run start"]
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/migrate-stages.ts && npm run start"]

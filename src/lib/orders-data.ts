@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import type { ClientRow, LeadOption, LeadStage, OrderDTO, OrderStatus } from "@/lib/types";
+import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus } from "@/lib/types";
 
 /**
  * Чьи данные показывать: Manager — всегда только свои;
@@ -93,7 +93,7 @@ export async function getClients(
       company: true,
       contactName: true,
       phone: true,
-      stage: true,
+      stage: { select: { id: true, name: true, color: true } },
       assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
       orders: {
@@ -106,7 +106,7 @@ export async function getClients(
     company: string;
     contactName: string | null;
     phone: string;
-    stage: LeadStage;
+    stage: LeadStageInfo | null;
     assignedManagerId: string;
     assignedManager: { id: string; name: string };
     orders: ClientOrderRow[];

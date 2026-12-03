@@ -3,7 +3,8 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
-import type { LeadDTO, ManagerOption } from "@/lib/types";
+import { ensureManagerStages, getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
+import type { BoardColumn, LeadDTO, ManagerOption, StageDTO } from "@/lib/types";
 
 // Всегда рендерим на сервере (данные зависят от сессии и фильтра).
 export const dynamic = "force-dynamic";
@@ -25,10 +26,18 @@ export default async function LeadsPage({
       ? { assignedManagerId: filterManagerId }
       : {};
 
+  // Лиды без этапа (старые данные до переноса) — раскладываем по этапам.
+  const orphanOwners = await prisma.lead.findMany({
+    where: { stageId: null },
+    distinct: ["assignedManagerId"],
+    select: { assignedManagerId: true },
+  });
+  for (const o of orphanOwners) await ensureManagerStages(prisma, o.assignedManagerId);
+
   const raw = (await prisma.lead.findMany({
     where,
     include: LEAD_INCLUDE,
-    orderBy: [{ stage: "asc" }, { position: "asc" }],
+    orderBy: [{ position: "asc" }],
   })) as unknown as LeadWithRelations[];
 
   const leads: LeadDTO[] = raw.map(toLeadDTO);
@@ -50,12 +59,34 @@ export default async function LeadsPage({
   // Неизвестный/удалённый менеджер в ссылке — показываем все доски.
   if (isAdmin && selectedManagerId && !boardManager) redirect("/leads");
 
+  // Этапы. Доска одного менеджера — его этапы (их можно менять);
+  // общая доска администратора — этапы всех менеджеров, объединённые по названию.
+  const ownerId = isAdmin ? boardManager?.id ?? null : session.userId;
+  let columns: BoardColumn[];
+  let stagesByManager: Record<string, StageDTO[]>;
+  if (ownerId) {
+    stagesByManager = await getStagesByManager(
+      isAdmin ? managers.filter((m) => m.isActive || m.id === ownerId).map((m) => m.id) : [ownerId],
+    );
+    stagesByManager[ownerId] ??= (await getStagesByManager([ownerId]))[ownerId];
+    columns = stagesToColumns(stagesByManager[ownerId]);
+  } else {
+    // Сначала активные менеджеры, затем отключённые, у которых остались лиды.
+    const withLeads = new Set(leads.map((l) => l.assignedManager.id));
+    const ids = managers.filter((m) => m.isActive || withLeads.has(m.id)).map((m) => m.id);
+    stagesByManager = await getStagesByManager(ids);
+    columns = mergeStageColumns(ids.map((id) => stagesByManager[id]));
+  }
+
   return (
     <div className="h-full">
       <KanbanBoard
         // Пересоздаём доску при смене менеджера.
         key={selectedManagerId ?? "all"}
         initialLeads={leads}
+        initialColumns={columns}
+        stagesByManager={stagesByManager}
+        ownerId={ownerId}
         isAdmin={isAdmin}
         managers={managers}
         boardManager={boardManager}
