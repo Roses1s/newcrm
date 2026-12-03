@@ -21,7 +21,7 @@ docker compose up -d --build
 
 echo "==> Ожидание готовности..."
 for i in $(seq 1 60); do
-  if curl -fsS -o /dev/null http://127.0.0.1:3000/login; then
+  if curl -fs -o /dev/null http://127.0.0.1:3000/login; then
     echo "✅ Приложение обновлено и отвечает"
     docker image prune -f >/dev/null
     exit 0

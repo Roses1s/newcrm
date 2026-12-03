@@ -146,7 +146,7 @@ sudo -u "${APP_USER}" bash -c "cd '${APP_DIR}' && docker compose up -d --build"
 
 echo "    Ожидание готовности приложения на 127.0.0.1:3000..."
 for i in $(seq 1 60); do
-  if curl -fsS -o /dev/null http://127.0.0.1:3000/login; then
+  if curl -fs -o /dev/null http://127.0.0.1:3000/login; then
     echo "    приложение отвечает"
     break
   fi
