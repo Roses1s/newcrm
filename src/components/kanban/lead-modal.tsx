@@ -11,7 +11,11 @@ import {
   Pencil,
   Trash2,
   Loader2,
+  ClipboardList,
+  Plus,
+  ExternalLink,
 } from "lucide-react";
+import Link from "next/link";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +30,8 @@ import { Separator } from "@/components/ui/separator";
 import { getStageMeta } from "@/lib/constants";
 import { formatDate, formatMoney } from "@/lib/utils";
 import { addComment, deleteLead } from "@/actions/leads";
-import type { CommentDTO, LeadDTO } from "@/lib/types";
+import { OrderFormDialog } from "@/components/orders/order-form-dialog";
+import type { CommentDTO, LeadDTO, LeadOption, OrderDTO } from "@/lib/types";
 
 function getInitials(name: string): string {
   return name
@@ -62,19 +67,38 @@ function LeadModalContent({
   onClose,
   onEdit,
   onDeleted,
+  onOrderCreated,
 }: {
   lead: LeadDTO;
   onClose: () => void;
   onEdit: (lead: LeadDTO) => void;
   onDeleted: (id: string) => void;
+  onOrderCreated: (leadId: string) => void;
 }) {
   const [comments, setComments] = useState<CommentDTO[]>(lead.comments);
   const [text, setText] = useState("");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [orderFormOpen, setOrderFormOpen] = useState(false);
+  const [createdOrder, setCreatedOrder] = useState<OrderDTO | null>(null);
 
   const stage = getStageMeta(lead.stage);
+  const leadOption: LeadOption = {
+    id: lead.id,
+    company: lead.company,
+    contactName: lead.contactName,
+    phone: lead.phone,
+    route: lead.route,
+    cargoType: lead.cargoType,
+    managerName: lead.assignedManager.name,
+  };
+
+  function handleOrderSaved(order: OrderDTO) {
+    setOrderFormOpen(false);
+    setCreatedOrder(order);
+    onOrderCreated(lead.id);
+  }
 
   function doDelete() {
     startTransition(async () => {
@@ -138,7 +162,19 @@ function LeadModalContent({
             </div>
           </div>
 
-          {confirmDelete && (
+          {confirmDelete && lead.ordersCount > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+              <span>
+                У лида есть заявки ({lead.ordersCount}) — удалить его нельзя. Сначала удалите
+                заявки.
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+                Понятно
+              </Button>
+            </div>
+          )}
+
+          {confirmDelete && lead.ordersCount === 0 && (
             <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
               <span>Удалить лида безвозвратно?</span>
               <div className="flex gap-2">
@@ -183,6 +219,38 @@ function LeadModalContent({
               value={`${formatMoney(lead.dealAmount)} ₽`}
             />
           )}
+
+          {/* Заявки по лиду */}
+          <div className="rounded-lg border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <ClipboardList className="h-4 w-4 text-muted-foreground" />
+                Заявок: {lead.ordersCount}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {lead.ordersCount > 0 && (
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link href={`/clients/${lead.id}`}>
+                      <ExternalLink className="mr-1 h-3 w-3" />
+                      Карточка клиента
+                    </Link>
+                  </Button>
+                )}
+                <Button size="sm" onClick={() => setOrderFormOpen(true)}>
+                  <Plus className="mr-1 h-3 w-3" />
+                  Создать заявку
+                </Button>
+              </div>
+            </div>
+            {createdOrder && (
+              <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">
+                Заявка №{createdOrder.number} создана.{" "}
+                <Link href={`/orders?open=${createdOrder.id}`} className="font-medium underline">
+                  Открыть в «Заявках»
+                </Link>
+              </p>
+            )}
+          </div>
 
           <Separator />
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -231,6 +299,14 @@ function LeadModalContent({
           {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
         </div>
       </div>
+
+      <OrderFormDialog
+        open={orderFormOpen}
+        mode="create"
+        lead={leadOption}
+        onSaved={handleOrderSaved}
+        onCancel={() => setOrderFormOpen(false)}
+      />
     </DialogContent>
   );
 }
@@ -240,11 +316,13 @@ export function LeadModal({
   onClose,
   onEdit,
   onDeleted,
+  onOrderCreated,
 }: {
   lead: LeadDTO | null;
   onClose: () => void;
   onEdit: (lead: LeadDTO) => void;
   onDeleted: (id: string) => void;
+  onOrderCreated: (leadId: string) => void;
 }) {
   return (
     <Dialog
@@ -260,6 +338,7 @@ export function LeadModal({
           onClose={onClose}
           onEdit={onEdit}
           onDeleted={onDeleted}
+          onOrderCreated={onOrderCreated}
         />
       )}
     </Dialog>

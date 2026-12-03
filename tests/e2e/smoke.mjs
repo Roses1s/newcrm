@@ -32,13 +32,13 @@ await db.connect();
 
 // --- карта имя действия -> id ---
 const ACTIONS = {};
-for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js']) {
+for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js', '(dashboard)/orders/page.js']) {
   const src = fs.readFileSync(`${APP}/${f}`, 'utf8');
   for (const m of src.matchAll(/"?([0-9a-f]{40})"?:\(\)=>Promise\.resolve\(\)\.then\([\w$]+\.bind\([\w$]+,\d+\)\)\.then\([\w$]+=>[\w$]+\.([\w$]+)\)/g)) {
     ACTIONS[m[2]] = m[1];
   }
 }
-const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment'];
+const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -182,10 +182,102 @@ check('сессия сотрудника завершена после сбро�
 MGR3 = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
 check('вход с новым паролем и email', !!MGR3);
 
+
+console.log('\n▶ Заявки и клиенты');
+{
+  const MGR1o = (await login('manager1@detroid.ru', 'manager123')).cookie;
+  const MGR2o = (await login('manager2@detroid.ru', 'manager123')).cookie;
+  // Лид manager1 без заявок и клиент manager2 (есть заявка в сиде).
+  const greb = (await db.query(
+    `select id, company, "assignedManagerId" from "Lead" l where "assignedManagerId"=$1
+     and not exists (select 1 from "Order" o where o."leadId"=l.id) order by company limit 1`, [m1])).rows[0];
+  const stroy = (await db.query(
+    `select id, company from "Lead" where company='ООО «СтройГрупп»' and "assignedManagerId"=$1`, [m2])).rows[0];
+  check('тестовые лиды найдены', !!greb && !!stroy, JSON.stringify({ greb, stroy }));
+  const GREB = greb.company;
+
+  let p1 = await page('/orders', MGR1o);
+  check('/orders у менеджера — только свои заявки',
+    p1.status === 200 && p1.html.includes('ТрансЛогистик') && !p1.html.includes('СтройГрупп'), p1.status);
+  p1 = await page('/orders', ADMIN);
+  check('/orders у админа — все заявки', p1.html.includes('ТрансЛогистик') && p1.html.includes('СтройГрупп'));
+  p1 = await page('/orders?manager=' + m2, ADMIN);
+  check('/orders: фильтр админа по менеджеру', p1.html.includes('СтройГрупп') && !p1.html.includes('ТрансЛогистик'));
+
+  const input = {
+    status: 'NEW', loadingAddress: 'Москва, Складская 1', unloadingAddress: 'Тула, Заводская 2',
+    loadingDate: '2026-12-10', unloadingDate: '2026-12-11', cargo: 'Палеты', weightTons: 10,
+    volumeM3: null, vehicleType: 'Тент 20 т', clientRate: 80000, carrierRate: 65000,
+    carrierName: 'ИП Петров', driverName: 'Сергей', driverPhone: '+7 900 111-22-33',
+    vehiclePlate: 'А001АА 77', comment: 'Тест',
+  };
+  let o = await action('createOrder', [greb.id, { ...input, loadingAddress: '  ' }], { cookie: MGR1o, path: '/orders' });
+  check('без адреса загрузки — ошибка', o.data?.error === 'Укажите адрес загрузки («Откуда»)', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, unloadingDate: '2026-12-01' }], { cookie: MGR1o, path: '/orders' });
+  check('выгрузка раньше загрузки — ошибка', o.data?.error === 'Дата выгрузки не может быть раньше даты загрузки', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, loadingDate: '2026-02-30' }], { cookie: MGR1o, path: '/orders' });
+  check('несуществующая дата — ошибка', o.data?.ok === false && String(o.data.error).includes('дата'), JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, weightTons: -5 }], { cookie: MGR1o, path: '/orders' });
+  check('отрицательный вес — ошибка', o.data?.ok === false, JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, status: 'HACK' }], { cookie: MGR1o, path: '/orders' });
+  check('неизвестный статус — ошибка', o.data?.error === 'Некорректный статус', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, input], { cookie: MGR2o, path: '/orders' });
+  check('чужой менеджер не создаёт заявку по лиду', o.data?.error === 'Нет доступа к этому лиду', JSON.stringify(o.data));
+
+  o = await action('createOrder', [greb.id, input], { cookie: MGR1o, path: '/orders' });
+  const created = o.data?.order;
+  check('заявка из лида создана', o.data?.ok === true && created?.client.id === greb.id && created.manager.id === m1, JSON.stringify(o.data));
+  check('номер — следующий по порядку (№5)', created?.number === 5, created?.number);
+  check('дата сохраняется без сдвига', created?.loadingDate === '2026-12-10' && created?.unloadingDate === '2026-12-11',
+    `${created?.loadingDate} ${created?.unloadingDate}`);
+  check('автор заявки', created?.createdBy.id === m1);
+
+  o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'ASSIGNED' }], { cookie: MGR1o, path: '/orders' });
+  check('редактирование заявки', o.data?.ok === true && o.data.order.clientRate === 90000 && o.data.order.driverName === 'Иван' && o.data.order.status === 'ASSIGNED', JSON.stringify(o.data));
+  o = await action('updateOrder', [created.id, input], { cookie: MGR2o, path: '/orders' });
+  check('чужой менеджер не редактирует', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
+  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: MGR2o, path: '/orders' });
+  check('чужой менеджер не меняет статус', o.data?.ok === false, JSON.stringify(o.data));
+  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: MGR1o, path: '/orders' });
+  check('смена статуса', o.data?.ok === true && o.data.order.status === 'IN_TRANSIT', JSON.stringify(o.data));
+  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: ADMIN, path: '/orders' });
+  check('админ меняет статус любой заявки', o.data?.ok === true, JSON.stringify(o.data));
+
+  p1 = await page('/clients', MGR1o);
+  check('лид с заявкой появился в «Клиентах»', p1.status === 200 && p1.html.includes(GREB) && !p1.html.includes('СтройГрупп'), p1.status);
+  p1 = await page('/clients', MGR2o);
+  check('чужие клиенты не видны', !p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
+  p1 = await page('/clients', ADMIN);
+  check('админ видит всех клиентов', p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
+  p1 = await page('/clients/' + greb.id, MGR1o);
+  check('карточка клиента с его заявками', p1.status === 200 && p1.html.includes('Заявки клиента') && p1.html.includes('Тула, Заводская 2'), p1.status);
+  p1 = await page('/clients/' + greb.id, MGR2o);
+  check('чужая карточка клиента — 404', p1.status === 404, p1.status);
+  p1 = await page('/leads', MGR1o);
+  check('на доске видно число заявок по лиду', p1.html.includes('Заявок: '));
+
+  o = await action('deleteLead', [greb.id], { cookie: MGR1o });
+  check('лид с заявками удалить нельзя', o.data?.ok === false && String(o.data.error).includes('заявки'), JSON.stringify(o.data));
+  o = await action('deleteOrder', [created.id], { cookie: MGR2o, path: '/orders' });
+  check('чужой менеджер не удаляет заявку', o.data?.ok === false, JSON.stringify(o.data));
+  o = await action('deleteOrder', [created.id], { cookie: MGR1o, path: '/orders' });
+  check('удаление заявки', o.data?.ok === true, JSON.stringify(o.data));
+  p1 = await page('/clients', MGR1o);
+  check('без заявок лид пропал из «Клиентов»', !p1.html.includes(GREB));
+
+  for (const path of ['/icon.svg', '/favicon.ico', '/apple-icon.png']) {
+    const res = await fetch(BASE + path, { redirect: 'manual' });
+    check(`значок ${path} доступен без входа`, res.status === 200, res.status);
+  }
+}
+
 console.log('\n▶ Отключение с передачей лидов');
 const MGR1 = (await login('manager1@detroid.ru', 'manager123')).cookie;
 const m1Leads = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m1])).rows[0].count);
 const m2LeadsBefore = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
+const ordersOf = async (id) => Number((await db.query('select count(*) from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1', [id])).rows[0].count);
+const m1Orders = await ordersOf(m1);
+const m2OrdersBefore = await ordersOf(m2);
 r = await action('setUserActive', [{ id: adminId, active: false }], { cookie: ADMIN, path: '/users' });
 check('нельзя отключить себя', r.data?.error === 'Нельзя отключить собственную учётную запись', JSON.stringify(r.data));
 r = await action('setUserActive', [{ id: m1, active: false, transferToId: m1 }], { cookie: ADMIN, path: '/users' });
@@ -194,6 +286,7 @@ r = await action('setUserActive', [{ id: m1, active: false, transferToId: m2 }],
 check(`отключение + передача ${m1Leads} лидов`, r.data?.ok === true && r.data.transferred === m1Leads && r.data.user.isActive === false, JSON.stringify(r.data));
 const m2LeadsAfter = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
 check('лиды в БД у нового менеджера', m2LeadsAfter === m2LeadsBefore + m1Leads, `${m2LeadsBefore} → ${m2LeadsAfter}`);
+check(`заявки (${m1Orders}) перешли вместе с лидами`, m1Orders > 0 && (await ordersOf(m2)) === m2OrdersBefore + m1Orders && (await ordersOf(m1)) === 0);
 p = await page('/leads', MGR1);
 check('сессия отключённого завершена', p.status === 307, `${p.status} ${p.location}`);
 const l1 = await login('manager1@detroid.ru', 'manager123');

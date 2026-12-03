@@ -30,6 +30,17 @@ enum LeadStage {
   WAITING   // Ждем заявку
 }
 
+/// Статусы заявки на перевозку
+enum OrderStatus {
+  NEW        // Новая
+  SEARCHING  // Поиск машины
+  ASSIGNED   // Машина назначена
+  IN_TRANSIT // В пути
+  DELIVERED  // Доставлена
+  PAID       // Оплачена
+  CANCELLED  // Отменена
+}
+
 // ---------------------------------------------------------------------
 // Модели
 // ---------------------------------------------------------------------
@@ -52,6 +63,8 @@ model User {
   assignedLeads Lead[]  @relation("AssignedLeads")
   // Комментарии, оставленные пользователем
   comments      Comment[]
+  // Заявки, созданные пользователем
+  createdOrders Order[] @relation("CreatedOrders")
 }
 
 model Lead {
@@ -70,6 +83,8 @@ model Lead {
   assignedManager   User     @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Cascade)
 
   comments Comment[]
+  /// Заявки на перевозку. Лид с заявками отображается в «Клиентах».
+  orders   Order[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -89,4 +104,49 @@ model Comment {
   author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([leadId])
+}
+
+/// Заявка на перевозку. Всегда создаётся из лида; ответственный менеджер
+/// заявки = ответственный менеджер лида (при передаче лида заявки переходят вместе с ним).
+model Order {
+  id     String      @id @default(cuid())
+  /// Порядковый номер для людей: «Заявка №12»
+  number Int         @unique @default(autoincrement())
+  status OrderStatus @default(NEW)
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  createdById String
+  createdBy   User   @relation("CreatedOrders", fields: [createdById], references: [id], onDelete: Restrict)
+
+  // Маршрут и сроки
+  loadingAddress   String    // Откуда (адрес загрузки)
+  unloadingAddress String    // Куда (адрес выгрузки)
+  loadingDate      DateTime? @db.Date
+  unloadingDate    DateTime? @db.Date
+
+  // Груз и транспорт
+  cargo       String? // Наименование груза
+  weightTons  Float?  // Вес, т
+  volumeM3    Float?  // Объём, м³
+  vehicleType String? // Тип ТС (тент, реф, ...)
+
+  // Финансы (маржа = clientRate − carrierRate)
+  clientRate  Float? // Ставка клиента, ₽
+  carrierRate Float? // Ставка перевозчика, ₽
+
+  // Исполнитель
+  carrierName  String? // Перевозчик
+  driverName   String? // Водитель
+  driverPhone  String? // Телефон водителя
+  vehiclePlate String? // Госномер
+
+  comment String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([status])
 }

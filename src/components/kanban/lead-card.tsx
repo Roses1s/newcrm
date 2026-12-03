@@ -1,7 +1,7 @@
 "use client";
 
 import { Draggable } from "@hello-pangea/dnd";
-import { Phone, Wallet } from "lucide-react";
+import { ClipboardList, Phone, Wallet } from "lucide-react";
 import type { LeadDTO } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -52,6 +52,16 @@ export function LeadCard({
             <Phone className="h-3 w-3 shrink-0" />
             <span className="truncate">{lead.phone}</span>
           </div>
+
+          {lead.ordersCount > 0 && (
+            <div
+              className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+              title="Заявки по лиду"
+            >
+              <ClipboardList className="h-3 w-3" />
+              Заявок: {lead.ordersCount}
+            </div>
+          )}
 
           {lead.dealAmount != null && (
             <div className="mt-1 flex items-center gap-1.5 text-xs font-medium">

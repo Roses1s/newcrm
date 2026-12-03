@@ -4,14 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
-  ShoppingCart,
+  ClipboardList,
   Users,
   BarChart3,
   Settings,
-  Truck,
   UserCog,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Logo } from "@/components/logo";
 import type { Role } from "@/lib/types";
 
 const NAV: {
@@ -21,8 +21,8 @@ const NAV: {
   adminOnly?: boolean;
 }[] = [
   { href: "/leads", label: "Лиды", icon: LayoutGrid },
-  { href: "/orders", label: "Заказы", icon: ShoppingCart },
-  { href: "/clients", label: "База клиентов", icon: Users },
+  { href: "/orders", label: "Заявки", icon: ClipboardList },
+  { href: "/clients", label: "Клиенты", icon: Users },
   { href: "/analytics", label: "Аналитика", icon: BarChart3 },
   { href: "/users", label: "Пользователи", icon: UserCog, adminOnly: true },
   { href: "/settings", label: "Настройки", icon: Settings },
@@ -34,15 +34,13 @@ export function Sidebar({ role }: { role: Role }) {
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
-      <div className="flex items-center gap-2 px-5 py-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Truck className="h-5 w-5" />
-        </div>
+      <Link href="/leads" className="flex items-center gap-3 px-5 py-4">
+        <Logo className="h-11 w-11 shrink-0 text-foreground" />
         <div>
           <div className="text-sm font-semibold leading-tight">Детройд</div>
           <div className="text-xs text-muted-foreground">Логистика</div>
         </div>
-      </div>
+      </Link>
 
       <nav className="flex-1 space-y-1 px-3 py-2">
         {items.map((item) => {
@@ -68,7 +66,7 @@ export function Sidebar({ role }: { role: Role }) {
       </nav>
 
       <div className="px-5 py-4 text-xs text-muted-foreground">
-        Версия 0.3
+        Версия 0.4
       </div>
     </aside>
   );

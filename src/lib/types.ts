@@ -13,6 +13,15 @@ export type LeadStage =
   | "LEFT"
   | "WAITING";
 
+export type OrderStatus =
+  | "NEW"
+  | "SEARCHING"
+  | "ASSIGNED"
+  | "IN_TRANSIT"
+  | "DELIVERED"
+  | "PAID"
+  | "CANCELLED";
+
 export interface UserSummary {
   id: string;
   name: string;
@@ -44,6 +53,8 @@ export interface LeadDTO {
   budget: string | null;
   assignedManager: UserSummary;
   comments: CommentDTO[];
+  /** Количество заявок по лиду. */
+  ordersCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,3 +116,89 @@ export interface UserRow {
 
 /** Результат серверного действия. */
 export type ActionResult = { ok: true } | { ok: false; error: string };
+
+// ---------------------------------------------------------------------------
+// Заявки и клиенты
+// ---------------------------------------------------------------------------
+
+/** Клиент заявки (лид, из которого она создана). */
+export interface OrderClient {
+  id: string;
+  company: string;
+  contactName: string | null;
+  phone: string;
+}
+
+export interface OrderDTO {
+  id: string;
+  number: number;
+  status: OrderStatus;
+  client: OrderClient;
+  manager: { id: string; name: string };
+  createdBy: { id: string; name: string };
+  loadingAddress: string;
+  unloadingAddress: string;
+  /** Дата в формате YYYY-MM-DD */
+  loadingDate: string | null;
+  unloadingDate: string | null;
+  cargo: string | null;
+  weightTons: number | null;
+  volumeM3: number | null;
+  vehicleType: string | null;
+  clientRate: number | null;
+  carrierRate: number | null;
+  carrierName: string | null;
+  driverName: string | null;
+  driverPhone: string | null;
+  vehiclePlate: string | null;
+  comment: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Поля формы заявки (создание и редактирование). */
+export interface OrderInput {
+  status: OrderStatus;
+  loadingAddress: string;
+  unloadingAddress: string;
+  loadingDate: string | null;
+  unloadingDate: string | null;
+  cargo: string | null;
+  weightTons: number | null;
+  volumeM3: number | null;
+  vehicleType: string | null;
+  clientRate: number | null;
+  carrierRate: number | null;
+  carrierName: string | null;
+  driverName: string | null;
+  driverPhone: string | null;
+  vehiclePlate: string | null;
+  comment: string | null;
+}
+
+/** Лид в списке выбора при создании заявки. */
+export interface LeadOption {
+  id: string;
+  company: string;
+  contactName: string | null;
+  phone: string;
+  route: string | null;
+  cargoType: string | null;
+  managerName: string;
+}
+
+/** Строка раздела «Клиенты». */
+export interface ClientRow {
+  id: string;
+  company: string;
+  contactName: string | null;
+  phone: string;
+  manager: { id: string; name: string };
+  ordersCount: number;
+  activeOrdersCount: number;
+  /** Сумма ставок клиента по неотменённым заявкам */
+  turnover: number;
+  /** Сумма маржи по неотменённым заявкам (где указаны обе ставки) */
+  margin: number;
+  lastOrderAt: string | null;
+}

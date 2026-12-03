@@ -1,4 +1,4 @@
-import { PrismaClient, Role, LeadStage } from "@prisma/client";
+import { PrismaClient, Role, LeadStage, OrderStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
@@ -56,6 +56,7 @@ async function main() {
   console.log("✅ Пользователи созданы (admin, 2 менеджера).");
 
   // --- Очищаем старые лиды/комментарии перед повторным seed ---
+  await prisma.order.deleteMany();
   await prisma.comment.deleteMany();
   await prisma.lead.deleteMany();
 
@@ -198,10 +199,92 @@ async function main() {
     }
   }
 
+  // --- Тестовые заявки (лиды с заявками появятся в разделе «Клиенты») ---
+  const day = (offset: number) => {
+    const d = new Date();
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() + offset);
+    return d;
+  };
+  const leadId = async (company: string) =>
+    (await prisma.lead.findFirstOrThrow({ where: { company }, select: { id: true } })).id;
+
+  const orders = [
+    {
+      company: "ООО «ТрансЛогистик»",
+      createdById: manager1.id,
+      status: OrderStatus.PAID,
+      loadingAddress: "Москва, ул. Складская, 12",
+      unloadingAddress: "Казань, ул. Техническая, 3",
+      loadingDate: day(-14),
+      unloadingDate: day(-13),
+      cargo: "Палеты, 33 места",
+      weightTons: 18,
+      volumeM3: 82,
+      vehicleType: "Тент 20 т",
+      clientRate: 145000,
+      carrierRate: 118000,
+      carrierName: "ИП Петров А. А.",
+      driverName: "Сергей Петров",
+      driverPhone: "+7 (916) 555-12-34",
+      vehiclePlate: "А123ВС 777",
+    },
+    {
+      company: "ООО «ТрансЛогистик»",
+      createdById: manager1.id,
+      status: OrderStatus.IN_TRANSIT,
+      loadingAddress: "Москва, ул. Складская, 12",
+      unloadingAddress: "Нижний Новгород, Московское ш., 52",
+      loadingDate: day(-1),
+      unloadingDate: day(1),
+      cargo: "Бытовая техника",
+      weightTons: 12,
+      volumeM3: 70,
+      vehicleType: "Тент 20 т",
+      clientRate: 92000,
+      carrierRate: 74000,
+      carrierName: "ООО «Магистраль»",
+      driverName: "Игорь Смирнов",
+      driverPhone: "+7 (903) 222-33-44",
+      vehiclePlate: "М456КР 750",
+    },
+    {
+      company: "ООО «ФудМаркет»",
+      createdById: manager1.id,
+      status: OrderStatus.SEARCHING,
+      loadingAddress: "Санкт-Петербург, Пулковское ш., 40",
+      unloadingAddress: "Москва, МКАД 47-й км",
+      loadingDate: day(2),
+      unloadingDate: day(3),
+      cargo: "Продукты (+2…+4 °C)",
+      weightTons: 15,
+      vehicleType: "Рефрижератор",
+      clientRate: 120000,
+      comment: "Нужен термописец, выгрузка до 18:00",
+    },
+    {
+      company: "ООО «СтройГрупп»",
+      createdById: manager2.id,
+      status: OrderStatus.NEW,
+      loadingAddress: "Москва, Варшавское ш., 170",
+      unloadingAddress: "Калуга, ул. Строителей, 8",
+      loadingDate: day(5),
+      cargo: "Стройматериалы",
+      weightTons: 20,
+      vehicleType: "Борт",
+      clientRate: 65000,
+      carrierRate: 52000,
+    },
+  ];
+  for (const { company, ...data } of orders) {
+    await prisma.order.create({ data: { ...data, leadId: await leadId(company) } });
+  }
+
   const totalLeads = await prisma.lead.count();
   const totalComments = await prisma.comment.count();
+  const totalOrders = await prisma.order.count();
 
-  console.log(`✅ Создано лидов: ${totalLeads}, комментариев: ${totalComments}`);
+  console.log(`✅ Создано лидов: ${totalLeads}, комментариев: ${totalComments}, заявок: ${totalOrders}`);
   console.log("");
   console.log("🔑 Данные для входа:");
   console.log("   Админ:    admin@detroid.ru / admin123");

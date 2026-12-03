@@ -1,0 +1,231 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { isOrderStatus } from "@/lib/constants";
+import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import type { OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
+
+type OrderResult = { ok: true; order: OrderDTO } | { ok: false; error: string };
+type SimpleResult = { ok: true } | { ok: false; error: string };
+
+type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
+
+const MAX_TEXT = 300;
+const MAX_COMMENT = 2000;
+const MAX_MONEY = 1_000_000_000;
+
+// ---------------------------------------------------------------------------
+// Проверка и нормализация полей формы
+// ---------------------------------------------------------------------------
+
+type OrderData = {
+  status: OrderStatus;
+  loadingAddress: string;
+  unloadingAddress: string;
+  loadingDate: Date | null;
+  unloadingDate: Date | null;
+  cargo: string | null;
+  weightTons: number | null;
+  volumeM3: number | null;
+  vehicleType: string | null;
+  clientRate: number | null;
+  carrierRate: number | null;
+  carrierName: string | null;
+  driverName: string | null;
+  driverPhone: string | null;
+  vehiclePlate: string | null;
+  comment: string | null;
+};
+
+class InputError extends Error {}
+
+function text(value: unknown, label: string, max = MAX_TEXT): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") throw new InputError(`Некорректное поле «${label}»`);
+  const clean = value.trim();
+  if (clean.length > max) throw new InputError(`Поле «${label}» длиннее ${max} символов`);
+  return clean || null;
+}
+
+function num(value: unknown, label: string, max: number): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new InputError(`«${label}» — укажите неотрицательное число`);
+  }
+  if (n > max) throw new InputError(`«${label}» — слишком большое значение`);
+  return Math.round(n * 1000) / 1000;
+}
+
+function date(value: unknown, label: string): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new InputError(`«${label}» — некорректная дата`);
+  }
+  const d = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) {
+    throw new InputError(`«${label}» — некорректная дата`);
+  }
+  const year = d.getUTCFullYear();
+  if (year < 2000 || year > 2100) throw new InputError(`«${label}» — некорректная дата`);
+  return d;
+}
+
+function parseOrderInput(input: OrderInput): OrderData {
+  if (!input || typeof input !== "object") throw new InputError("Пустые данные заявки");
+  if (!isOrderStatus(input.status)) throw new InputError("Некорректный статус");
+
+  const loadingAddress = text(input.loadingAddress, "Откуда");
+  const unloadingAddress = text(input.unloadingAddress, "Куда");
+  if (!loadingAddress) throw new InputError("Укажите адрес загрузки («Откуда»)");
+  if (!unloadingAddress) throw new InputError("Укажите адрес выгрузки («Куда»)");
+
+  const loadingDate = date(input.loadingDate, "Дата загрузки");
+  const unloadingDate = date(input.unloadingDate, "Дата выгрузки");
+  if (loadingDate && unloadingDate && unloadingDate < loadingDate) {
+    throw new InputError("Дата выгрузки не может быть раньше даты загрузки");
+  }
+
+  return {
+    status: input.status,
+    loadingAddress,
+    unloadingAddress,
+    loadingDate,
+    unloadingDate,
+    cargo: text(input.cargo, "Груз"),
+    weightTons: num(input.weightTons, "Вес, т", 100_000),
+    volumeM3: num(input.volumeM3, "Объём, м³", 100_000),
+    vehicleType: text(input.vehicleType, "Тип ТС"),
+    clientRate: num(input.clientRate, "Ставка клиента", MAX_MONEY),
+    carrierRate: num(input.carrierRate, "Ставка перевозчика", MAX_MONEY),
+    carrierName: text(input.carrierName, "Перевозчик"),
+    driverName: text(input.driverName, "Водитель"),
+    driverPhone: text(input.driverPhone, "Телефон водителя", 50),
+    vehiclePlate: text(input.vehiclePlate, "Госномер", 50),
+    comment: text(input.comment, "Комментарий", MAX_COMMENT),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Доступ
+// ---------------------------------------------------------------------------
+
+function canAccessLead(session: Session, assignedManagerId: string): boolean {
+  return session.role === "ADMIN" || assignedManagerId === session.userId;
+}
+
+/** Загружает заявку и проверяет, что текущий пользователь имеет к ней доступ. */
+async function loadOwnOrder(
+  session: Session,
+  id: unknown,
+): Promise<{ id: string; leadId: string } | string> {
+  if (typeof id !== "string" || !id) return "Заявка не найдена";
+  const order = await prisma.order.findUnique({
+    where: { id },
+    select: { id: true, leadId: true, lead: { select: { assignedManagerId: true } } },
+  });
+  if (!order) return "Заявка не найдена";
+  if (!canAccessLead(session, order.lead.assignedManagerId)) {
+    return "Нет доступа к этой заявке";
+  }
+  return { id: order.id, leadId: order.leadId };
+}
+
+function revalidate(leadId: string) {
+  revalidatePath("/orders");
+  revalidatePath("/clients");
+  revalidatePath(`/clients/${leadId}`);
+  revalidatePath("/leads");
+}
+
+async function loadDTO(id: string): Promise<OrderDTO> {
+  const order = (await prisma.order.findUniqueOrThrow({
+    where: { id },
+    include: ORDER_INCLUDE,
+  })) as unknown as OrderWithRelations;
+  return toOrderDTO(order);
+}
+
+// ---------------------------------------------------------------------------
+// Действия
+// ---------------------------------------------------------------------------
+
+/** Создаёт заявку из лида. Доступно ответственному менеджеру лида и Admin. */
+export async function createOrder(leadId: string, input: OrderInput): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  if (typeof leadId !== "string" || !leadId) return { ok: false, error: "Выберите лида" };
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    select: { id: true, assignedManagerId: true },
+  });
+  if (!lead) return { ok: false, error: "Лид не найден" };
+  if (!canAccessLead(session, lead.assignedManagerId)) {
+    return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+
+  let data: OrderData;
+  try {
+    data = parseOrderInput(input);
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    throw e;
+  }
+
+  const created = await prisma.order.create({
+    data: { ...data, leadId: lead.id, createdById: session.userId },
+    select: { id: true },
+  });
+
+  revalidate(lead.id);
+  return { ok: true, order: await loadDTO(created.id) };
+}
+
+export async function updateOrder(id: string, input: OrderInput): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const own = await loadOwnOrder(session, id);
+  if (typeof own === "string") return { ok: false, error: own };
+
+  let data: OrderData;
+  try {
+    data = parseOrderInput(input);
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    throw e;
+  }
+
+  await prisma.order.update({ where: { id: own.id }, data });
+  revalidate(own.leadId);
+  return { ok: true, order: await loadDTO(own.id) };
+}
+
+/** Быстрая смена статуса (из таблицы или карточки заявки). */
+export async function setOrderStatus(id: string, status: OrderStatus): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (!isOrderStatus(status)) return { ok: false, error: "Некорректный статус" };
+
+  const own = await loadOwnOrder(session, id);
+  if (typeof own === "string") return { ok: false, error: own };
+
+  await prisma.order.update({ where: { id: own.id }, data: { status } });
+  revalidate(own.leadId);
+  return { ok: true, order: await loadDTO(own.id) };
+}
+
+export async function deleteOrder(id: string): Promise<SimpleResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const own = await loadOwnOrder(session, id);
+  if (typeof own === "string") return { ok: false, error: own };
+
+  await prisma.order.delete({ where: { id: own.id } });
+  revalidate(own.leadId);
+  return { ok: true };
+}

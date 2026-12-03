@@ -130,6 +130,18 @@ export function KanbanBoard({
     setSelected(lead);
   }
 
+  /** По лиду создана заявка — увеличиваем счётчик на карточке и в открытом окне. */
+  function handleOrderCreated(leadId: string) {
+    const bump = (l: LeadDTO) =>
+      l.id === leadId ? { ...l, ordersCount: l.ordersCount + 1 } : l;
+    setColumns((prev) => {
+      const next: Columns = {};
+      for (const k of Object.keys(prev)) next[k] = prev[k].map(bump);
+      return next;
+    });
+    setSelected((prev) => (prev ? bump(prev) : prev));
+  }
+
   function handleDeleted(id: string) {
     setSelected(null);
     setColumns((prev) => removeFromColumns(prev, id));
@@ -236,6 +248,7 @@ export function KanbanBoard({
         onClose={() => setSelected(null)}
         onEdit={openEdit}
         onDeleted={handleDeleted}
+        onOrderCreated={handleOrderCreated}
       />
 
       <LeadFormDialog

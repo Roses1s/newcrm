@@ -8,9 +8,12 @@ import type { ManagerOption } from "@/lib/types";
 export function ManagerFilter({
   managers,
   selectedId,
+  basePath = "/leads",
 }: {
   managers: ManagerOption[];
   selectedId: string | null;
+  /** Страница, на которую ведёт фильтр (/leads, /orders, /clients). */
+  basePath?: string;
 }) {
   const router = useRouter();
 
@@ -24,7 +27,11 @@ export function ManagerFilter({
         value={selectedId ?? "all"}
         onChange={(e) => {
           const value = e.target.value;
-          router.push(value === "all" ? "/leads" : `/leads?manager=${value}`);
+          router.push(
+            value === "all"
+              ? basePath
+              : `${basePath}?manager=${encodeURIComponent(value)}`,
+          );
         }}
         className="w-auto"
       >

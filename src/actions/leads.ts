@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { toLeadDTO } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
 import type {
   CommentDTO,
   CreateLeadInput,
@@ -155,15 +155,7 @@ export async function createLead(
         ? { create: { authorId: session.userId, text: comment } }
         : undefined,
     },
-    include: {
-      assignedManager: {
-        select: { id: true, name: true, email: true, role: true, avatarUrl: true },
-      },
-      comments: {
-        include: { author: { select: { id: true, name: true } } },
-        orderBy: { createdAt: "asc" },
-      },
-    },
+    include: LEAD_INCLUDE,
   });
 
   revalidatePath("/leads");
@@ -230,15 +222,7 @@ export async function updateLead(
       budget: input.budget?.trim() || null,
       assignedManagerId,
     },
-    include: {
-      assignedManager: {
-        select: { id: true, name: true, email: true, role: true, avatarUrl: true },
-      },
-      comments: {
-        include: { author: { select: { id: true, name: true } } },
-        orderBy: { createdAt: "asc" },
-      },
-    },
+    include: LEAD_INCLUDE,
   });
 
   revalidatePath("/leads");
@@ -253,11 +237,18 @@ export async function deleteLead(
 
   const existing = await prisma.lead.findUnique({
     where: { id },
-    select: { assignedManagerId: true },
+    select: { assignedManagerId: true, _count: { select: { orders: true } } },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
   if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {
     return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+  // Заявки — история работы с клиентом, их нельзя терять вместе с лидом.
+  if (existing._count.orders > 0) {
+    return {
+      ok: false,
+      error: `У лида есть заявки (${existing._count.orders}) — удалить нельзя. Сначала удалите заявки.`,
+    };
   }
 
   await prisma.lead.delete({ where: { id } });

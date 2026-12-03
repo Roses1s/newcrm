@@ -377,7 +377,7 @@ function DeactivateInner({
       {hasLeads && (
         <div className="space-y-1.5">
           <Label htmlFor="transfer-to">
-            Лиды сотрудника ({user.leadsCount}) передать:
+            Лиды сотрудника ({user.leadsCount}) вместе с их заявками передать:
           </Label>
           <NativeSelect
             id="transfer-to"

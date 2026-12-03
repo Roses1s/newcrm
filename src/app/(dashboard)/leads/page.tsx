@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
 import { ManagerFilter } from "@/components/kanban/manager-filter";
 import type { LeadDTO, ManagerOption } from "@/lib/types";
@@ -28,15 +28,7 @@ export default async function LeadsPage({
 
   const raw = (await prisma.lead.findMany({
     where,
-    include: {
-      assignedManager: {
-        select: { id: true, name: true, email: true, role: true, avatarUrl: true },
-      },
-      comments: {
-        include: { author: { select: { id: true, name: true } } },
-        orderBy: { createdAt: "asc" },
-      },
-    },
+    include: LEAD_INCLUDE,
     orderBy: [{ stage: "asc" }, { position: "asc" }],
   })) as unknown as LeadWithRelations[];
 
