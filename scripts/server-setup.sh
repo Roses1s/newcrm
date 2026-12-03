@@ -14,7 +14,7 @@
 #
 # Запуск (от root):
 #   curl -fsSL -o server-setup.sh \
-#     https://raw.githubusercontent.com/Roses1s/newcrm/main/scripts/server-setup.sh
+#     https://raw.githubusercontent.com/Roses1s/newcrm/arena/21e7f483-newcrm/scripts/server-setup.sh
 #   sudo DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 #
 # ВАЖНО: перед запуском A-запись DNS домена (и www, если WITH_WWW=1)
@@ -29,7 +29,7 @@ CERTBOT_EMAIL="${CERTBOT_EMAIL:-admin@detroid.ru}"
 APP_USER="${APP_USER:-crm}"
 APP_DIR="/home/${APP_USER}/newcrm"
 REPO_URL="${REPO_URL:-https://github.com/Roses1s/newcrm.git}"
-BRANCH="${BRANCH:-main}"
+BRANCH="${BRANCH:-arena/21e7f483-newcrm}"
 SKIP_SSL="${SKIP_SSL:-0}"                 # 1 — пропустить выпуск SSL (тест по IP)
 # -----------------------------------------------------------------------------
 

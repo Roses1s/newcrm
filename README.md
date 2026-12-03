@@ -151,14 +151,13 @@ npm run dev
 1. Сервер **Ubuntu 22.04/24.04**, от 2 ГБ RAM (сборка Next.js), доступ root по SSH.
 2. **DNS:** A-записи `crmdetroid.ru` и `www.crmdetroid.ru` → IP сервера
    (проверка: `dig +short crmdetroid.ru`). Без этого SSL не выпустится.
-3. Код, который нужно выложить, должен быть в ветке `main` на GitHub
-   (или передайте другую ветку через `BRANCH=...`).
+3. Код берётся из рабочей ветки `arena/21e7f483-newcrm` на GitHub (`main` не используется).
 
 ### Первая установка (один запуск)
 ```bash
 ssh root@<IP_СЕРВЕРА>
 curl -fsSL -o server-setup.sh \
-  https://raw.githubusercontent.com/Roses1s/newcrm/main/scripts/server-setup.sh
+  https://raw.githubusercontent.com/Roses1s/newcrm/arena/21e7f483-newcrm/scripts/server-setup.sh
 DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 ```
 Скрипт `scripts/server-setup.sh`: пользователь `crm` (ключи SSH копируются
@@ -168,7 +167,7 @@ DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 включение HTTPS-конфига `nginx/crmdetroid.conf`. Скрипт можно запускать
 повторно — данные и `.env` не перезаписываются.
 
-Переменные: `DOMAIN`, `CERTBOT_EMAIL`, `BRANCH` (по умолч. `main`),
+Переменные: `DOMAIN`, `CERTBOT_EMAIL`, `BRANCH` (по умолч. `arena/21e7f483-newcrm`),
 `WITH_WWW=0` (без www), `SKIP_SSL=1` (только HTTP, для проверки до DNS).
 
 > ⚠️ После первого входа смените пароли демо-пользователей
