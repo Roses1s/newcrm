@@ -1,5 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import type { Role, SessionUser } from "@/lib/types";
@@ -61,12 +61,23 @@ async function verifySession(
   }
 }
 
+/**
+ * Флаг Secure ставим, только если запрос пришёл по HTTPS (Nginx передаёт
+ * X-Forwarded-Proto). Иначе при работе по HTTP (SKIP_SSL=1, проверка по IP)
+ * браузер не сохранит cookie и вход будет невозможен.
+ */
+function isHttpsRequest(): boolean {
+  if (process.env.NODE_ENV !== "production") return false;
+  const proto = headers().get("x-forwarded-proto");
+  return proto ? proto.split(",")[0].trim() === "https" : true;
+}
+
 export async function createSessionCookie(payload: SessionPayload) {
   const token = await signSession(payload);
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(),
     path: "/",
     maxAge: MAX_AGE,
   });

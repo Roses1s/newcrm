@@ -147,6 +147,9 @@ npm run dev
 
 ## 7. Деплой на сервер (DevOps)
 
+> 📘 **Подробная пошаговая инструкция с нуля:** [`docs/DEPLOY.md`](docs/DEPLOY.md)
+> (SSH-ключ, DNS, установка, смена паролей, бэкапы, решение проблем).
+
 ### Что нужно заранее
 1. Сервер **Ubuntu 22.04/24.04**, от 2 ГБ RAM (сборка Next.js), доступ root по SSH.
 2. **DNS:** A-записи `crmdetroid.ru` и `www.crmdetroid.ru` → IP сервера
@@ -171,7 +174,8 @@ DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 `WITH_WWW=0` (без www), `SKIP_SSL=1` (только HTTP, для проверки до DNS).
 
 > ⚠️ После первого входа смените пароли демо-пользователей
-> (`admin123`/`manager123`) — сервер доступен из интернета.
+> (`admin123`/`manager123`) — сервер доступен из интернета:
+> `~/newcrm/scripts/set-password.sh admin@detroid.ru 'НовыйПароль'`.
 
 ### Обновление после новых коммитов
 ```bash

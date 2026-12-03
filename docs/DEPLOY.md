@@ -1,0 +1,201 @@
+# Деплой CRM «Детройд» на чистый сервер — пошагово
+
+Инструкция для человека, который настраивает сервер впервые.
+Весь код берётся из рабочей ветки **`arena/21e7f483-newcrm`** (`main` не используется).
+
+Займёт ~30 минут, из них ~10 — ожидание сборки.
+
+---
+
+## Шаг 0. Что нужно заранее
+
+| Что | Требования |
+| --- | --- |
+| **VPS-сервер** | Ubuntu **24.04** (или 22.04) LTS, 2 vCPU, **2–4 ГБ RAM**, 20+ ГБ SSD. Подойдёт любой провайдер (Timeweb, Selectel, REG.RU, Hetzner и т.п.) |
+| **Домен** | `crmdetroid.ru` + доступ к панели управления DNS (у регистратора) |
+| **Компьютер** | Терминал: на Windows — PowerShell, на macOS/Linux — «Терминал» |
+
+---
+
+## Шаг 1. SSH-ключ (на своём компьютере)
+
+Ключ безопаснее пароля. Если ключ уже есть (`~/.ssh/id_ed25519.pub`) — пропустите.
+
+```bash
+ssh-keygen -t ed25519 -C "crm-detroid"
+# на все вопросы можно просто нажать Enter
+```
+
+Показать публичный ключ (его нужно вставить в панели провайдера):
+
+```bash
+# macOS / Linux
+cat ~/.ssh/id_ed25519.pub
+# Windows PowerShell
+type $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+---
+
+## Шаг 2. Создать сервер у провайдера
+
+1. Образ: **Ubuntu 24.04 LTS**.
+2. Тариф: от 2 ГБ RAM.
+3. В разделе «SSH-ключи» добавьте ключ из шага 1.
+4. После создания запишите **IP-адрес** сервера (например, `203.0.113.10`).
+
+---
+
+## Шаг 3. Настроить DNS домена
+
+В панели DNS регистратора домена `crmdetroid.ru` создайте две записи:
+
+| Тип | Имя (хост) | Значение | TTL |
+| --- | --- | --- | --- |
+| A | `@` | IP сервера | 600 |
+| A | `www` | IP сервера | 600 |
+
+Если раньше были другие A/AAAA-записи для `@` и `www` — удалите их.
+
+Проверка (обновление DNS занимает от 5 минут до нескольких часов):
+
+```bash
+nslookup crmdetroid.ru
+nslookup www.crmdetroid.ru
+# должны вернуть IP вашего сервера
+```
+
+> Не дожидаясь DNS, можно продолжать: скрипт можно запустить с `SKIP_SSL=1`
+> (сайт заработает по `http://IP`), а потом перезапустить для выпуска SSL.
+
+---
+
+## Шаг 4. Подключиться к серверу
+
+```bash
+ssh root@<IP_СЕРВЕРА>
+```
+
+При первом подключении ответьте `yes`. Если провайдер выдал пароль root
+(без ключа) — введите его.
+
+---
+
+## Шаг 5. Запустить установку (одна команда)
+
+На сервере:
+
+```bash
+curl -fsSL -o server-setup.sh \
+  https://raw.githubusercontent.com/Roses1s/newcrm/arena/21e7f483-newcrm/scripts/server-setup.sh
+
+DOMAIN=crmdetroid.ru CERTBOT_EMAIL=ваш@email.ru bash server-setup.sh
+```
+
+Варианты:
+- DNS ещё не обновился → добавьте `SKIP_SSL=1`, потом запустите ещё раз без него.
+- Нет записи для `www` → добавьте `WITH_WWW=0`.
+
+### Что делает скрипт
+
+| Шаг | Действие |
+| --- | --- |
+| 0 | Обновляет систему; при RAM < 3,5 ГБ создаёт swap 2 ГБ (иначе сборка падает) |
+| 1 | Создаёт пользователя `crm` (с вашим SSH-ключом) |
+| 2 | Файрвол UFW: открыты только SSH, 80, 443 |
+| 3 | Docker + Docker Compose |
+| 4 | Nginx + Certbot |
+| 5 | Клонирует ветку `arena/21e7f483-newcrm` в `/home/crm/newcrm`, создаёт `.env` со случайными паролями |
+| 6 | Собирает и запускает контейнеры (приложение + PostgreSQL) — **5–15 минут** |
+| 7 | Заполняет демо-данными, если база пустая |
+| 8 | Выпускает SSL Let's Encrypt, включает HTTPS и автопродление |
+
+В конце будет `✅ Готово! CRM «Детройд»: https://crmdetroid.ru`.
+
+Скрипт безопасно запускать повторно — данные и пароли не перезаписываются.
+
+---
+
+## Шаг 6. Проверить
+
+1. Откройте **https://crmdetroid.ru** — должна открыться страница входа.
+2. Войдите: `admin@detroid.ru` / `admin123`.
+
+---
+
+## Шаг 7. Сменить демо-пароли — обязательно!
+
+Сайт открыт в интернете, демо-пароли публичны. На сервере:
+
+```bash
+su - crm
+cd ~/newcrm
+./scripts/set-password.sh admin@detroid.ru    'НовыйСложныйПароль1'
+./scripts/set-password.sh manager1@detroid.ru 'ДругойПароль2'
+./scripts/set-password.sh manager2@detroid.ru 'ЕщёОдинПароль3'
+```
+
+---
+
+## Шаг 8 (рекомендуется). Закрыть вход root по паролю
+
+Сначала **в новом окне терминала** убедитесь, что вход как `crm` работает:
+
+```bash
+ssh crm@<IP_СЕРВЕРА>
+sudo whoami   # должно вывести root
+```
+
+Только после этого на сервере:
+
+```bash
+sudo sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/; s/^#\?PermitRootLogin .*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+```
+
+---
+
+## Шаг 9 (рекомендуется). Ежедневный бэкап БД
+
+```bash
+su - crm
+mkdir -p ~/backups
+crontab -e
+# добавьте строку (бэкап в 3:00, хранить 14 дней):
+0 3 * * * cd ~/newcrm && docker compose exec -T db pg_dump -U crm_user crmdetroid | gzip > ~/backups/crm-$(date +\%F).sql.gz && find ~/backups -name '*.sql.gz' -mtime +14 -delete
+```
+
+Периодически копируйте `~/backups` на другой компьютер/хранилище.
+
+---
+
+## Обновление после новых коммитов
+
+```bash
+ssh crm@<IP_СЕРВЕРА>
+~/newcrm/scripts/deploy.sh
+```
+
+Подтягивает ветку `arena/21e7f483-newcrm`, пересобирает и перезапускает.
+Данные сохраняются.
+
+---
+
+## Если что-то пошло не так
+
+| Симптом | Что делать |
+| --- | --- |
+| `Certbot failed` / `unauthorized` / `NXDOMAIN` | DNS ещё не указывает на сервер. Проверьте `nslookup crmdetroid.ru`, подождите, запустите скрипт снова |
+| Ошибка при скачивании образов (`docker.io`, `toomanyrequests`, `403`, timeout) | Docker Hub недоступен. Создайте `/etc/docker/daemon.json` с `{"registry-mirrors": ["https://mirror.gcr.io"]}`, затем `systemctl restart docker` и снова запустите скрипт |
+| Сборка падает с `Killed` / `JavaScript heap out of memory` | Мало памяти: проверьте `free -h` (должен быть swap) или возьмите тариф с 4 ГБ |
+| «Приложение не поднялось за 5 минут» | `cd /home/crm/newcrm && docker compose logs --tail=100 app` — пришлите вывод |
+| `502 Bad Gateway` в браузере | Контейнер упал: `docker compose ps`, затем `docker compose logs app` |
+| Не пускает с верным паролем | Очистите cookie сайта / откройте в режиме инкогнито; проверьте пароль через `set-password.sh` |
+
+Полезные команды (из `/home/crm/newcrm`):
+
+```bash
+docker compose ps              # статус контейнеров
+docker compose logs -f app     # логи приложения (Ctrl+C — выход)
+docker compose restart app     # перезапуск приложения
+```

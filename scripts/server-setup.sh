@@ -51,6 +51,18 @@ apt-get update -y
 apt-get upgrade -y
 apt-get install -y ca-certificates curl gnupg lsb-release git openssl ufw
 
+# Swap: сборке Next.js нужно ~2 ГБ памяти. На маленьких VPS без swap
+# сборка падает с "Killed" / out of memory.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "${MEM_MB}" -lt 3500 ] && [ "$(swapon --show | wc -l)" -eq 0 ]; then
+  echo "    RAM ${MEM_MB} МБ, swap нет — создаём /swapfile 2 ГБ"
+  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 # ----------------------------- 1. Пользователь ------------------------------
 echo "==> [1/8] Пользователь ${APP_USER}"
 if id "${APP_USER}" &>/dev/null; then
