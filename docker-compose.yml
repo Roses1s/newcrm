@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# Docker Compose: приложение Next.js + PostgreSQL
+# Nginx + Certbot настраиваются отдельно на хосте (см. scripts/server-setup.sh)
+# Значения берутся из файла .env рядом с этим файлом.
+# ---------------------------------------------------------------------------
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-crm_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-crm_password}
+      POSTGRES_DB: ${DB_NAME:-crmdetroid}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-crm_user} -d ${DB_NAME:-crmdetroid}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-crm_user}:${DB_PASSWORD:-crm_password}@db:5432/${DB_NAME:-crmdetroid}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      NODE_ENV: production
+      PORT: "3000"
+    # Публикуем только на localhost — доступ будет через Nginx на хосте
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:
