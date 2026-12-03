@@ -175,7 +175,7 @@ export async function updateLead(
 
   const existing = await prisma.lead.findUnique({
     where: { id: input.id },
-    select: { id: true, assignedManagerId: true, stage: true },
+    select: { id: true, assignedManagerId: true, stage: true, position: true },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
   if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {

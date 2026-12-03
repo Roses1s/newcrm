@@ -69,7 +69,7 @@ async function main() {
     route?: string;
     cargoType?: string;
     budget?: string;
-    managerId: string;
+    assignedManagerId: string;
     comments?: { text: string; authorId: string }[];
   };
 
@@ -83,7 +83,7 @@ async function main() {
       route: "Москва → Казань",
       cargoType: "Палетированный груз",
       budget: "до 300 000 ₽",
-      managerId: manager1.id,
+      assignedManagerId: manager1.id,
       comments: [
         { text: "Первичный звонок: интересуются регулярные перевозки.", authorId: manager1.id },
       ],
@@ -97,7 +97,7 @@ async function main() {
       route: "СПб → Великий Новгород",
       cargoType: "Сборный груз",
       budget: "от 70 000 ₽",
-      managerId: manager2.id,
+      assignedManagerId: manager2.id,
     },
     {
       company: "ООО «Сибирь-Авто»",
@@ -108,7 +108,7 @@ async function main() {
       route: "Новосибирск → Екатеринбург",
       cargoType: "Автозапчасти",
       budget: "договорной",
-      managerId: manager1.id,
+      assignedManagerId: manager1.id,
       comments: [
         { text: "Не дозвонились, перезвонить во вторник после 14:00.", authorId: manager1.id },
       ],
@@ -121,7 +121,7 @@ async function main() {
       route: "Самара → Ростов-на-Дону",
       cargoType: "Зерно (навал)",
       budget: "уточняется",
-      managerId: manager2.id,
+      assignedManagerId: manager2.id,
       comments: [
         { text: "Вышли на ЛПР — коммерческий директор.", authorId: manager2.id },
         { text: "Запросили КП на 5 фур в месяц.", authorId: manager2.id },
@@ -136,7 +136,7 @@ async function main() {
       route: "Москва → Владивосток",
       cargoType: "Оборудование",
       budget: "1.5 млн ₽",
-      managerId: manager1.id,
+      assignedManagerId: manager1.id,
     },
     {
       company: "ИП Гребнев",
@@ -146,7 +146,7 @@ async function main() {
       stage: LeadStage.LEFT,
       route: "Челябинск → Уфа",
       cargoType: "Мебель",
-      managerId: manager2.id,
+      assignedManagerId: manager2.id,
       comments: [
         { text: "Клиент уехал к конкуренту — цена выше рынка.", authorId: manager2.id },
       ],
@@ -160,7 +160,7 @@ async function main() {
       route: "Москва → Нижний Новгород",
       cargoType: "Продукты питания (рефрижератор)",
       budget: "300 000+ ₽",
-      managerId: manager1.id,
+      assignedManagerId: manager1.id,
       comments: [
         { text: "Ждём заявку на следующую неделю.", authorId: manager1.id },
       ],
@@ -174,7 +174,7 @@ async function main() {
       route: "Москва → Калуга",
       cargoType: "Стройматериалы",
       budget: "500 000 ₽",
-      managerId: manager2.id,
+      assignedManagerId: manager2.id,
     },
   ];
 
