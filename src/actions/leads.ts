@@ -82,8 +82,9 @@ export async function addComment(
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
 
-  const clean = text.trim();
+  const clean = typeof text === "string" ? text.trim() : "";
   if (!clean) return { ok: false, error: "Пустой комментарий" };
+  if (clean.length > 5000) return { ok: false, error: "Комментарий длиннее 5000 символов" };
 
   const created = await prisma.comment.create({
     data: { leadId, authorId: session.userId, text: clean },
@@ -253,5 +254,34 @@ export async function deleteLead(
 
   await prisma.lead.delete({ where: { id } });
   revalidatePath("/leads");
+  return { ok: true };
+}
+
+const STAGE_VALUES: LeadStage[] = ["NEW", "CALLBACK", "LPR", "POTENTIAL", "LEFT", "WAITING"];
+
+/** Смена этапа со страницы лида: лид ставится в конец новой колонки. */
+export async function setLeadStage(
+  id: string,
+  stage: LeadStage,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (!STAGE_VALUES.includes(stage)) return { ok: false, error: "Некорректный этап" };
+
+  const existing = await prisma.lead.findUnique({
+    where: { id },
+    select: { assignedManagerId: true, stage: true },
+  });
+  if (!existing) return { ok: false, error: "Лид не найден" };
+  if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {
+    return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+  if (existing.stage === stage) return { ok: true };
+
+  const position = await prisma.lead.count({ where: { stage } });
+  await prisma.lead.update({ where: { id }, data: { stage, position } });
+  revalidatePath("/leads");
+  revalidatePath(`/leads/${id}`);
+  revalidatePath("/clients");
   return { ok: true };
 }

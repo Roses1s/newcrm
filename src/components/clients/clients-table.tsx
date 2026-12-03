@@ -67,7 +67,7 @@ export function ClientsTable({
   );
 
   function open(c: ClientRow) {
-    if (c.canOpen) router.push(`/clients/${c.id}`);
+    if (c.canOpen) router.push(`/leads/${c.id}?from=clients`);
   }
 
   const scopes: { value: Scope; label: string; count: number }[] = [

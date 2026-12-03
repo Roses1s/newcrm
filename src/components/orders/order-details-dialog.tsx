@@ -178,7 +178,7 @@ function DetailsInner({
       <div className="grid gap-4 sm:grid-cols-2">
         <Row icon={Building2} label="Клиент">
           {showClientLink ? (
-            <Link href={`/clients/${order.client.id}`} className="text-primary hover:underline">
+            <Link href={`/leads/${order.client.id}`} className="text-primary hover:underline">
               {order.client.company}
             </Link>
           ) : (

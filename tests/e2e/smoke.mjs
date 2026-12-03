@@ -32,13 +32,13 @@ await db.connect();
 
 // --- карта имя действия -> id ---
 const ACTIONS = {};
-for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js', '(dashboard)/orders/page.js']) {
+for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/users/page.js', '(dashboard)/profile/page.js', '(dashboard)/orders/page.js', '(dashboard)/leads/[id]/page.js']) {
   const src = fs.readFileSync(`${APP}/${f}`, 'utf8');
   for (const m of src.matchAll(/"?([0-9a-f]{40})"?:\(\)=>Promise\.resolve\(\)\.then\([\w$]+\.bind\([\w$]+,\d+\)\)\.then\([\w$]+=>[\w$]+\.([\w$]+)\)/g)) {
     ACTIONS[m[2]] = m[1];
   }
 }
-const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder'];
+const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -210,13 +210,13 @@ console.log('\n▶ Заявки и клиенты');
     const leaked = foreign.filter((l) => pc.html.includes(l.phone) || (l.contactName && pc.html.includes(l.contactName)));
     check('«Клиенты»: телефоны и контакты чужих клиентов не попадают в браузер', leaked.length === 0,
       leaked.map((l) => l.company).join(', '));
-    const pf = await page('/clients/' + foreign[0].id, MGR1o);
+    const pf = await page('/leads/' + foreign[0].id, MGR1o);
     check('чужую карточку клиента открыть нельзя',
       pf.html.includes('Нет доступа к карточке клиента') && !pf.html.includes(foreign[0].phone) && !pf.html.includes('Заявки клиента'),
       pf.status);
-    const pa = await page('/clients/' + foreign[0].id, ADMIN);
+    const pa = await page('/leads/' + foreign[0].id, ADMIN);
     check('админ открывает любую карточку', pa.status === 200 && pa.html.includes('Заявки клиента') && pa.html.includes(foreign[0].phone));
-    const p404 = await page('/clients/nope-not-exists', MGR1o);
+    const p404 = await page('/leads/nope-not-exists', MGR1o);
     check('несуществующий клиент — 404', p404.status === 404, p404.status);
   }
 
@@ -269,9 +269,9 @@ console.log('\n▶ Заявки и клиенты');
 
   p1 = await page('/clients', ADMIN);
   check('админ видит всех клиентов', p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
-  p1 = await page('/clients/' + greb.id, MGR1o);
+  p1 = await page('/leads/' + greb.id, MGR1o);
   check('карточка клиента с его заявками', p1.status === 200 && p1.html.includes('Заявки клиента') && p1.html.includes('Тула, Заводская 2'), p1.status);
-  p1 = await page('/clients/' + greb.id, MGR2o);
+  p1 = await page('/leads/' + greb.id, MGR2o);
   check('чужой менеджер не видит заявки клиента', p1.html.includes('Нет доступа к карточке клиента') && !p1.html.includes('Тула, Заводская 2'));
   p1 = await page('/leads', MGR1o);
   check('на доске видно число заявок по лиду', p1.html.includes('Заявок: '));
@@ -289,6 +289,49 @@ console.log('\n▶ Заявки и клиенты');
     const res = await fetch(BASE + path, { redirect: 'manual' });
     check(`значок ${path} доступен без входа`, res.status === 200, res.status);
   }
+}
+
+
+console.log('\n▶ Страница лида');
+{
+  const MGR1p = (await login('manager1@detroid.ru', 'manager123')).cookie;
+  const MGR2p = (await login('manager2@detroid.ru', 'manager123')).cookie;
+  // Лид manager1 с комментариями и заявками (из сида).
+  const l = (await db.query(`select id, company, phone, stage from "Lead" where company='ООО «ТрансЛогистик»'`)).rows[0];
+  const cm = (await db.query('select text from "Comment" where "leadId"=$1 order by "createdAt" limit 1', [l.id])).rows[0];
+  let pl = await page('/leads/' + l.id, MGR1p);
+  check('страница лида открывается', pl.status === 200, pl.status);
+  check('слева — информация о клиенте', pl.html.includes('Информация о клиенте') && pl.html.includes(l.phone));
+  check('справа — чаттер с историей', pl.html.includes('Чаттер') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
+  check('под информацией — заявки клиента', pl.html.includes('Заявки клиента') && pl.html.includes('Нижний Новгород'));
+  check('кнопка «Назад» ведёт на доску', pl.html.includes('href="/leads"'));
+  pl = await page('/leads/' + l.id + '?from=clients', MGR1p);
+  check('из «Клиентов» — «Назад» ведёт в «Клиенты»', pl.html.includes('href="/clients"'));
+  pl = await page('/clients/' + l.id, MGR1p);
+  check('старый адрес /clients/<id> перенаправляет на страницу лида',
+    [307, 308].includes(pl.status) && pl.location?.includes('/leads/' + l.id), `${pl.status} ${pl.location}`);
+  pl = await page('/leads/' + l.id, MGR2p);
+  check('чужой лид не открывается', pl.html.includes('Нет доступа к карточке клиента') && !pl.html.includes(l.phone) && !pl.html.includes('Чаттер'));
+
+  let r2 = await action('addComment', [l.id, 'Созвонились, ждём заявку на январь'], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('комментарий в чаттер', r2.data?.ok === true && r2.data.comment.text === 'Созвонились, ждём заявку на январь', JSON.stringify(r2.data));
+  r2 = await action('addComment', [l.id, 'чужой'], { cookie: MGR2p, path: '/leads/' + l.id });
+  check('чужой менеджер не пишет в чаттер', r2.data?.ok === false, JSON.stringify(r2.data));
+  r2 = await action('addComment', [l.id, 'x'.repeat(5001)], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('слишком длинный комментарий — ошибка', r2.data?.ok === false, JSON.stringify(r2.data));
+
+  const lastPos = Number((await db.query(`select count(*) from "Lead" where stage='LPR'`)).rows[0].count);
+  r2 = await action('setLeadStage', [l.id, 'LPR'], { cookie: MGR1p, path: '/leads/' + l.id });
+  const after = (await db.query('select stage, position from "Lead" where id=$1', [l.id])).rows[0];
+  check('смена этапа со страницы лида (в конец колонки)', r2.data?.ok === true && after.stage === 'LPR' && after.position === lastPos,
+    JSON.stringify({ r: r2.data, after, lastPos }));
+  r2 = await action('setLeadStage', [l.id, 'HACK'], { cookie: MGR1p, path: '/leads/' + l.id });
+  check('неизвестный этап — ошибка', r2.data?.ok === false, JSON.stringify(r2.data));
+  r2 = await action('setLeadStage', [l.id, 'NEW'], { cookie: MGR2p, path: '/leads/' + l.id });
+  check('чужой менеджер не меняет этап', r2.data?.ok === false, JSON.stringify(r2.data));
+  pl = await page('/leads/' + l.id, MGR1p);
+  check('на странице новый комментарий', pl.html.includes('Созвонились, ждём заявку на январь'));
+  await action('setLeadStage', [l.id, l.stage], { cookie: MGR1p, path: '/leads/' + l.id });
 }
 
 console.log('\n▶ Отключение с передачей лидов');

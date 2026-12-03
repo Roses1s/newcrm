@@ -33,6 +33,7 @@ export function OrdersView({
   showManager,
   showClient = true,
   openId,
+  compact = false,
 }: {
   initialOrders: OrderDTO[];
   /** Лиды для выбора при создании заявки (раздел «Заявки»). */
@@ -43,6 +44,8 @@ export function OrdersView({
   showClient?: boolean;
   /** Открыть заявку при загрузке страницы (?open=…). */
   openId?: string;
+  /** Компактный вид (страница лида): без фильтра дат и строки итогов. */
+  compact?: boolean;
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
@@ -161,24 +164,26 @@ export function OrdersView({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm text-muted-foreground">Загрузка:</span>
-            <Input
-              type="date"
-              value={filters.dateFrom}
-              onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
-              aria-label="Дата загрузки с"
-              className="w-36"
-            />
-            <span className="text-muted-foreground">—</span>
-            <Input
-              type="date"
-              value={filters.dateTo}
-              onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
-              aria-label="Дата загрузки по"
-              className="w-36"
-            />
-          </div>
+          {!compact && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-muted-foreground">Загрузка:</span>
+              <Input
+                type="date"
+                value={filters.dateFrom}
+                onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
+                aria-label="Дата загрузки с"
+                className="w-36"
+              />
+              <span className="text-muted-foreground">—</span>
+              <Input
+                type="date"
+                value={filters.dateTo}
+                onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
+                aria-label="Дата загрузки по"
+                className="w-36"
+              />
+            </div>
+          )}
           {active && (
             <Button variant="ghost" size="sm" onClick={() => setFilters(EMPTY_ORDER_FILTERS)}>
               <X className="h-4 w-4" />
@@ -221,27 +226,29 @@ export function OrdersView({
       </div>
 
       {/* Итоги */}
-      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
-        <span>
-          Заявок: <span className="font-medium text-foreground">{totals.count}</span>
-          {active || filters.status !== "all" ? ` из ${orders.length}` : ""}
-        </span>
-        <span>
-          Оборот: <span className="font-medium text-foreground">{formatMoney(totals.turnover)} ₽</span>
-        </span>
-        <span>
-          Маржа:{" "}
-          <span
-            className={cn(
-              "font-medium",
-              totals.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400",
-            )}
-          >
-            {formatMoney(totals.margin)} ₽
+      {!compact && (
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+          <span>
+            Заявок: <span className="font-medium text-foreground">{totals.count}</span>
+            {active || filters.status !== "all" ? ` из ${orders.length}` : ""}
           </span>
-        </span>
-        <span className="hidden text-xs lg:inline">отменённые не учитываются · «/» — поиск</span>
-      </div>
+          <span>
+            Оборот: <span className="font-medium text-foreground">{formatMoney(totals.turnover)} ₽</span>
+          </span>
+          <span>
+            Маржа:{" "}
+            <span
+              className={cn(
+                "font-medium",
+                totals.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400",
+              )}
+            >
+              {formatMoney(totals.margin)} ₽
+            </span>
+          </span>
+          <span className="hidden text-xs lg:inline">отменённые не учитываются · «/» — поиск</span>
+        </div>
+      )}
 
       {/* Таблица */}
       {visible.length === 0 ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,6 @@ import {
 } from "@/lib/lead-filters";
 import type { LeadDTO, LeadStage, ManagerOption } from "@/lib/types";
 import { Column } from "./column";
-import { LeadModal } from "./lead-modal";
 import { LeadFormDialog } from "./lead-form-dialog";
 import { BoardFilters } from "./board-filters";
 import { reorderLeads } from "@/actions/leads";
@@ -44,16 +44,11 @@ export function KanbanBoard({
   const [columns, setColumns] = useState<Columns>(() => buildColumns(initialLeads));
   const [filters, setFilters] = useState<LeadFilters>(EMPTY_FILTERS);
 
-  const [selected, setSelected] = useState<LeadDTO | null>(null);
-  const [form, setForm] = useState<{
-    open: boolean;
-    mode: "create" | "edit";
-    lead?: LeadDTO;
-  }>({ open: false, mode: "create" });
+  const router = useRouter();
+  const [createOpen, setCreateOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const draggingRef = useRef(false);
-  const editReturnRef = useRef<LeadDTO | null>(null);
 
   const filtered = hasActiveFilters(filters);
 
@@ -81,70 +76,20 @@ export function KanbanBoard({
   function handleOpen(lead: LeadDTO) {
     // Игнорируем клик, если он произошёл сразу после перетаскивания.
     if (draggingRef.current) return;
-    setSelected(lead);
+    router.push(`/leads/${lead.id}`);
   }
 
-  function openCreate() {
-    setForm({ open: true, mode: "create" });
-  }
-
-  function openEdit(lead: LeadDTO) {
-    editReturnRef.current = lead;
-    setSelected(null);
-    setForm({ open: true, mode: "edit", lead });
-  }
-
-  function handleFormCancelled() {
-    setForm((f) => ({ ...f, open: false }));
-    if (editReturnRef.current) setSelected(editReturnRef.current);
-    editReturnRef.current = null;
-  }
-
-  function removeFromColumns(prev: Columns, id: string): Columns {
-    const next: Columns = {};
-    for (const k of Object.keys(prev)) next[k] = prev[k].filter((l) => l.id !== id);
-    return next;
-  }
-
-  /** Вставляет/обновляет лид в локальном состоянии доски. */
-  function upsertLead(lead: LeadDTO) {
+  /** Новый лид — добавляем на доску (если он относится к текущему фильтру). */
+  function handleCreated(lead: LeadDTO) {
+    setCreateOpen(false);
+    if (managerFilterId && lead.assignedManager.id !== managerFilterId) return;
     setColumns((prev) => {
-      const next = removeFromColumns(prev, lead.id);
-      const col = (next[lead.stage] ||= []);
+      const next: Columns = { ...prev };
+      const col = [...(next[lead.stage] ?? [])];
       col.splice(Math.min(lead.position, col.length), 0, lead);
+      next[lead.stage] = col;
       return next;
     });
-  }
-
-  function handleFormSaved(lead: LeadDTO) {
-    setForm((f) => ({ ...f, open: false }));
-    editReturnRef.current = null;
-
-    // Админ смотрит доску одного менеджера, а лид назначен другому — убираем с доски.
-    if (managerFilterId && lead.assignedManager.id !== managerFilterId) {
-      setColumns((prev) => removeFromColumns(prev, lead.id));
-      setSelected(null);
-      return;
-    }
-    upsertLead(lead);
-    setSelected(lead);
-  }
-
-  /** По лиду создана заявка — увеличиваем счётчик на карточке и в открытом окне. */
-  function handleOrderCreated(leadId: string) {
-    const bump = (l: LeadDTO) =>
-      l.id === leadId ? { ...l, ordersCount: l.ordersCount + 1 } : l;
-    setColumns((prev) => {
-      const next: Columns = {};
-      for (const k of Object.keys(prev)) next[k] = prev[k].map(bump);
-      return next;
-    });
-    setSelected((prev) => (prev ? bump(prev) : prev));
-  }
-
-  function handleDeleted(id: string) {
-    setSelected(null);
-    setColumns((prev) => removeFromColumns(prev, id));
   }
 
   function onDragEnd(result: DropResult) {
@@ -221,7 +166,7 @@ export function KanbanBoard({
           shown={shownCount}
           total={totalCount}
         />
-        <Button onClick={openCreate}>
+        <Button onClick={() => setCreateOpen(true)}>
           <Plus className="h-4 w-4" />
           Создать лид
         </Button>
@@ -243,22 +188,13 @@ export function KanbanBoard({
         </div>
       </DragDropContext>
 
-      <LeadModal
-        lead={selected}
-        onClose={() => setSelected(null)}
-        onEdit={openEdit}
-        onDeleted={handleDeleted}
-        onOrderCreated={handleOrderCreated}
-      />
-
       <LeadFormDialog
-        open={form.open}
-        mode={form.mode}
-        lead={form.lead}
+        open={createOpen}
+        mode="create"
         isAdmin={isAdmin}
         managers={activeManagers}
-        onSaved={handleFormSaved}
-        onCancel={handleFormCancelled}
+        onSaved={handleCreated}
+        onCancel={() => setCreateOpen(false)}
       />
 
       {pending && (

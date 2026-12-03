@@ -66,7 +66,7 @@ export function Sidebar({ role }: { role: Role }) {
       </nav>
 
       <div className="px-5 py-4 text-xs text-muted-foreground">
-        Версия 0.4
+        Версия 0.5
       </div>
     </aside>
   );
