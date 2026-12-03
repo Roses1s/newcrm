@@ -56,7 +56,7 @@ function ProfileInfoCard({ user }: { user: SessionUser }) {
       <CardHeader>
         <CardTitle className="text-lg">Личные данные</CardTitle>
         <CardDescription>
-          Имя отображается в шапке, на карточках лидов и в комментариях
+          Имя отображается в меню, на карточках лидов и в комментариях
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -1,30 +1,26 @@
 import type { OrderStatus } from "@/lib/types";
 
-/** Цвет точки этапа по ключу (ключи — STAGE_COLOR_KEYS в prisma/stages-core.ts). */
 /**
- * Цвета этапа по ключу (ключи — STAGE_COLOR_KEYS в prisma/stages-core.ts):
- * точка, полоса над колонкой и фон счётчика. Классы записаны целиком —
- * Tailwind находит их в этом файле (см. content в tailwind.config.ts).
+ * Цвета этапа по ключу (ключи — STAGE_COLOR_KEYS в prisma/stages-core.ts).
+ * Класс `dot` красит точку этапа, полоску под заголовком колонки и точки
+ * в полосе этапов на странице лида. Классы записаны целиком — Tailwind
+ * находит их в этом файле (см. content в tailwind.config.ts).
  */
-export const STAGE_COLORS: Record<string, { dot: string; bar: string; chip: string; label: string }> = {
-  slate: { dot: "bg-slate-400", bar: "border-t-slate-400", chip: "bg-slate-400/25", label: "Серый" },
-  amber: { dot: "bg-amber-400", bar: "border-t-amber-400", chip: "bg-amber-400/25", label: "Жёлтый" },
-  blue: { dot: "bg-blue-400", bar: "border-t-blue-400", chip: "bg-blue-400/25", label: "Синий" },
-  violet: { dot: "bg-violet-400", bar: "border-t-violet-400", chip: "bg-violet-400/25", label: "Фиолетовый" },
-  rose: { dot: "bg-rose-400", bar: "border-t-rose-400", chip: "bg-rose-400/25", label: "Красный" },
-  emerald: { dot: "bg-emerald-400", bar: "border-t-emerald-400", chip: "bg-emerald-400/25", label: "Зелёный" },
-  sky: { dot: "bg-sky-400", bar: "border-t-sky-400", chip: "bg-sky-400/25", label: "Голубой" },
-  orange: { dot: "bg-orange-400", bar: "border-t-orange-400", chip: "bg-orange-400/25", label: "Оранжевый" },
-  teal: { dot: "bg-teal-400", bar: "border-t-teal-400", chip: "bg-teal-400/25", label: "Бирюзовый" },
-  pink: { dot: "bg-pink-400", bar: "border-t-pink-400", chip: "bg-pink-400/25", label: "Розовый" },
+export const STAGE_COLORS: Record<string, { dot: string; label: string }> = {
+  slate: { dot: "bg-slate-400", label: "Серый" },
+  amber: { dot: "bg-amber-400", label: "Жёлтый" },
+  blue: { dot: "bg-blue-400", label: "Синий" },
+  violet: { dot: "bg-violet-400", label: "Фиолетовый" },
+  rose: { dot: "bg-rose-400", label: "Красный" },
+  emerald: { dot: "bg-emerald-400", label: "Зелёный" },
+  sky: { dot: "bg-sky-400", label: "Голубой" },
+  orange: { dot: "bg-orange-400", label: "Оранжевый" },
+  teal: { dot: "bg-teal-400", label: "Бирюзовый" },
+  pink: { dot: "bg-pink-400", label: "Розовый" },
 };
 
 export function stageDot(color: string | null | undefined): string {
   return STAGE_COLORS[color ?? ""]?.dot ?? STAGE_COLORS.slate.dot;
-}
-
-export function stageStyle(color: string | null | undefined) {
-  return STAGE_COLORS[color ?? ""] ?? STAGE_COLORS.slate;
 }
 
 /** Максимальная длина названия этапа. */

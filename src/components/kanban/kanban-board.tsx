@@ -62,7 +62,7 @@ export function KanbanBoard({
   const [cards, setCards] = useState<Cards>(() => buildCards(initialLeads, initialColumns, editable));
   const [stagesByManager, setStagesByManager] = useState(initialStagesByManager);
 
-  // Поиск — в шапке страницы (общее состояние через контекст).
+  // Поиск — в шапке (поле в header.tsx, общее состояние через контекст board-search).
   const { query, setQuery } = useBoardSearch();
   const filters = useMemo(() => ({ query }), [query]);
   // Уходя со страницы, очищаем поиск.

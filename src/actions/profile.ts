@@ -22,7 +22,7 @@ export async function updateProfile(input: { name: string }): Promise<ActionResu
 
   await prisma.user.update({ where: { id: session.userId }, data: { name } });
 
-  // Имя показывается в шапке и на карточках лидов.
+  // Имя показывается в меню профиля, на карточках лидов и в чаттере.
   revalidatePath("/", "layout");
   return { ok: true };
 }

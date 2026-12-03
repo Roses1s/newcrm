@@ -7,7 +7,8 @@ import { UserAvatar } from "@/components/user-avatar";
 import { PriorityStars } from "@/components/priority-stars";
 import { cn, formatDay, todayKey } from "@/lib/utils";
 
-// Плашка даты звонка — как «due» в макете: пастельная по состоянию.
+// Карточка лида на доске (оформление — как lead-card в макете).
+// Плашка даты звонка: обычная — запланирован, жёлтая — сегодня, красная — просрочен.
 function callState(day: string | null): { cls: string; title: string } {
   if (!day) return { cls: "border-border bg-surface-2 text-ink-3", title: "Звонок не запланирован" };
   const today = todayKey();

@@ -28,6 +28,7 @@ import { safe } from "@/lib/safe-action";
 // Вспомогательные функции
 // ---------------------------------------------------------------------------
 
+/** Аватар автора записи; системные записи без автора — серым. */
 function AuthorAvatar({ author, className }: { author: FeedAuthor; className?: string }) {
   return <UserAvatar name={author.name} size="lg" muted={!author.id} className={className} />;
 }

@@ -16,6 +16,11 @@ import type { BoardColumn, LeadDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadCard } from "./lead-card";
 
+/**
+ * Колонка доски = этап воронки. Шапка: точка цвета, название (двойной клик —
+ * переименовать), счётчик, меню «⋯»; ниже — полоска цвета этапа и карточки.
+ * Колонку можно перетаскивать за шапку (только на доске одного менеджера).
+ */
 export function Column({
   column,
   index,
