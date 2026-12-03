@@ -19,6 +19,8 @@ RUN npx prisma generate
 FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# Проверка типов seed-скрипта (next build проверяет только src/)
+RUN npx tsc --noEmit -p prisma/tsconfig.json
 RUN npm run build
 
 FROM base AS runner

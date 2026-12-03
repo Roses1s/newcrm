@@ -14,13 +14,16 @@
 #
 # Запуск (от root):
 #   curl -fsSL -o server-setup.sh \
-#     https://raw.githubusercontent.com/Roses1s/newcrm/arena/21e7f483-newcrm/scripts/server-setup.sh
+#     https://raw.githubusercontent.com/Roses1s/newcrm/arena/176fe04c-newcrm/scripts/server-setup.sh
 #   sudo DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 #
 # ВАЖНО: перед запуском A-запись DNS домена (и www, если WITH_WWW=1)
 # должна указывать на IP этого сервера — иначе SSL не выпустится.
 # =============================================================================
 set -euo pipefail
+# Скрипт никогда не читает ввод с клавиатуры: на новых версиях Docker
+# `docker compose exec` иначе может зависнуть в ожидании stdin.
+exec < /dev/null
 
 # ----------------------------- Настраиваемые переменные ----------------------
 DOMAIN="${DOMAIN:-crmdetroid.ru}"
@@ -29,7 +32,7 @@ CERTBOT_EMAIL="${CERTBOT_EMAIL:-admin@detroid.ru}"
 APP_USER="${APP_USER:-crm}"
 APP_DIR="/home/${APP_USER}/newcrm"
 REPO_URL="${REPO_URL:-https://github.com/Roses1s/newcrm.git}"
-BRANCH="${BRANCH:-arena/21e7f483-newcrm}"
+BRANCH="${BRANCH:-arena/176fe04c-newcrm}"
 SKIP_SSL="${SKIP_SSL:-0}"                 # 1 — пропустить выпуск SSL (тест по IP)
 # -----------------------------------------------------------------------------
 
@@ -216,6 +219,11 @@ if [ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
       -e "s/crmdetroid\.ru/${DOMAIN}/g" \
       -e "s/__WWW__/$( [ "${WITH_WWW}" = "1" ] && echo "www.${DOMAIN}" )/g" \
       "${APP_DIR}/nginx/crmdetroid.conf" > "${NGINX_SITE}"
+  # Nginx >= 1.25.1: "listen ... http2" устарел, используем "http2 on;"
+  NGINX_VER=$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  if [ -n "${NGINX_VER}" ] && dpkg --compare-versions "${NGINX_VER}" ge 1.25.1; then
+    sed -i -e 's/listen 443 ssl http2;/listen 443 ssl;\n    http2 on;/' "${NGINX_SITE}"
+  fi
   ln -sf "${NGINX_SITE}" /etc/nginx/sites-enabled/crmdetroid.conf
   nginx -t && systemctl reload nginx
   systemctl enable --now certbot.timer 2>/dev/null || true

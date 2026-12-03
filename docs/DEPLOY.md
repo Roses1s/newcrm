@@ -1,7 +1,7 @@
 # Деплой CRM «Детройд» на чистый сервер — пошагово
 
 Инструкция для человека, который настраивает сервер впервые.
-Весь код берётся из рабочей ветки **`arena/21e7f483-newcrm`** (`main` не используется).
+Весь код берётся из рабочей ветки **`arena/176fe04c-newcrm`** (`main` не используется).
 
 Займёт ~30 минут, из них ~10 — ожидание сборки.
 
@@ -87,7 +87,7 @@ ssh root@<IP_СЕРВЕРА>
 
 ```bash
 curl -fsSL -o server-setup.sh \
-  https://raw.githubusercontent.com/Roses1s/newcrm/arena/21e7f483-newcrm/scripts/server-setup.sh
+  https://raw.githubusercontent.com/Roses1s/newcrm/arena/176fe04c-newcrm/scripts/server-setup.sh
 
 DOMAIN=crmdetroid.ru CERTBOT_EMAIL=ваш@email.ru bash server-setup.sh
 ```
@@ -105,7 +105,7 @@ DOMAIN=crmdetroid.ru CERTBOT_EMAIL=ваш@email.ru bash server-setup.sh
 | 2 | Файрвол UFW: открыты только SSH, 80, 443 |
 | 3 | Docker + Docker Compose |
 | 4 | Nginx + Certbot |
-| 5 | Клонирует ветку `arena/21e7f483-newcrm` в `/home/crm/newcrm`, создаёт `.env` со случайными паролями |
+| 5 | Клонирует ветку `arena/176fe04c-newcrm` в `/home/crm/newcrm`, создаёт `.env` со случайными паролями |
 | 6 | Собирает и запускает контейнеры (приложение + PostgreSQL) — **5–15 минут** |
 | 7 | Заполняет демо-данными, если база пустая |
 | 8 | Выпускает SSL Let's Encrypt, включает HTTPS и автопродление |
@@ -176,8 +176,22 @@ ssh crm@<IP_СЕРВЕРА>
 ~/newcrm/scripts/deploy.sh
 ```
 
-Подтягивает ветку `arena/21e7f483-newcrm`, пересобирает и перезапускает.
-Данные сохраняются.
+Подтягивает текущую ветку сервера (`arena/176fe04c-newcrm`), пересобирает и
+перезапускает. Данные сохраняются.
+
+Под root то же самое: `sudo -u crm /home/crm/newcrm/scripts/deploy.sh`.
+
+### Переход сервера на другую ветку (однократно)
+
+Рабочая ветка сменилась с `arena/21e7f483-newcrm` (архив, не меняется) на
+`arena/176fe04c-newcrm`. Если сервер ставился со старой ветки:
+
+```bash
+cd /home/crm/newcrm
+sudo -u crm env BRANCH=arena/176fe04c-newcrm ./scripts/deploy.sh < /dev/null
+```
+
+Дальше — обычный `deploy.sh` (он запоминает текущую ветку).
 
 ---
 

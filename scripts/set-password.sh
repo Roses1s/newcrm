@@ -6,6 +6,9 @@
 #   ~/newcrm/scripts/set-password.sh admin@detroid.ru 'НовыйСложныйПароль'
 # =============================================================================
 set -euo pipefail
+# Скрипт никогда не читает ввод с клавиатуры: на новых версиях Docker
+# `docker compose exec` иначе может зависнуть в ожидании stdin.
+exec < /dev/null
 cd "$(dirname "$0")/.."
 
 if [ $# -ne 2 ]; then

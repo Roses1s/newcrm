@@ -5,6 +5,9 @@
 # Данные БД сохраняются (volume pgdata), seed НЕ выполняется.
 # =============================================================================
 set -euo pipefail
+# Скрипт никогда не читает ввод с клавиатуры: на новых версиях Docker
+# `docker compose exec` иначе может зависнуть в ожидании stdin.
+exec < /dev/null
 cd "$(dirname "$0")/.."
 
 BRANCH="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
