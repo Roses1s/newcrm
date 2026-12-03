@@ -1,60 +1,74 @@
 #!/usr/bin/env bash
 # =============================================================================
-# server-setup.sh — подготовка чистого сервера Ubuntu LTS для CRM «Детройд»
+# server-setup.sh — подготовка сервера Ubuntu LTS (22.04 / 24.04) для CRM «Детройд»
 #
-# Что делает скрипт:
-#   1. Создаёт non-root пользователя с sudo и ключами SSH (опционально).
+# Что делает скрипт (безопасно запускать повторно):
+#   1. Создаёт non-root пользователя (по умолчанию crm) с sudo.
 #   2. Настраивает файрвол UFW (SSH + 80 + 443).
 #   3. Устанавливает Docker и Docker Compose (плагин).
-#   4. Устанавливает Nginx + Certbot, выпускает SSL для домена.
-#   5. Клонирует репозиторий, создаёт .env, запускает docker compose.
-#   6. Применяет миграции и выполняет seed (админ, менеджер, лиды).
+#   4. Устанавливает Nginx + Certbot.
+#   5. Клонирует/обновляет репозиторий, создаёт .env (только при первом запуске).
+#   6. Собирает и запускает контейнеры, ждёт готовности приложения.
+#   7. Seed демо-данных — ТОЛЬКО если в БД ещё нет пользователей.
+#   8. Выпускает SSL (Let's Encrypt) и включает HTTPS-конфиг Nginx.
 #
-# Запуск от root на ЧИСТОМ сервере:
-#   chmod +x scripts/server-setup.sh
-#   sudo ./scripts/server-setup.sh
+# Запуск (от root):
+#   curl -fsSL -o server-setup.sh \
+#     https://raw.githubusercontent.com/Roses1s/newcrm/main/scripts/server-setup.sh
+#   sudo DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 #
-# Перед запуском убедитесь, что DNS crmdetroid.ru уже указывает на IP сервера.
+# ВАЖНО: перед запуском A-запись DNS домена (и www, если WITH_WWW=1)
+# должна указывать на IP этого сервера — иначе SSL не выпустится.
 # =============================================================================
 set -euo pipefail
 
 # ----------------------------- Настраиваемые переменные ----------------------
 DOMAIN="${DOMAIN:-crmdetroid.ru}"
+WITH_WWW="${WITH_WWW:-1}"                 # 1 — выпускать SSL и для www.DOMAIN
+CERTBOT_EMAIL="${CERTBOT_EMAIL:-admin@detroid.ru}"
 APP_USER="${APP_USER:-crm}"
 APP_DIR="/home/${APP_USER}/newcrm"
-CERTBOT_EMAIL="${CERTBOT_EMAIL:-admin@detroid.ru}"
-DB_USER="${DB_USER:-crm_user}"
-DB_PASSWORD="${DB_PASSWORD:-crm_password}"
-DB_NAME="${DB_NAME:-crmdetroid}"
-JWT_SECRET="${JWT_SECRET:-$(openssl rand -base64 32)}"
+REPO_URL="${REPO_URL:-https://github.com/Roses1s/newcrm.git}"
+BRANCH="${BRANCH:-main}"
+SKIP_SSL="${SKIP_SSL:-0}"                 # 1 — пропустить выпуск SSL (тест по IP)
 # -----------------------------------------------------------------------------
 
-echo "==> Начинаем настройку сервера для ${DOMAIN}"
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Запустите скрипт от root: sudo bash $0" >&2
+  exit 1
+fi
+
+DOMAINS=("${DOMAIN}")
+[ "${WITH_WWW}" = "1" ] && DOMAINS+=("www.${DOMAIN}")
+SERVER_NAMES="${DOMAINS[*]}"
+
+echo "==> Настройка сервера для: ${SERVER_NAMES} (ветка ${BRANCH})"
 
 # ----------------------------- 0. Обновление системы ------------------------
-echo "==> [0/6] Обновление пакетов"
+echo "==> [0/8] Обновление пакетов"
+export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
+apt-get install -y ca-certificates curl gnupg lsb-release git openssl ufw
 
 # ----------------------------- 1. Пользователь ------------------------------
-echo "==> [1/6] Создание пользователя ${APP_USER}"
+echo "==> [1/8] Пользователь ${APP_USER}"
 if id "${APP_USER}" &>/dev/null; then
-  echo "    Пользователь ${APP_USER} уже существует — пропускаем."
+  echo "    уже существует — пропускаем"
 else
   useradd -m -s /bin/bash "${APP_USER}"
   usermod -aG sudo "${APP_USER}"
-  # Задайте пароль, если планируете вход по паролю (рекомендуем по ключу)
-  echo "    Установите пароль для ${APP_USER}:"
-  passwd "${APP_USER}" || true
+  # Копируем SSH-ключи root, чтобы можно было входить как ${APP_USER}
+  if [ -f /root/.ssh/authorized_keys ]; then
+    install -d -m 700 -o "${APP_USER}" -g "${APP_USER}" "/home/${APP_USER}/.ssh"
+    install -m 600 -o "${APP_USER}" -g "${APP_USER}" \
+      /root/.ssh/authorized_keys "/home/${APP_USER}/.ssh/authorized_keys"
+  fi
+  echo "    создан. Пароль можно задать позже: passwd ${APP_USER}"
 fi
 
-# Разрешаем sudo без пароля (опционально, для автоматизации)
-echo "${APP_USER} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${APP_USER}"
-chmod 440 "/etc/sudoers.d/${APP_USER}"
-
 # ----------------------------- 2. Файрвол UFW -------------------------------
-echo "==> [2/6] Настройка UFW"
-apt-get install -y ufw
+echo "==> [2/8] UFW"
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow OpenSSH
@@ -63,89 +77,152 @@ ufw allow 443/tcp
 ufw --force enable
 
 # ----------------------------- 3. Docker ------------------------------------
-echo "==> [3/6] Установка Docker + Docker Compose"
-apt-get install -y ca-certificates curl gnupg lsb-release
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-chmod a+r /etc/apt/keyrings/docker.gpg
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
-  $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list
-apt-get update -y
-apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+echo "==> [3/8] Docker + Docker Compose"
+if ! command -v docker &>/dev/null; then
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+    | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+  chmod a+r /etc/apt/keyrings/docker.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update -y
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
 systemctl enable --now docker
 usermod -aG docker "${APP_USER}"
-echo "    Docker установлен: $(docker --version)"
+echo "    $(docker --version)"
 
 # ----------------------------- 4. Nginx + Certbot ---------------------------
-echo "==> [4/6] Установка Nginx + Certbot"
-apt-get install -y nginx certbot python3-certbot-nginx
+echo "==> [4/8] Nginx + Certbot"
+apt-get install -y nginx certbot
 systemctl enable --now nginx
-
-# Каталог для webroot challenge
 mkdir -p /var/www/letsencrypt
 
-# Копируем конфиг Nginx из репозитория (после клонирования)
-# (выполняется ниже, после клонирования)
-
-# ----------------------------- 5. Клонирование и запуск ---------------------
-echo "==> [5/6] Клонирование репозитория и запуск контейнеров"
-if [ ! -d "${APP_DIR}" ]; then
-  sudo -u "${APP_USER}" git clone https://github.com/Roses1s/newcrm.git "${APP_DIR}"
+# ----------------------------- 5. Код и .env --------------------------------
+echo "==> [5/8] Репозиторий ${REPO_URL} (${BRANCH})"
+if [ ! -d "${APP_DIR}/.git" ]; then
+  sudo -u "${APP_USER}" git clone --branch "${BRANCH}" "${REPO_URL}" "${APP_DIR}"
+else
+  sudo -u "${APP_USER}" git -C "${APP_DIR}" fetch origin
+  sudo -u "${APP_USER}" git -C "${APP_DIR}" checkout "${BRANCH}"
+  sudo -u "${APP_USER}" git -C "${APP_DIR}" pull --ff-only origin "${BRANCH}"
 fi
 
-# Конфиг Nginx
-if [ -f "${APP_DIR}/nginx/crmdetroid.conf" ]; then
-  ln -sf "${APP_DIR}/nginx/crmdetroid.conf" /etc/nginx/sites-available/crmdetroid.conf
-  ln -sf /etc/nginx/sites-available/crmdetroid.conf /etc/nginx/sites-enabled/crmdetroid.conf
-  rm -f /etc/nginx/sites-enabled/default
-  nginx -t && systemctl reload nginx
-fi
-
-# Создаём .env для docker compose
-cat > "${APP_DIR}/.env" <<EOF
-DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}?schema=public
-JWT_SECRET=${JWT_SECRET}
+# .env создаём ТОЛЬКО один раз: пароль БД сохраняется в volume Postgres,
+# и его смена при повторном запуске сломала бы подключение.
+if [ ! -f "${APP_DIR}/.env" ]; then
+  cat > "${APP_DIR}/.env" <<EOF
+DB_USER=crm_user
+DB_PASSWORD=$(openssl rand -hex 24)
+DB_NAME=crmdetroid
+JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 NEXT_PUBLIC_APP_URL=https://${DOMAIN}
-PORT=3000
 EOF
+  echo "    .env создан со случайными паролями"
+else
+  echo "    .env уже есть — не трогаем"
+fi
 chown "${APP_USER}:${APP_USER}" "${APP_DIR}/.env"
+chmod 600 "${APP_DIR}/.env"
 
-# Запуск (от имени пользователя, т.к. он в группе docker)
-sudo -u "${APP_USER}" bash -c "cd ${APP_DIR} && docker compose up -d --build"
+# ----------------------------- 6. Контейнеры --------------------------------
+echo "==> [6/8] Сборка и запуск контейнеров (первая сборка — несколько минут)"
+sudo -u "${APP_USER}" bash -c "cd '${APP_DIR}' && docker compose up -d --build"
 
-# Ждём, пока контейнер app поднимется
-echo "    Ожидание запуска приложения..."
-sleep 15
+echo "    Ожидание готовности приложения на 127.0.0.1:3000..."
+for i in $(seq 1 60); do
+  if curl -fsS -o /dev/null http://127.0.0.1:3000/login; then
+    echo "    приложение отвечает"
+    break
+  fi
+  if [ "$i" -eq 60 ]; then
+    echo "!!  Приложение не поднялось за 5 минут. Логи:" >&2
+    sudo -u "${APP_USER}" bash -c "cd '${APP_DIR}' && docker compose logs --tail=80 app" >&2
+    exit 1
+  fi
+  sleep 5
+done
 
-# ----------------------------- 6. Миграции, seed, SSL -----------------------
-echo "==> [6/6] Создание схемы БД, seed и выпуск SSL"
-# db push создаёт таблицы по schema.prisma (для Этапа 1 без истории миграций)
-sudo -u "${APP_USER}" bash -c "cd ${APP_DIR} && docker compose exec -T app npx prisma db push --accept-data-loss"
-sudo -u "${APP_USER}" bash -c "cd ${APP_DIR} && docker compose exec -T app npx prisma db seed"
+# ----------------------------- 7. Seed (однократно) -------------------------
+echo "==> [7/8] Демо-данные"
+# shellcheck disable=SC1091
+DB_USER_ENV=$(grep '^DB_USER=' "${APP_DIR}/.env" | cut -d= -f2)
+DB_NAME_ENV=$(grep '^DB_NAME=' "${APP_DIR}/.env" | cut -d= -f2)
+USERS_COUNT=$(sudo -u "${APP_USER}" bash -c \
+  "cd '${APP_DIR}' && docker compose exec -T db psql -U '${DB_USER_ENV}' -d '${DB_NAME_ENV}' -tAc 'SELECT COUNT(*) FROM \"User\"'" \
+  | tr -d '[:space:]')
+if [ "${USERS_COUNT}" = "0" ]; then
+  sudo -u "${APP_USER}" bash -c "cd '${APP_DIR}' && docker compose exec -T app npx prisma db seed"
+  SEEDED=1
+else
+  echo "    в БД уже есть пользователи (${USERS_COUNT}) — seed пропущен"
+  SEEDED=0
+fi
 
-# Выпуск SSL-сертификата Let's Encrypt (webroot)
-certbot certonly --webroot -w /var/www/letsencrypt \
-  -d "${DOMAIN}" -d "www.${DOMAIN}" \
-  --non-interactive --agree-tos -m "${CERTBOT_EMAIL}" --redirect
+# ----------------------------- 8. Nginx + SSL -------------------------------
+echo "==> [8/8] Nginx и SSL"
+NGINX_SITE=/etc/nginx/sites-available/crmdetroid.conf
+rm -f /etc/nginx/sites-enabled/default
 
-# Обновляем конфиг Nginx, чтобы он указывал на выпущенный сертификат
-# (в нашем шаблоне пути уже корректные; просто перепроверяем)
-nginx -t && systemctl reload nginx
+write_http_only_conf() {
+  cat > "${NGINX_SITE}" <<EOF
+# Временный HTTP-конфиг (до выпуска SSL)
+server {
+    listen 80;
+    server_name ${SERVER_NAMES};
+    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+  ln -sf "${NGINX_SITE}" /etc/nginx/sites-enabled/crmdetroid.conf
+  nginx -t && systemctl reload nginx
+}
 
-# Автообновление сертификата (certbot ставит таймер сам, но проверим)
-systemctl enable --now certbot.timer 2>/dev/null || true
+if [ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
+  echo "    сертификат уже выпущен"
+elif [ "${SKIP_SSL}" = "1" ]; then
+  echo "    SKIP_SSL=1 — работаем по HTTP"
+  write_http_only_conf
+else
+  write_http_only_conf
+  CERT_ARGS=()
+  for d in "${DOMAINS[@]}"; do CERT_ARGS+=(-d "$d"); done
+  certbot certonly --webroot -w /var/www/letsencrypt "${CERT_ARGS[@]}" \
+    --cert-name "${DOMAIN}" --non-interactive --agree-tos -m "${CERTBOT_EMAIL}" \
+    --deploy-hook "systemctl reload nginx"
+fi
+
+if [ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
+  # Боевой HTTPS-конфиг из репозитория с подстановкой домена
+  sed -e "s/www\.crmdetroid\.ru/__WWW__/g" \
+      -e "s/crmdetroid\.ru/${DOMAIN}/g" \
+      -e "s/__WWW__/$( [ "${WITH_WWW}" = "1" ] && echo "www.${DOMAIN}" )/g" \
+      "${APP_DIR}/nginx/crmdetroid.conf" > "${NGINX_SITE}"
+  ln -sf "${NGINX_SITE}" /etc/nginx/sites-enabled/crmdetroid.conf
+  nginx -t && systemctl reload nginx
+  systemctl enable --now certbot.timer 2>/dev/null || true
+  URL="https://${DOMAIN}"
+else
+  URL="http://${DOMAIN}"
+fi
 
 echo ""
 echo "==================================================================="
-echo " ✅ Готово! CRM «Детройд» доступна на https://${DOMAIN}"
+echo " ✅ Готово! CRM «Детройд»: ${URL}"
+if [ "${SEEDED}" = "1" ]; then
+  echo ""
+  echo " Демо-доступы (СРАЗУ смените пароли или удалите демо-пользователей!):"
+  echo "   Админ:    admin@detroid.ru / admin123"
+  echo "   Менеджер: manager1@detroid.ru / manager123"
+  echo "   Менеджер: manager2@detroid.ru / manager123"
+fi
 echo ""
-echo " Данные для входа (созданы seed-скриптом):"
-echo "   Админ:    admin@detroid.ru / admin123"
-echo "   Менеджер: manager1@detroid.ru / manager123"
-echo "   Менеджер: manager2@detroid.ru / manager123"
-echo ""
-echo " Полезные команды:"
-echo "   cd ${APP_DIR} && docker compose logs -f app   # логи"
-echo "   docker compose exec app npx prisma studio     # БД в браузере"
+echo " Обновление после новых коммитов:  sudo -u ${APP_USER} ${APP_DIR}/scripts/deploy.sh"
+echo " Логи:                              cd ${APP_DIR} && docker compose logs -f app"
 echo "==================================================================="

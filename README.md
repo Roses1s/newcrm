@@ -145,51 +145,51 @@ npm run dev
 
 ---
 
-## 7. Подготовка сервера (DevOps)
+## 7. Деплой на сервер (DevOps)
 
-Полностью автоматизированный сценарий — `scripts/server-setup.sh`:
-создание non-root пользователя, UFW, установка Docker + Compose,
-Nginx + Certbot (SSL для `crmdetroid.ru`), клонирование, `.env`,
-запуск контейнеров, `db push`, `seed`.
+### Что нужно заранее
+1. Сервер **Ubuntu 22.04/24.04**, от 2 ГБ RAM (сборка Next.js), доступ root по SSH.
+2. **DNS:** A-записи `crmdetroid.ru` и `www.crmdetroid.ru` → IP сервера
+   (проверка: `dig +short crmdetroid.ru`). Без этого SSL не выпустится.
+3. Код, который нужно выложить, должен быть в ветке `main` на GitHub
+   (или передайте другую ветку через `BRANCH=...`).
 
+### Первая установка (один запуск)
 ```bash
-# на чистом сервере от root:
-chmod +x scripts/server-setup.sh
-sudo ./scripts/server-setup.sh
+ssh root@<IP_СЕРВЕРА>
+curl -fsSL -o server-setup.sh \
+  https://raw.githubusercontent.com/Roses1s/newcrm/main/scripts/server-setup.sh
+DOMAIN=crmdetroid.ru CERTBOT_EMAIL=you@example.com bash server-setup.sh
 ```
+Скрипт `scripts/server-setup.sh`: пользователь `crm` (ключи SSH копируются
+от root), UFW (22/80/443), Docker + Compose, Nginx + Certbot, клонирование,
+`.env` со **случайными** паролем БД и `JWT_SECRET`, сборка и запуск
+контейнеров, seed демо-данных (только если БД пустая), выпуск SSL и
+включение HTTPS-конфига `nginx/crmdetroid.conf`. Скрипт можно запускать
+повторно — данные и `.env` не перезаписываются.
 
-Скрипт ожидает, что DNS `crmdetroid.ru` уже указывает на IP сервера
-(нужно для выпуска SSL через webroot-challenge Certbot).
+Переменные: `DOMAIN`, `CERTBOT_EMAIL`, `BRANCH` (по умолч. `main`),
+`WITH_WWW=0` (без www), `SKIP_SSL=1` (только HTTP, для проверки до DNS).
 
-### Ручной вариант (кратко)
+> ⚠️ После первого входа смените пароли демо-пользователей
+> (`admin123`/`manager123`) — сервер доступен из интернета.
 
-1. **Пользователь + файрвол**
-   ```bash
-   adduser crm && usermod -aG sudo,docker crm
-   ufw allow OpenSSH && ufw allow 80,443/tcp && ufw --force enable
-   ```
-2. **Docker**
-   ```bash
-   curl -fsSL https://get.docker.com | sh
-   ```
-3. **Nginx + Certbot**
-   ```bash
-   apt install -y nginx certbot python3-certbot-nginx
-   ln -s $(pwd)/nginx/crmdetroid.conf /etc/nginx/sites-enabled/crmdetroid.conf
-   certbot --nginx -d crmdetroid.ru -d www.crmdetroid.ru
-   ```
-4. **Запуск**
-   ```bash
-   cp .env.example .env   # заполнить JWT_SECRET и DATABASE_URL
-   docker compose up -d --build
-   docker compose exec -T app npx prisma db push --accept-data-loss
-   docker compose exec -T app npx prisma db seed
-   ```
+### Обновление после новых коммитов
+```bash
+ssh crm@<IP_СЕРВЕРА>
+~/newcrm/scripts/deploy.sh      # git pull + docker compose up -d --build
+```
+Схема БД синхронизируется автоматически при старте контейнера
+(`prisma db push` без `--accept-data-loss`: если изменение схемы грозит
+потерей данных, контейнер не стартует, а данные не трогаются).
 
-> **По поводу миграций.** Для Этапа 1 используется `prisma db push`
-> (синхронизация схемы без истории миграций) — это проще и надёжнее при
-> первом деплое. Для последующих этапов рекомендуется перейти на
-> `prisma migrate dev` / `migrate deploy` с версионированными миграциями.
+### Полезные команды
+```bash
+cd ~/newcrm
+docker compose ps                     # статус
+docker compose logs -f app            # логи приложения
+docker compose exec db pg_dump -U crm_user crmdetroid > backup.sql   # бэкап БД
+```
 
 ---
 
@@ -197,7 +197,8 @@ sudo ./scripts/server-setup.sh
 
 | Переменная        | Назначение                                            |
 | ----------------- | ----------------------------------------------------- |
-| `DATABASE_URL`    | Строка подключения к PostgreSQL                       |
+| `DATABASE_URL`    | Строка подключения к PostgreSQL (локальная разработка)|
+| `DB_USER` / `DB_PASSWORD` / `DB_NAME` | Параметры БД для Docker Compose (создаются скриптом) |
 | `JWT_SECRET`      | Секрет для подписи JWT-сессий (обязательно в проде!)  |
 | `NEXT_PUBLIC_APP_URL` | Публичный URL приложения                          |
 | `PORT`            | Порт Next.js внутри контейнера (по умолчанию 3000)    |

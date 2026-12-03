@@ -2,32 +2,29 @@
 # Dockerfile для продакшн-запуска CRM «Детройд» (Next.js + Prisma)
 # ---------------------------------------------------------------------------
 FROM node:20-slim AS base
-ENV NODE_ENV=production
 WORKDIR /app
-
-# Устанавливаем системные зависимости (нужны Prisma и некоторым нативным модулям)
-FROM base AS deps
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json* ./
-RUN npm ci
+
+# Зависимости: ставим ВКЛЮЧАЯ devDependencies — они нужны для сборки
+# (typescript, tailwind, postcss) и для prisma CLI / tsx (db push, seed).
+FROM base AS deps
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
 # Генерируем Prisma-клиент и скачиваем движок БД (нужен интернет при сборке)
 COPY prisma ./prisma
 RUN npx prisma generate
 
 FROM deps AS builder
 COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 FROM base AS runner
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
 
-# Готовый node_modules (со всеми зависимостями и движком Prisma) из builder
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
@@ -37,6 +34,7 @@ COPY --from=builder /app/next.config.mjs ./next.config.mjs
 
 EXPOSE 3000
 
-# Создаём схему в БД (db push — без истории миграций, достаточно для Этапа 1)
+# Синхронизируем схему БД (без --accept-data-loss: если изменение схемы
+# грозит потерей данных — контейнер не стартует, данные не пострадают)
 # и запускаем приложение.
-CMD ["sh", "-c", "npx prisma db push --accept-data-loss && npm run start"]
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npm run start"]
