@@ -13,7 +13,7 @@ const STAGES = [
 ] as const;
 
 async function main() {
-  console.log("🌱 Запуск seed-скрипта CRM «Детройд»...");
+  console.log("🌱 Запуск seed-скрипта CRM «Детроид»...");
 
   // --- Пользователи ---
   const adminPassword = await bcrypt.hash("admin123", 10);

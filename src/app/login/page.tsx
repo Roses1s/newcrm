@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -37,7 +36,6 @@ export default function LoginPage() {
         <CardHeader className="items-center text-center">
           <Logo className="mb-2 h-20 w-20 text-foreground" />
           <CardTitle className="text-xl">Вход в CRM</CardTitle>
-          <CardDescription>CRM «Детройд» — логистическая компания</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">

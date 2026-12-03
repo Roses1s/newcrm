@@ -3,8 +3,8 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
-  title: "CRM Детройд — Логистика",
-  description: "CRM-система для логистической компании «Детройд»",
+  title: "CRM Детроид",
+  description: "CRM-система для логистической компании «Детроид»",
 };
 
 export default function RootLayout({

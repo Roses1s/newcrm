@@ -1,22 +1,17 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { STAGES } from "@/lib/constants";
-import {
-  EMPTY_FILTERS,
-  createLeadMatcher,
-  hasActiveFilters,
-  moveWithHidden,
-  type LeadFilters,
-} from "@/lib/lead-filters";
+import { createLeadMatcher, hasActiveFilters, moveWithHidden } from "@/lib/lead-filters";
 import type { LeadDTO, LeadStage, ManagerOption } from "@/lib/types";
 import { Column } from "./column";
 import { LeadFormDialog } from "./lead-form-dialog";
-import { BoardFilters } from "./board-filters";
+import { useBoardSearch } from "@/components/board-search";
 import { reorderLeads } from "@/actions/leads";
 
 type Columns = Record<string, LeadDTO[]>;
@@ -33,16 +28,22 @@ export function KanbanBoard({
   initialLeads,
   isAdmin,
   managers,
-  managerFilterId,
+  boardManager,
 }: {
   initialLeads: LeadDTO[];
   isAdmin: boolean;
   managers: ManagerOption[];
   /** Админ смотрит доску конкретного менеджера (null — все). */
-  managerFilterId: string | null;
+  boardManager: ManagerOption | null;
 }) {
+  const managerFilterId = boardManager?.id ?? null;
   const [columns, setColumns] = useState<Columns>(() => buildColumns(initialLeads));
-  const [filters, setFilters] = useState<LeadFilters>(EMPTY_FILTERS);
+
+  // Поиск — в шапке страницы (общее состояние через контекст).
+  const { query, setQuery } = useBoardSearch();
+  const filters = useMemo(() => ({ query }), [query]);
+  // Уходя со страницы, очищаем поиск.
+  useEffect(() => () => setQuery(""), [setQuery]);
 
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
@@ -160,12 +161,40 @@ export function KanbanBoard({
   return (
     <div className="flex h-full flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <BoardFilters
-          filters={filters}
-          onChange={setFilters}
-          shown={shownCount}
-          total={totalCount}
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="text-2xl font-semibold">Лиды</h1>
+          {boardManager && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted py-1 pl-3 pr-1 text-sm">
+              <span className="truncate">
+                Доска: <span className="font-medium">{boardManager.name}</span>
+                {!boardManager.isActive && (
+                  <span className="text-muted-foreground"> (отключён)</span>
+                )}
+              </span>
+              <Link
+                href="/leads"
+                className="rounded-full p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                title="Вернуться ко всем менеджерам"
+                aria-label="Вернуться ко всем менеджерам"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Link>
+            </span>
+          )}
+          {filtered && (
+            <span className="text-sm text-muted-foreground">
+              Найдено: <span className="font-medium text-foreground">{shownCount}</span> из{" "}
+              {totalCount}
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="ml-2 underline-offset-2 hover:text-foreground hover:underline"
+              >
+                Сбросить
+              </button>
+            </span>
+          )}
+        </div>
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="h-4 w-4" />
           Создать лид

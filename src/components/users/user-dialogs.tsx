@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   createUser,
+  deleteUser,
   resetUserPassword,
   setUserActive,
   updateUser,
@@ -467,5 +468,144 @@ export function ActivateDialog({
         </DialogContent>
       )}
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Удаление менеджера (с обязательной передачей лидов)
+// ---------------------------------------------------------------------------
+
+export function DeleteUserDialog({
+  user,
+  managers,
+  onClose,
+  onDone,
+}: {
+  user: UserRow | null;
+  managers: UserRow[];
+  onClose: () => void;
+  onDone: (user: UserRow, transferred: number, transferredTo: string | null) => void;
+}) {
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
+      {user && (
+        <DeleteInner
+          key={user.id}
+          user={user}
+          managers={managers.filter((m) => m.id !== user.id)}
+          onClose={onClose}
+          onDone={onDone}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function DeleteInner({
+  user,
+  managers,
+  onClose,
+  onDone,
+}: {
+  user: UserRow;
+  managers: UserRow[];
+  onClose: () => void;
+  onDone: (user: UserRow, transferred: number, transferredTo: string | null) => void;
+}) {
+  const hasLeads = user.leadsCount > 0;
+  const [transferTo, setTransferTo] = useState<string>(managers[0]?.id ?? "");
+  const [confirmName, setConfirmName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const nameOk = confirmName.trim().toLowerCase() === user.name.trim().toLowerCase();
+  const transferOk = !hasLeads || !!transferTo;
+
+  function confirm() {
+    if (!nameOk || !transferOk) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await deleteUser({
+        id: user.id,
+        transferToId: hasLeads ? transferTo : null,
+        confirmName,
+      });
+      if (res.ok) onDone(user, res.transferred, res.transferToId);
+      else setError(res.error);
+    });
+  }
+
+  return (
+    <DialogContent className="max-w-md">
+      <DialogHeader>
+        <DialogTitle>Удалить сотрудника?</DialogTitle>
+        <DialogDescription>
+          Учётная запись {user.name} будет удалена безвозвратно. Его комментарии и заявки
+          останутся в CRM с пометкой «{user.name} (удалён)». Если нужно лишь закрыть доступ —
+          используйте «Отключить».
+        </DialogDescription>
+      </DialogHeader>
+
+      {hasLeads &&
+        (managers.length > 0 ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="delete-transfer-to">
+              Лиды сотрудника ({user.leadsCount}) вместе с их заявками передать:
+            </Label>
+            <NativeSelect
+              id="delete-transfer-to"
+              value={transferTo}
+              onChange={(e) => setTransferTo(e.target.value)}
+            >
+              {managers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        ) : (
+          <p className="text-sm text-destructive">
+            У сотрудника есть лиды ({user.leadsCount}), но нет другого активного менеджера,
+            которому их можно передать. Сначала добавьте менеджера.
+          </p>
+        ))}
+
+      <form
+        className="space-y-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          confirm();
+        }}
+      >
+        <Label htmlFor="delete-confirm">
+          Для подтверждения введите имя: <span className="font-semibold">{user.name}</span>
+        </Label>
+        <Input
+          id="delete-confirm"
+          value={confirmName}
+          onChange={(e) => setConfirmName(e.target.value)}
+          autoComplete="off"
+          placeholder={user.name}
+        />
+      </form>
+
+      <ErrorText error={error} />
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Отмена
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={confirm}
+          disabled={pending || !nameOk || !transferOk}
+        >
+          {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Удалить навсегда
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   );
 }

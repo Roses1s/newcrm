@@ -78,3 +78,6 @@ export const VEHICLE_TYPES = [
   "5 т",
   "10 т",
 ];
+
+/** Cookie со свёрнутым боковым меню (читается на сервере — без «мигания»). */
+export const SIDEBAR_COOKIE = "sidebar_collapsed";

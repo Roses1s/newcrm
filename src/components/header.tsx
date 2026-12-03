@@ -1,7 +1,9 @@
 "use client";
 
+import { Suspense, useCallback, useState } from "react";
 import Link from "next/link";
-import { LogOut, User as UserIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { LogOut, Menu, User as UserIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,8 +15,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { MobileNav } from "@/components/sidebar";
+import { BOARD_PATH, HeaderBoardSearch } from "@/components/board-search";
 import { logout } from "@/actions/auth";
 import { ROLE_LABELS } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/lib/types";
 
 function getInitials(name: string): string {
@@ -30,13 +35,44 @@ export function Header({ user }: { user: SessionUser }) {
   const initials = getInitials(user.name);
   const roleLabel = ROLE_LABELS[user.role];
 
+  const pathname = usePathname();
+  const showSearch = pathname === BOARD_PATH;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
   return (
-    <header className="flex h-14 items-center justify-between border-b bg-background px-4 md:px-6">
-      <div className="text-sm font-medium text-muted-foreground md:hidden">
-        Детройд
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-3 md:px-6">
+      {/* Слева: меню (телефон) */}
+      <div className={cn("flex min-w-0 items-center gap-2 md:flex-1", !showSearch && "flex-1")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0 md:hidden"
+          onClick={() => setMenuOpen(true)}
+          aria-label="Открыть меню"
+        >
+          <Menu className="h-5 w-5" />
+        </Button>
+        {!showSearch && (
+          <div className="truncate text-sm font-medium text-muted-foreground md:hidden">
+            Детроид
+          </div>
+        )}
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      {/* По центру: поиск по доске (только на странице «Лиды») */}
+      {showSearch && (
+        <Suspense fallback={<div className="h-9 w-full max-w-md" />}>
+          <HeaderBoardSearch className="min-w-0 flex-1 md:w-full md:max-w-md md:flex-none" />
+        </Suspense>
+      )}
+
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-end gap-1 sm:gap-2 md:flex-1",
+          !showSearch && "flex-1",
+        )}
+      >
         <ThemeToggle />
 
         <DropdownMenu>
@@ -74,6 +110,8 @@ export function Header({ user }: { user: SessionUser }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      <MobileNav role={user.role} open={menuOpen} onClose={closeMenu} />
     </header>
   );
 }

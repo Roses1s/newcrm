@@ -50,12 +50,22 @@ export type LeadWithRelations = {
     id: string;
     text: string;
     createdAt: Date | string;
-    author: { id: string; name: string };
+    author: { id: string; name: string } | null;
+    authorName?: string | null;
   }[];
   _count?: { orders: number };
   createdAt: Date | string;
   updatedAt: Date | string;
 };
+
+/** Автор, который мог быть удалён: показываем сохранённое имя с пометкой. */
+export function authorOrDeleted(
+  author: { id: string; name: string } | null,
+  savedName: string | null | undefined,
+): { id: string | null; name: string } {
+  if (author) return author;
+  return { id: null, name: `${savedName || "Сотрудник"} (удалён)` };
+}
 
 function iso(value: Date | string): string {
   return typeof value === "string" ? value : new Date(value).toISOString();
@@ -66,7 +76,7 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     id: c.id,
     text: c.text,
     createdAt: iso(c.createdAt),
-    author: c.author,
+    author: authorOrDeleted(c.author, c.authorName),
   }));
 
   return {
@@ -100,7 +110,8 @@ export type OrderWithRelations = {
     phone: string;
     assignedManager: { id: string; name: string };
   };
-  createdBy: { id: string; name: string };
+  createdBy: { id: string; name: string } | null;
+  createdByName?: string | null;
   loadingAddress: string;
   unloadingAddress: string;
   loadingDate: Date | string | null;
@@ -139,7 +150,7 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
       phone: lead.phone,
     },
     manager: lead.assignedManager,
-    createdBy: o.createdBy,
+    createdBy: authorOrDeleted(o.createdBy, o.createdByName),
     loadingAddress: o.loadingAddress,
     unloadingAddress: o.unloadingAddress,
     loadingDate: day(o.loadingDate),

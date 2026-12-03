@@ -1,5 +1,5 @@
 // =====================================================================
-// Prisma schema — CRM «Детройд»
+// Prisma schema — CRM «Детроид»
 // =====================================================================
 
 generator client {
@@ -80,7 +80,8 @@ model Lead {
   budget    String?  // Бюджет (текстом, т.к. может быть договорным)
 
   assignedManagerId String
-  assignedManager   User     @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Cascade)
+  // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)
+  assignedManager   User     @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Restrict)
 
   comments Comment[]
   /// Заявки на перевозку. Лид с заявками отображается в «Клиентах».
@@ -100,8 +101,10 @@ model Comment {
   leadId String
   lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
-  authorId String
-  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  /// null — автор удалён; имя сохранено в authorName
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
 
   @@index([leadId])
 }
@@ -117,8 +120,10 @@ model Order {
   leadId String
   lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Restrict)
 
-  createdById String
-  createdBy   User   @relation("CreatedOrders", fields: [createdById], references: [id], onDelete: Restrict)
+  /// null — автор удалён; имя сохранено в createdByName
+  createdById   String?
+  createdBy     User?   @relation("CreatedOrders", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName String?
 
   // Маршрут и сроки
   loadingAddress   String    // Откуда (адрес загрузки)

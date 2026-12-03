@@ -34,8 +34,9 @@ export interface CommentDTO {
   id: string;
   text: string;
   createdAt: string; // ISO
+  /** id = null — автор удалён (name = «Имя (удалён)»). */
   author: {
-    id: string;
+    id: string | null;
     name: string;
   };
 }
@@ -135,7 +136,8 @@ export interface OrderDTO {
   status: OrderStatus;
   client: OrderClient;
   manager: { id: string; name: string };
-  createdBy: { id: string; name: string };
+  /** id = null — автор удалён. */
+  createdBy: { id: string | null; name: string };
   loadingAddress: string;
   unloadingAddress: string;
   /** Дата в формате YYYY-MM-DD */

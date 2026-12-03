@@ -3,28 +3,12 @@ import type { LeadDTO } from "@/lib/types";
 export interface LeadFilters {
   /** Поиск по компании, контакту, телефону, маршруту, грузу, бюджету, менеджеру. */
   query: string;
-  /** Сумма сделки «от» (строка из поля ввода, пусто — без ограничения). */
-  amountFrom: string;
-  /** Сумма сделки «до». */
-  amountTo: string;
 }
 
-export const EMPTY_FILTERS: LeadFilters = { query: "", amountFrom: "", amountTo: "" };
-
-/** Превращает ввод вида «250 000» / «1,5» в число; пусто или мусор — null. */
-export function parseAmountInput(value: string): number | null {
-  const clean = value.replace(/\s/g, "").replace(",", ".");
-  if (clean === "") return null;
-  const n = Number(clean);
-  return Number.isFinite(n) ? n : null;
-}
+export const EMPTY_FILTERS: LeadFilters = { query: "" };
 
 export function hasActiveFilters(f: LeadFilters): boolean {
-  return (
-    f.query.trim() !== "" ||
-    parseAmountInput(f.amountFrom) !== null ||
-    parseAmountInput(f.amountTo) !== null
-  );
+  return f.query.trim() !== "";
 }
 
 function digits(value: string): string {
@@ -36,16 +20,8 @@ export function createLeadMatcher(f: LeadFilters): (lead: LeadDTO) => boolean {
   const query = f.query.trim().toLowerCase();
   const words = query.split(/\s+/).filter(Boolean);
   const queryDigits = digits(query);
-  const from = parseAmountInput(f.amountFrom);
-  const to = parseAmountInput(f.amountTo);
 
   return (lead) => {
-    if (from !== null || to !== null) {
-      if (lead.dealAmount == null) return false;
-      if (from !== null && lead.dealAmount < from) return false;
-      if (to !== null && lead.dealAmount > to) return false;
-    }
-
     if (words.length === 0) return true;
 
     // Телефон ищем по цифрам: «495 111» найдёт «+7 (495) 111-22-33».

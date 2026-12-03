@@ -1,7 +1,12 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { Sidebar } from "@/components/sidebar";
+import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { Header } from "@/components/header";
+import { BoardSearchProvider } from "@/components/board-search";
+import type { ManagerOption } from "@/lib/types";
 
 export default async function DashboardLayout({
   children,
@@ -12,13 +17,27 @@ export default async function DashboardLayout({
   // Сессия отозвана (смена пароля / отключение) — сбрасываем cookie.
   if (!user) redirect("/api/auth/logout");
 
+  const sidebarCollapsed = cookies().get(SIDEBAR_COOKIE)?.value === "1";
+
+  // Админ может открыть доску менеджера, набрав его имя в поиске.
+  const managers: ManagerOption[] =
+    user.role === "ADMIN"
+      ? await prisma.user.findMany({
+          where: { role: "MANAGER" },
+          select: { id: true, name: true, isActive: true },
+          orderBy: [{ isActive: "desc" }, { name: "asc" }],
+        })
+      : [];
+
   return (
-    <div className="flex min-h-screen">
-      <Sidebar role={user.role} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Header user={user} />
-        <main className="flex-1 overflow-hidden p-4 md:p-6">{children}</main>
+    <BoardSearchProvider managers={managers}>
+      <div className="flex min-h-screen">
+        <Sidebar role={user.role} initialCollapsed={sidebarCollapsed} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Header user={user} />
+          <main className="flex-1 overflow-hidden p-4 md:p-6">{children}</main>
+        </div>
       </div>
-    </div>
+    </BoardSearchProvider>
   );
 }

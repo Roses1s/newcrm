@@ -2,7 +2,7 @@
   "name": "crmdetroid",
   "version": "0.1.0",
   "private": true,
-  "description": "CRM для логистической компании «Детройд»",
+  "description": "CRM для логистической компании «Детроид»",
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",

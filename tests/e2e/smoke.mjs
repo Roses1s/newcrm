@@ -38,7 +38,7 @@ for (const f of ['login/page.js', '(dashboard)/leads/page.js', '(dashboard)/user
     ACTIONS[m[2]] = m[1];
   }
 }
-const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder'];
+const need = ['login', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -380,7 +380,84 @@ console.log('\n▶ Страницы');
 p = await page('/leads?manager=' + m2, ADMIN);
 check('фильтр по менеджеру + поиск на доске', p.status === 200 && p.html.includes('Поиск лидов'), p.status);
 p = await page('/leads', ADMIN);
-check('в фильтре менеджеров есть новый сотрудник', p.html.includes('Пётр Новиков-Старший'));
+check('новый сотрудник доступен для поиска доски', p.html.includes('Пётр Новиков-Старший'));
+
+console.log('\n▶ Интерфейс (этап 6)');
+check('заголовок вкладки «CRM Детроид»', p.html.includes('<title>CRM Детроид</title>'));
+check('поиск в шапке с подсказкой «Поиск»', p.html.includes('placeholder="Поиск"') && p.html.includes('aria-label="Поиск лидов"'));
+check('нет фильтра «Сумма от–до»', !p.html.includes('Сумма сделки от') && !p.html.includes('Сумма, ₽'));
+check('нет подзаголовка «Канбан-доска…»', !p.html.includes('Канбан-доска'));
+check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
+check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
+check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
+check('меню развёрнуто по умолчанию + версия 0.6', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.6'));
+p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
+check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
+check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
+const loginHtml = (await page('/login')).html;
+check('на странице входа нет «логистическая компания»', !loginHtml.includes('логистическая компания') && !loginHtml.includes('Детройд'));
+p = await page('/leads?manager=' + m3, ADMIN);
+check('чип «Доска: ФИО» на доске менеджера', p.html.includes('Доска: ') && p.html.includes('Пётр Новиков-Старший') && p.html.includes('Вернуться ко всем менеджерам'));
+p = await page('/orders', ADMIN);
+check('в «Заявках» нет поиска доски в шапке', p.status === 200 && !p.html.includes('aria-label="Поиск лидов"'));
+p = await page('/leads?manager=nonexistent', ADMIN);
+check('неизвестный менеджер в ссылке → все доски', p.status === 307 && p.location === '/leads', `${p.status} ${p.location}`);
+
+console.log('\n▶ Удаление менеджера');
+const nameOf = async (id) => (await db.query('select name from "User" where id=$1', [id])).rows[0]?.name;
+const leadsOf = async (id) => Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [id])).rows[0].count);
+const m1Name = await nameOf(m1);
+const m2Name = await nameOf(m2);
+const m3Name = await nameOf(m3);
+const MGR2d = (await login('manager2@detroid.ru', 'manager123')).cookie;
+r = await action('deleteUser', [{ id: m1, confirmName: m1Name }], { cookie: MGR2d, path: '/users' });
+check('менеджер не может удалять', r.data?.error === 'Доступно только администратору', JSON.stringify(r.data));
+r = await action('deleteUser', [{ id: adminId, confirmName: await nameOf(adminId) }], { cookie: ADMIN, path: '/users' });
+check('нельзя удалить себя', r.data?.error === 'Нельзя удалить собственную учётную запись', JSON.stringify(r.data));
+r = await action('createUser', [{ name: 'Второй Админ', email: 'admin2@detroid.ru', password: 'Admin2Pass', role: 'ADMIN' }], { cookie: ADMIN, path: '/users' });
+r = await action('deleteUser', [{ id: r.data?.user?.id, confirmName: 'Второй Админ' }], { cookie: ADMIN, path: '/users' });
+check('администратора удалить нельзя', r.data?.ok === false && String(r.data.error).includes('только менеджера'), JSON.stringify(r.data));
+r = await action('deleteUser', [{ id: m1, confirmName: 'кто-то другой' }], { cookie: ADMIN, path: '/users' });
+check('без подтверждения имени не удаляется', r.data?.ok === false && String(r.data.error).includes('имя'), JSON.stringify(r.data));
+const m2LeadsNow = await leadsOf(m2);
+r = await action('deleteUser', [{ id: m2, confirmName: m2Name }], { cookie: ADMIN, path: '/users' });
+check('менеджера с лидами без передачи не удалить', m2LeadsNow > 0 && r.data?.ok === false && String(r.data.error).includes('лиды'), JSON.stringify(r.data));
+r = await action('deleteUser', [{ id: m2, confirmName: m2Name, transferToId: m2 }], { cookie: ADMIN, path: '/users' });
+check('нельзя передать лиды самому удаляемому', r.data?.ok === false, JSON.stringify(r.data));
+r = await action('deleteUser', [{ id: m2, confirmName: m2Name, transferToId: adminId }], { cookie: ADMIN, path: '/users' });
+check('лиды можно передать только менеджеру', r.data?.ok === false && String(r.data.error).includes('активному менеджеру'), JSON.stringify(r.data));
+
+// manager1 — без лидов (передал при отключении), но автор комментариев и заявок.
+const m1Comments = Number((await db.query('select count(*) from "Comment" where "authorId"=$1', [m1])).rows[0].count);
+const m1CreatedOrders = Number((await db.query('select count(*) from "Order" where "createdById"=$1', [m1])).rows[0].count);
+const commentLead = (await db.query('select "leadId" from "Comment" where "authorId"=$1 limit 1', [m1])).rows[0]?.leadId;
+r = await action('deleteUser', [{ id: m1, confirmName: '  ' + m1Name.toUpperCase() + ' ' }], { cookie: ADMIN, path: '/users' });
+check('удаление менеджера без лидов', r.data?.ok === true && r.data.transferred === 0, JSON.stringify(r.data));
+check('пользователь удалён из БД', !(await userId('manager1@detroid.ru')));
+const keptComments = Number((await db.query('select count(*) from "Comment" where "authorId" is null and "authorName"=$1', [m1Name])).rows[0].count);
+check(`комментарии (${m1Comments}) сохранились с именем автора`, m1Comments > 0 && keptComments === m1Comments, `${m1Comments} → ${keptComments}`);
+const keptOrders = Number((await db.query('select count(*) from "Order" where "createdById" is null and "createdByName"=$1', [m1Name])).rows[0].count);
+check(`заявки (${m1CreatedOrders}) сохранились с именем автора`, m1CreatedOrders > 0 && keptOrders === m1CreatedOrders, `${m1CreatedOrders} → ${keptOrders}`);
+p = await page('/leads/' + commentLead, ADMIN);
+check('в чате лида — «Имя (удалён)»', p.status === 200 && p.html.includes(m1Name + ' (удалён)'), p.status);
+p = await page('/orders', ADMIN);
+check('«Заявки» открываются после удаления автора', p.status === 200, p.status);
+check('удалённый не может войти', !(await login('manager1@detroid.ru', 'manager123')).cookie);
+
+const m3LeadsBefore = await leadsOf(m3);
+const m2OrdersNow = await ordersOf(m2);
+r = await action('deleteUser', [{ id: m2, confirmName: m2Name, transferToId: m3 }], { cookie: ADMIN, path: '/users' });
+check(`удаление + передача ${m2LeadsNow} лидов`, r.data?.ok === true && r.data.transferred === m2LeadsNow, JSON.stringify(r.data));
+check('лиды и заявки у нового менеджера', (await leadsOf(m3)) === m3LeadsBefore + m2LeadsNow && (await ordersOf(m3)) >= m2OrdersNow && m2OrdersNow > 0);
+p = await page('/leads', MGR2d);
+check('сессия удалённого не работает', p.status === 307, `${p.status} ${p.location}`);
+p = await page('/leads?manager=' + m2, ADMIN);
+check('ссылка на доску удалённого → все доски', p.status === 307 && p.location === '/leads', `${p.status} ${p.location}`);
+p = await page('/users', ADMIN);
+check('/users без удалённых', p.status === 200 && !p.html.includes('manager2@detroid.ru') && p.html.includes('Удалить сотрудника'));
+const MGR3d = (await login('petr@detroid.ru', 'PetrNewPass1')).cookie;
+p = await page('/leads', MGR3d);
+check(`новый владелец видит переданные лиды (${m3Name})`, p.status === 200 && p.html.includes('СтройГрупп'), p.status);
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);
 await db.end();

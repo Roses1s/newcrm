@@ -1,4 +1,4 @@
-// Логотип «Детройд» (тигр). Цвет берётся из currentColor — работает в светлой и тёмной теме.
+// Логотип «Детроид» (тигр). Цвет берётся из currentColor — работает в светлой и тёмной теме.
 // Источник: icon.svg в корне репозитория.
 import type { SVGProps } from "react";
 
@@ -27,7 +27,7 @@ export function Logo(props: SVGProps<SVGSVGElement>) {
       viewBox="0 0 240 240"
       fill="currentColor"
       role="img"
-      aria-label="Детройд"
+      aria-label="Детроид"
       {...props}
     >
       <g transform="translate(0.000000,240.000000) scale(0.100000,-0.100000)">

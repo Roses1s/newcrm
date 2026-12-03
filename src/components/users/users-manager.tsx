@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { KeyRound, Pencil, Plus, Power, PowerOff } from "lucide-react";
+import { KeyRound, Pencil, Plus, Power, PowerOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import type { UserRow } from "@/lib/types";
 import {
   ActivateDialog,
   DeactivateDialog,
+  DeleteUserDialog,
   ResetPasswordDialog,
   UserFormDialog,
 } from "./user-dialogs";
@@ -21,7 +22,8 @@ type DialogState =
   | { type: "edit"; user: UserRow }
   | { type: "password"; user: UserRow }
   | { type: "deactivate"; user: UserRow }
-  | { type: "activate"; user: UserRow };
+  | { type: "activate"; user: UserRow }
+  | { type: "delete"; user: UserRow };
 
 export function UsersManager({
   initialUsers,
@@ -146,6 +148,18 @@ export function UsersManager({
                         >
                           <KeyRound className="h-4 w-4" />
                         </Button>
+                        {u.role === "MANAGER" && !isSelf && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Удалить сотрудника"
+                            aria-label="Удалить сотрудника"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => setDialog({ type: "delete", user: u })}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                         {u.isActive ? (
                           <Button
                             variant="ghost"
@@ -180,8 +194,9 @@ export function UsersManager({
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        Пользователей не удаляют, а отключают: лиды и комментарии сохраняются, а вход
-        становится невозможен. При отключении менеджера его лиды можно передать другому.
+        «Отключить» закрывает вход, но сохраняет учётную запись — доступ можно вернуть.
+        «Удалить» (только для менеджеров) убирает сотрудника навсегда: его лиды с заявками
+        передаются другому менеджеру, а комментарии остаются с пометкой «(удалён)».
       </p>
 
       <UserFormDialog
@@ -224,6 +239,29 @@ export function UsersManager({
             transferred > 0
               ? `${user.name} отключён. Передано лидов: ${transferred}`
               : `${user.name} отключён`,
+          );
+        }}
+      />
+
+      <DeleteUserDialog
+        user={dialog.type === "delete" ? dialog.user : null}
+        managers={activeManagers}
+        onClose={close}
+        onDone={(user, transferred, transferredTo) => {
+          setUsers((prev) =>
+            prev
+              .filter((u) => u.id !== user.id)
+              .map((u) =>
+                transferredTo && u.id === transferredTo
+                  ? { ...u, leadsCount: u.leadsCount + transferred }
+                  : u,
+              ),
+          );
+          close();
+          showNotice(
+            transferred > 0
+              ? `${user.name} удалён. Передано лидов: ${transferred}`
+              : `${user.name} удалён`,
           );
         }}
       />

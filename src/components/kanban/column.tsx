@@ -3,7 +3,6 @@
 import { Droppable } from "@hello-pangea/dnd";
 import type { StageMeta } from "@/lib/constants";
 import type { LeadDTO } from "@/lib/types";
-import { formatMoney } from "@/lib/utils";
 import { LeadCard } from "./lead-card";
 
 export function Column({
@@ -23,8 +22,6 @@ export function Column({
   isAdmin: boolean;
   onOpen: (lead: LeadDTO) => void;
 }) {
-  const sum = leads.reduce((acc, l) => acc + (l.dealAmount ?? 0), 0);
-
   return (
     <div className="flex w-72 shrink-0 flex-col rounded-lg bg-muted/50">
       <div className="border-b px-3 py-2.5">
@@ -40,11 +37,6 @@ export function Column({
             {filtered ? `${leads.length} / ${totalCount}` : leads.length}
           </span>
         </div>
-        {sum > 0 && (
-          <div className="mt-1 pl-[18px] text-xs text-muted-foreground">
-            {formatMoney(sum)} ₽
-          </div>
-        )}
       </div>
 
       <Droppable droppableId={stage.value}>

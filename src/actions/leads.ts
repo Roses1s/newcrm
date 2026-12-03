@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
+import { LEAD_INCLUDE, authorOrDeleted, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import type {
   CommentDTO,
   CreateLeadInput,
@@ -97,7 +97,7 @@ export async function addComment(
       id: created.id,
       text: created.text,
       createdAt: created.createdAt.toISOString(),
-      author: created.author,
+      author: authorOrDeleted(created.author, created.authorName),
     },
   };
 }
@@ -160,7 +160,7 @@ export async function createLead(
   });
 
   revalidatePath("/leads");
-  return { ok: true, lead: toLeadDTO(created) };
+  return { ok: true, lead: toLeadDTO(created as unknown as LeadWithRelations) };
 }
 
 export async function updateLead(
@@ -227,7 +227,7 @@ export async function updateLead(
   });
 
   revalidatePath("/leads");
-  return { ok: true, lead: toLeadDTO(updated) };
+  return { ok: true, lead: toLeadDTO(updated as unknown as LeadWithRelations) };
 }
 
 export async function deleteLead(

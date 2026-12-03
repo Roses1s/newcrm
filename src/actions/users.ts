@@ -262,3 +262,84 @@ export async function setUserActive(input: {
   revalidateUserViews();
   return { ok: true, user: toUserRow(user), transferred };
 }
+
+/**
+ * Удаление менеджера (только Admin). Необратимо.
+ * - лиды (вместе с их заявками) обязательно передаются другому активному менеджеру;
+ * - комментарии и заявки, созданные сотрудником, остаются: в них сохраняется
+ *   его имя («Имя (удалён)»);
+ * - для защиты от случайного удаления нужно подтвердить имя сотрудника.
+ */
+export async function deleteUser(input: {
+  id: string;
+  transferToId?: string | null;
+  confirmName: string;
+}): Promise<{ ok: true; transferred: number; transferToId: string | null } | { ok: false; error: string }> {
+  const session = await requireAdmin();
+  if (!session) return FORBIDDEN;
+
+  const existing = await prisma.user.findUnique({
+    where: { id: typeof input?.id === "string" ? input.id : "" },
+    select: { id: true, name: true, role: true, _count: { select: { assignedLeads: true } } },
+  });
+  if (!existing) return { ok: false, error: "Пользователь не найден" };
+  if (existing.id === session.userId) {
+    return { ok: false, error: "Нельзя удалить собственную учётную запись" };
+  }
+  if (existing.role !== "MANAGER") {
+    return {
+      ok: false,
+      error: "Удалить можно только менеджера. Сначала смените роль на «Менеджер».",
+    };
+  }
+  const typed = typeof input.confirmName === "string" ? input.confirmName.trim() : "";
+  if (typed.toLowerCase() !== existing.name.trim().toLowerCase()) {
+    return { ok: false, error: "Для подтверждения введите имя сотрудника точно как в списке" };
+  }
+
+  const leadsCount = existing._count.assignedLeads;
+  let transferToId: string | null = null;
+  if (leadsCount > 0) {
+    if (!input.transferToId) {
+      return { ok: false, error: `Выберите, кому передать лиды сотрудника (${leadsCount})` };
+    }
+    if (input.transferToId === existing.id) {
+      return { ok: false, error: "Выберите другого менеджера для передачи лидов" };
+    }
+    const target = await prisma.user.findUnique({
+      where: { id: input.transferToId },
+      select: { role: true, isActive: true },
+    });
+    if (!target || target.role !== "MANAGER" || !target.isActive) {
+      return { ok: false, error: "Лиды можно передать только активному менеджеру" };
+    }
+    transferToId = input.transferToId;
+  }
+
+  const transferred = await prisma.$transaction(async (tx) => {
+    let count = 0;
+    if (transferToId) {
+      const moved = await tx.lead.updateMany({
+        where: { assignedManagerId: existing.id },
+        data: { assignedManagerId: transferToId },
+      });
+      count = moved.count;
+    }
+    // Сохраняем имя автора — после удаления связь обнулится (onDelete: SetNull).
+    await tx.comment.updateMany({
+      where: { authorId: existing.id },
+      data: { authorName: existing.name },
+    });
+    await tx.order.updateMany({
+      where: { createdById: existing.id },
+      data: { createdByName: existing.name },
+    });
+    await tx.user.delete({ where: { id: existing.id } });
+    return count;
+  });
+
+  revalidateUserViews();
+  revalidatePath("/orders");
+  revalidatePath("/clients");
+  return { ok: true, transferred, transferToId };
+}

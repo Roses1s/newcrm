@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -9,10 +10,17 @@ import {
   BarChart3,
   Settings,
   UserCog,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/logo";
+import { SIDEBAR_COOKIE } from "@/lib/constants";
 import type { Role } from "@/lib/types";
+
+const APP_VERSION = "0.6";
+
 
 const NAV: {
   href: string;
@@ -28,46 +36,173 @@ const NAV: {
   { href: "/settings", label: "Настройки", icon: Settings },
 ];
 
-export function Sidebar({ role }: { role: Role }) {
+function NavLinks({
+  role,
+  collapsed = false,
+  onNavigate,
+}: {
+  role: Role;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const items = NAV.filter((item) => !item.adminOnly || role === "ADMIN");
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
-      <Link href="/leads" className="flex items-center gap-3 px-5 py-4">
-        <Logo className="h-11 w-11 shrink-0 text-foreground" />
+    <nav className={cn("flex-1 space-y-1 py-2", collapsed ? "px-2" : "px-3")}>
+      {items.map((item) => {
+        const active = pathname === item.href || pathname.startsWith(item.href + "/");
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-label={collapsed ? item.label : undefined}
+            className={cn(
+              "group relative flex items-center gap-3 rounded-md py-2 text-sm font-medium transition-colors",
+              collapsed ? "justify-center px-0" : "px-3",
+              active
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {collapsed ? (
+              // Подсказка при наведении на иконку.
+              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md group-hover:block group-focus-visible:block">
+                {item.label}
+              </span>
+            ) : (
+              item.label
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Brand({ collapsed = false }: { collapsed?: boolean }) {
+  return (
+    <Link
+      href="/leads"
+      className={cn("flex items-center gap-3 py-4", collapsed ? "justify-center px-2" : "px-5")}
+      title={collapsed ? "Детроид" : undefined}
+    >
+      <Logo
+        className={cn("shrink-0 text-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")}
+      />
+      {!collapsed && (
         <div>
-          <div className="text-sm font-semibold leading-tight">Детройд</div>
+          <div className="text-sm font-semibold leading-tight">Детроид</div>
           <div className="text-xs text-muted-foreground">Логистика</div>
         </div>
-      </Link>
+      )}
+    </Link>
+  );
+}
 
-      <nav className="flex-1 space-y-1 px-3 py-2">
-        {items.map((item) => {
-          const active =
-            pathname === item.href || pathname.startsWith(item.href + "/");
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+/** Боковое меню на компьютере (сворачивается до иконок). */
+export function Sidebar({
+  role,
+  initialCollapsed = false,
+}: {
+  role: Role;
+  initialCollapsed?: boolean;
+}) {
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
 
-      <div className="px-5 py-4 text-xs text-muted-foreground">
-        Версия 0.5
+  function toggle() {
+    const next = !collapsed;
+    setCollapsed(next);
+    document.cookie = `${SIDEBAR_COOKIE}=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+  }
+
+  return (
+    <aside
+      className={cn(
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-card transition-[width] duration-200 md:flex",
+        collapsed ? "w-16" : "w-64",
+      )}
+      data-collapsed={collapsed ? "true" : "false"}
+    >
+      <Brand collapsed={collapsed} />
+      <NavLinks role={role} collapsed={collapsed} />
+
+      <div
+        className={cn(
+          "flex items-center py-3 text-xs text-muted-foreground",
+          collapsed ? "justify-center px-2" : "justify-between px-5",
+        )}
+      >
+        {!collapsed && <span>Версия {APP_VERSION}</span>}
+        <button
+          type="button"
+          onClick={toggle}
+          className="rounded-md p-1.5 hover:bg-accent hover:text-accent-foreground"
+          title={collapsed ? "Развернуть меню" : "Свернуть меню"}
+          aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"}
+        >
+          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        </button>
       </div>
     </aside>
+  );
+}
+
+/** Выезжающее меню на телефоне (открывается кнопкой в шапке). */
+export function MobileNav({
+  role,
+  open,
+  onClose,
+}: {
+  role: Role;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const pathname = usePathname();
+
+  // Закрываем при переходе на другую страницу.
+  useEffect(() => {
+    onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Меню">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <aside className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col border-r bg-card shadow-xl">
+        <div className="flex items-center justify-between pr-3">
+          <Brand />
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            aria-label="Закрыть меню"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <NavLinks role={role} onNavigate={onClose} />
+        <div className="px-5 py-4 text-xs text-muted-foreground">Версия {APP_VERSION}</div>
+      </aside>
+    </div>
   );
 }
