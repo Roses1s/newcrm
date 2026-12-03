@@ -55,3 +55,32 @@ export interface SessionUser {
   role: Role;
   avatarUrl: string | null;
 }
+
+export interface CreateLeadInput {
+  company: string;
+  contactName?: string | null;
+  phone: string;
+  dealAmount?: number | null;
+  stage: LeadStage;
+  route?: string | null;
+  cargoType?: string | null;
+  budget?: string | null;
+  /** Только для Admin — кому назначить лида. */
+  assignedManagerId?: string;
+  /** Необязательный первый комментарий (Chatter). */
+  comment?: string;
+}
+
+export interface UpdateLeadInput {
+  id: string;
+  company: string;
+  contactName?: string | null;
+  phone: string;
+  dealAmount?: number | null;
+  stage: LeadStage;
+  route?: string | null;
+  cargoType?: string | null;
+  budget?: string | null;
+  /** Только для Admin — переназначение менеджера. */
+  assignedManagerId?: string;
+}

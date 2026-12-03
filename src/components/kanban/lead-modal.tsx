@@ -1,7 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Send, Phone, Route, Package, Wallet, User } from "lucide-react";
+import {
+  Send,
+  Phone,
+  Route,
+  Package,
+  Wallet,
+  User,
+  Pencil,
+  Trash2,
+  Loader2,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { getStageMeta } from "@/lib/constants";
 import { formatDate, formatMoney } from "@/lib/utils";
-import { addComment } from "@/actions/leads";
+import { addComment, deleteLead } from "@/actions/leads";
 import type { CommentDTO, LeadDTO } from "@/lib/types";
 
 function getInitials(name: string): string {
@@ -50,16 +60,29 @@ function DetailRow({
 function LeadModalContent({
   lead,
   onClose,
+  onEdit,
+  onDeleted,
 }: {
   lead: LeadDTO;
   onClose: () => void;
+  onEdit: (lead: LeadDTO) => void;
+  onDeleted: (id: string) => void;
 }) {
   const [comments, setComments] = useState<CommentDTO[]>(lead.comments);
   const [text, setText] = useState("");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const stage = getStageMeta(lead.stage);
+
+  function doDelete() {
+    startTransition(async () => {
+      const res = await deleteLead(lead.id);
+      if (res.ok) onDeleted(lead.id);
+      else setError(res.error ?? "Не удалось удалить лида");
+    });
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -87,12 +110,57 @@ function LeadModalContent({
       <div className="grid gap-4 md:grid-cols-5">
         {/* Левая часть (60%): детальная информация */}
         <div className="space-y-3 md:col-span-3">
-          <div
-            className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs font-medium"
-          >
-            <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
-            {stage.label}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs font-medium"
+            >
+              <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
+              {stage.label}
+            </div>
+            <div className="flex gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onEdit(lead)}
+              >
+                <Pencil className="mr-1 h-3 w-3" />
+                Изменить
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="mr-1 h-3 w-3" />
+                Удалить
+              </Button>
+            </div>
           </div>
+
+          {confirmDelete && (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+              <span>Удалить лида безвозвратно?</span>
+              <div className="flex gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Отмена
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={pending}
+                  onClick={doDelete}
+                >
+                  {pending && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                  Удалить
+                </Button>
+              </div>
+            </div>
+          )}
 
           <DetailRow icon={User} label="Название / ФИО" value={lead.company} />
           <DetailRow
@@ -170,9 +238,13 @@ function LeadModalContent({
 export function LeadModal({
   lead,
   onClose,
+  onEdit,
+  onDeleted,
 }: {
   lead: LeadDTO | null;
   onClose: () => void;
+  onEdit: (lead: LeadDTO) => void;
+  onDeleted: (id: string) => void;
 }) {
   return (
     <Dialog
@@ -181,7 +253,15 @@ export function LeadModal({
         if (!open) onClose();
       }}
     >
-      {lead && <LeadModalContent key={lead.id} lead={lead} onClose={onClose} />}
+      {lead && (
+        <LeadModalContent
+          key={lead.id}
+          lead={lead}
+          onClose={onClose}
+          onEdit={onEdit}
+          onDeleted={onDeleted}
+        />
+      )}
     </Dialog>
   );
 }

@@ -1,8 +1,21 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import type { CommentDTO, LeadStage } from "@/lib/types";
+import { toLeadDTO } from "@/lib/mappers";
+import type {
+  CommentDTO,
+  CreateLeadInput,
+  LeadDTO,
+  LeadStage,
+  UpdateLeadInput,
+} from "@/lib/types";
+
+function parseAmount(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  return value;
+}
 
 /**
  * Сохраняет новый порядок карточек на канбан-доске.
@@ -86,4 +99,155 @@ export async function addComment(
       author: created.author,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Создание / редактирование / удаление лидов
+// ---------------------------------------------------------------------------
+
+export async function createLead(
+  input: CreateLeadInput,
+): Promise<{ ok: boolean; error?: string; lead?: LeadDTO }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const company = input.company?.trim();
+  const phone = input.phone?.trim();
+  if (!company) return { ok: false, error: "Укажите название компании / ФИО" };
+  if (!phone) return { ok: false, error: "Укажите телефон" };
+
+  // Ответственный менеджер
+  let assignedManagerId = session.userId;
+  if (session.role === "ADMIN") {
+    if (!input.assignedManagerId) {
+      return { ok: false, error: "Выберите ответственного менеджера" };
+    }
+    const mgr = await prisma.user.findUnique({
+      where: { id: input.assignedManagerId },
+      select: { role: true },
+    });
+    if (!mgr || mgr.role !== "MANAGER") {
+      return { ok: false, error: "Указанный пользователь не является менеджером" };
+    }
+    assignedManagerId = input.assignedManagerId;
+  }
+
+  const stage = (input.stage || "NEW") as LeadStage;
+  const position = await prisma.lead.count({ where: { stage } });
+  const comment = input.comment?.trim();
+
+  const created = await prisma.lead.create({
+    data: {
+      company,
+      contactName: input.contactName?.trim() || null,
+      phone,
+      dealAmount: parseAmount(input.dealAmount),
+      stage,
+      position,
+      route: input.route?.trim() || null,
+      cargoType: input.cargoType?.trim() || null,
+      budget: input.budget?.trim() || null,
+      assignedManagerId,
+      comments: comment
+        ? { create: { authorId: session.userId, text: comment } }
+        : undefined,
+    },
+    include: {
+      assignedManager: {
+        select: { id: true, name: true, email: true, role: true, avatarUrl: true },
+      },
+      comments: {
+        include: { author: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
+  revalidatePath("/leads");
+  return { ok: true, lead: toLeadDTO(created) };
+}
+
+export async function updateLead(
+  input: UpdateLeadInput,
+): Promise<{ ok: boolean; error?: string; lead?: LeadDTO }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const existing = await prisma.lead.findUnique({
+    where: { id: input.id },
+    select: { id: true, assignedManagerId: true, stage: true },
+  });
+  if (!existing) return { ok: false, error: "Лид не найден" };
+  if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {
+    return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+
+  const company = input.company?.trim();
+  const phone = input.phone?.trim();
+  if (!company) return { ok: false, error: "Укажите название компании / ФИО" };
+  if (!phone) return { ok: false, error: "Укажите телефон" };
+
+  // Назначение менеджера (только Admin)
+  let assignedManagerId = existing.assignedManagerId;
+  if (session.role === "ADMIN" && input.assignedManagerId) {
+    const mgr = await prisma.user.findUnique({
+      where: { id: input.assignedManagerId },
+      select: { role: true },
+    });
+    if (mgr && mgr.role === "MANAGER") assignedManagerId = input.assignedManagerId;
+  }
+
+  const stage = (input.stage || existing.stage) as LeadStage;
+  let position = existing.position;
+  if (stage !== existing.stage) {
+    position = await prisma.lead.count({ where: { stage } });
+  }
+
+  const updated = await prisma.lead.update({
+    where: { id: input.id },
+    data: {
+      company,
+      contactName: input.contactName?.trim() || null,
+      phone,
+      dealAmount: parseAmount(input.dealAmount),
+      stage,
+      position,
+      route: input.route?.trim() || null,
+      cargoType: input.cargoType?.trim() || null,
+      budget: input.budget?.trim() || null,
+      assignedManagerId,
+    },
+    include: {
+      assignedManager: {
+        select: { id: true, name: true, email: true, role: true, avatarUrl: true },
+      },
+      comments: {
+        include: { author: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
+  revalidatePath("/leads");
+  return { ok: true, lead: toLeadDTO(updated) };
+}
+
+export async function deleteLead(
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const existing = await prisma.lead.findUnique({
+    where: { id },
+    select: { assignedManagerId: true },
+  });
+  if (!existing) return { ok: false, error: "Лид не найден" };
+  if (session.role !== "ADMIN" && existing.assignedManagerId !== session.userId) {
+    return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+
+  await prisma.lead.delete({ where: { id } });
+  revalidatePath("/leads");
+  return { ok: true };
 }

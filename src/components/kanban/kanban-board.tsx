@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useTransition } from "react";
+import { Plus } from "lucide-react";
 import {
   DragDropContext,
   type DropResult,
@@ -9,14 +10,17 @@ import { STAGES } from "@/lib/constants";
 import type { LeadDTO, LeadStage } from "@/lib/types";
 import { Column } from "./column";
 import { LeadModal } from "./lead-modal";
+import { LeadFormDialog } from "./lead-form-dialog";
 import { reorderLeads } from "@/actions/leads";
 
 export function KanbanBoard({
   initialLeads,
   isAdmin,
+  managers,
 }: {
   initialLeads: LeadDTO[];
   isAdmin: boolean;
+  managers: { id: string; name: string }[];
 }) {
   const [columns, setColumns] = useState<Record<string, LeadDTO[]>>(() => {
     const cols: Record<string, LeadDTO[]> = {};
@@ -31,13 +35,67 @@ export function KanbanBoard({
   });
 
   const [selected, setSelected] = useState<LeadDTO | null>(null);
+  const [form, setForm] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    lead?: LeadDTO;
+  }>({ open: false, mode: "create" });
   const [pending, startTransition] = useTransition();
   const draggingRef = useRef(false);
+  const editReturnRef = useRef<LeadDTO | null>(null);
 
   function handleOpen(lead: LeadDTO) {
     // Игнорируем клик, если он произошёл сразу после перетаскивания.
     if (draggingRef.current) return;
     setSelected(lead);
+  }
+
+  function openCreate() {
+    setForm({ open: true, mode: "create" });
+  }
+
+  function openEdit(lead: LeadDTO) {
+    editReturnRef.current = lead;
+    setSelected(null);
+    setForm({ open: true, mode: "edit", lead });
+  }
+
+  function handleFormCancelled() {
+    setForm((f) => ({ ...f, open: false }));
+    if (editReturnRef.current) setSelected(editReturnRef.current);
+    editReturnRef.current = null;
+  }
+
+  /** Вставляет/обновляет лид в локальном состоянии доски. */
+  function upsertLead(lead: LeadDTO) {
+    setColumns((prev) => {
+      const next: Record<string, LeadDTO[]> = {};
+      for (const k of Object.keys(prev)) {
+        next[k] = prev[k].filter((l) => l.id !== lead.id);
+      }
+      const col = next[lead.stage] ||= [];
+      const idx = Math.min(lead.position, col.length);
+      col.splice(idx, 0, lead);
+      return next;
+    });
+  }
+
+  function handleFormSaved(lead: LeadDTO) {
+    setForm((f) => ({ ...f, open: false }));
+    upsertLead(lead);
+    setSelected(lead);
+    editReturnRef.current = null;
+  }
+
+  function handleDeleted(id: string) {
+    setSelected(null);
+    setColumns((prev) => {
+      const next: Record<string, LeadDTO[]> = {};
+      for (const k of Object.keys(prev)) {
+        next[k] = prev[k].filter((l) => l.id !== id);
+      }
+      return next;
+    });
   }
 
   function onDragEnd(result: DropResult) {
@@ -93,6 +151,17 @@ export function KanbanBoard({
 
   return (
     <>
+      <div className="mb-3 flex justify-end">
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
+        >
+          <Plus className="h-4 w-4" />
+          Создать лид
+        </button>
+      </div>
+
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="kanban-scroll flex h-full gap-4 overflow-x-auto pb-3">
           {STAGES.map((stage) => (
@@ -107,7 +176,22 @@ export function KanbanBoard({
         </div>
       </DragDropContext>
 
-      <LeadModal lead={selected} onClose={() => setSelected(null)} />
+      <LeadModal
+        lead={selected}
+        onClose={() => setSelected(null)}
+        onEdit={openEdit}
+        onDeleted={handleDeleted}
+      />
+
+      <LeadFormDialog
+        open={form.open}
+        mode={form.mode}
+        lead={form.lead}
+        isAdmin={isAdmin}
+        managers={managers}
+        onSaved={handleFormSaved}
+        onCancel={handleFormCancelled}
+      />
 
       {pending && (
         <div className="pointer-events-none fixed bottom-4 right-4 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg">
