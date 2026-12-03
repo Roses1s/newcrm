@@ -2,7 +2,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
-import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { ORDER_INCLUDE, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { fromKopecks, toKopecks } from "@/lib/utils";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus } from "@/lib/types";
 
 /**
@@ -41,8 +42,6 @@ export async function getLeadOptions(managerId: string | null): Promise<LeadOpti
       company: true,
       contactName: true,
       phone: true,
-      route: true,
-      cargoType: true,
       assignedManager: { select: { name: true } },
     },
     orderBy: { company: "asc" },
@@ -53,16 +52,12 @@ export async function getLeadOptions(managerId: string | null): Promise<LeadOpti
       company: string;
       contactName: string | null;
       phone: string;
-      route: string | null;
-      cargoType: string | null;
       assignedManager: { name: string };
     }) => ({
       id: l.id,
       company: l.company,
       contactName: l.contactName,
       phone: l.phone,
-      route: l.route,
-      cargoType: l.cargoType,
       managerName: l.assignedManager.name,
     }),
   );
@@ -70,8 +65,9 @@ export async function getLeadOptions(managerId: string | null): Promise<LeadOpti
 
 type ClientOrderRow = {
   status: string;
-  clientRate: number | null;
-  carrierRate: number | null;
+  /** DECIMAL из БД (Prisma.Decimal). */
+  clientRate: { toString(): string } | number | null;
+  carrierRate: { toString(): string } | number | null;
   createdAt: Date;
 };
 
@@ -106,7 +102,7 @@ export async function getClients(
     company: string;
     contactName: string | null;
     phone: string;
-    stage: LeadStageInfo | null;
+    stage: LeadStageInfo;
     assignedManagerId: string;
     assignedManager: { id: string; name: string };
     orders: ClientOrderRow[];
@@ -141,9 +137,12 @@ export async function getClients(
       if (getOrderStatusMeta(status).active) active++;
       if (!last || o.createdAt > last) last = o.createdAt;
       if (status === "CANCELLED") continue;
-      turnover += o.clientRate ?? 0;
-      if (o.clientRate != null && o.carrierRate != null) {
-        margin += o.clientRate - o.carrierRate;
+      // Суммы — в копейках (точно).
+      const client = moneyOrNull(o.clientRate);
+      const carrier = moneyOrNull(o.carrierRate);
+      turnover += toKopecks(client ?? 0);
+      if (client != null && carrier != null) {
+        margin += toKopecks(client) - toKopecks(carrier);
       }
     }
     return {
@@ -156,8 +155,8 @@ export async function getClients(
       phone: l.phone,
       ordersCount: l.orders.length,
       activeOrdersCount: active,
-      turnover,
-      margin,
+      turnover: fromKopecks(turnover),
+      margin: fromKopecks(margin),
       lastOrderAt: last ? last.toISOString() : null,
     };
   });

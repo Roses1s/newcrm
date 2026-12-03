@@ -20,10 +20,20 @@ function cleanFileName(name: string): string {
   return (clean || "файл").slice(0, 200);
 }
 
-/** Неотправленные файлы старше суток удаляем (загрузили, но не нажали «Лог»). */
+/** Как часто искать брошенные файлы (не при каждой загрузке). */
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+let lastCleanupAt = 0;
+
+/**
+ * Неотправленные файлы старше суток удаляем (загрузили, но не нажали «Лог»).
+ * Запускается после загрузки файла, но не чаще раза в час.
+ */
 async function cleanupStale() {
+  const now = Date.now();
+  if (now - lastCleanupAt < CLEANUP_INTERVAL_MS) return;
+  lastCleanupAt = now;
   const stale = await prisma.attachment.findMany({
-    where: { commentId: null, createdAt: { lt: new Date(Date.now() - 24 * 3600 * 1000) } },
+    where: { commentId: null, createdAt: { lt: new Date(now - 24 * 3600 * 1000) } },
     select: { id: true },
     take: 100,
   });

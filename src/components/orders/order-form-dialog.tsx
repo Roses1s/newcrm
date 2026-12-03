@@ -15,8 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ORDER_STATUSES, VEHICLE_TYPES } from "@/lib/constants";
-import { parseNumberInput, splitRoute } from "@/lib/order-filters";
-import { formatMoney } from "@/lib/utils";
+import { parseNumberInput } from "@/lib/order-filters";
+import { formatMoney, subtractMoney } from "@/lib/utils";
 import { createOrder, updateOrder } from "@/actions/orders";
 import type { LeadOption, OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
@@ -74,18 +74,13 @@ function OrderFormInner({
 }) {
   const options = useMemo(() => leadOptions ?? [], [leadOptions]);
   const [leadId, setLeadId] = useState(lead?.id ?? "");
-  const initialRoute = splitRoute(lead?.route);
 
   const [status, setStatus] = useState<OrderStatus>(order?.status ?? "NEW");
-  const [loadingAddress, setLoadingAddress] = useState(
-    order?.loadingAddress ?? initialRoute.from,
-  );
-  const [unloadingAddress, setUnloadingAddress] = useState(
-    order?.unloadingAddress ?? initialRoute.to,
-  );
+  const [loadingAddress, setLoadingAddress] = useState(order?.loadingAddress ?? "");
+  const [unloadingAddress, setUnloadingAddress] = useState(order?.unloadingAddress ?? "");
   const [loadingDate, setLoadingDate] = useState(order?.loadingDate ?? "");
   const [unloadingDate, setUnloadingDate] = useState(order?.unloadingDate ?? "");
-  const [cargo, setCargo] = useState(order?.cargo ?? lead?.cargoType ?? "");
+  const [cargo, setCargo] = useState(order?.cargo ?? "");
   const [weightTons, setWeightTons] = useState(str(order?.weightTons));
   const [volumeM3, setVolumeM3] = useState(str(order?.volumeM3));
   const [vehicleType, setVehicleType] = useState(order?.vehicleType ?? "");
@@ -103,22 +98,15 @@ function OrderFormInner({
   const pickLead = mode === "create" && !lead;
   const selectedLead = lead ?? options.find((l) => l.id === leadId);
 
-  // При выборе лида из списка — подставляем маршрут и груз, если поля ещё пустые.
   function onPickLead(id: string) {
     setLeadId(id);
-    const picked = options.find((l) => l.id === id);
-    if (!picked) return;
-    const route = splitRoute(picked.route);
-    if (!loadingAddress.trim()) setLoadingAddress(route.from);
-    if (!unloadingAddress.trim()) setUnloadingAddress(route.to);
-    if (!cargo.trim() && picked.cargoType) setCargo(picked.cargoType);
   }
 
   const clientNum = parseNumberInput(clientRate);
   const carrierNum = parseNumberInput(carrierRate);
   const margin =
     clientNum != null && carrierNum != null && !Number.isNaN(clientNum) && !Number.isNaN(carrierNum)
-      ? clientNum - carrierNum
+      ? subtractMoney(clientNum, carrierNum)
       : null;
 
   function submit(e: React.FormEvent) {

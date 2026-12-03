@@ -11,7 +11,7 @@ import {
   logStageChanges,
   toSnapshot,
 } from "@/lib/lead-events";
-import { NOTE_INCLUDE, toNoteItem } from "@/lib/lead-feed";
+import { getLeadFeed, NOTE_INCLUDE, parseFeedCursor, toNoteItem } from "@/lib/lead-feed";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
 import { isForeignKeyViolation } from "@/lib/prisma-errors";
@@ -151,7 +151,7 @@ export async function reorderLeads(
       }
       updates.push({ id: lead.id, stageId: target.id, position: index });
       if (target.id !== lead.stageId) {
-        moved.push({ leadId: lead.id, from: lead.stage?.name ?? "—", to: target.name });
+        moved.push({ leadId: lead.id, from: lead.stage.name, to: target.name });
       }
     }
   }
@@ -178,6 +178,30 @@ export async function reorderLeads(
  * Добавляет примечание («Лог») в чаттер лида: текст и/или ранее загруженные
  * файлы (см. POST /api/leads/<id>/attachments).
  */
+/** Следующая страница ленты лида (кнопка «Показать ещё»). */
+export async function loadMoreFeed(
+  leadId: string,
+  before: unknown,
+): Promise<{ ok: boolean; error?: string; items?: FeedItem[]; hasMore?: boolean }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const cursor = parseFeedCursor(before);
+  if (!cursor) return { ok: false, error: "Некорректный запрос" };
+
+  const lead = await prisma.lead.findUnique({
+    where: { id: typeof leadId === "string" ? leadId : "" },
+    select: { id: true, assignedManagerId: true },
+  });
+  if (!lead) return { ok: false, error: "Лид не найден" };
+  if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
+    return { ok: false, error: "Нет доступа к этому лиду" };
+  }
+
+  const page = await getLeadFeed(lead.id, cursor);
+  return { ok: true, ...page };
+}
+
 export async function addComment(
   leadId: string,
   text: string,
@@ -513,7 +537,7 @@ export async function setLeadStage(
   await prisma.$transaction(async (tx) => {
     await tx.lead.update({ where: { id }, data: { stageId: stage.id, position } });
     await logStageChanges(tx, session.userId, [
-      { leadId: id, from: existing.stage?.name ?? "—", to: stage.name },
+      { leadId: id, from: existing.stage.name, to: stage.name },
     ]);
   });
   revalidateLead(id);

@@ -1,5 +1,5 @@
-// Общая логика этапов воронки: используется приложением (src/), скриптом
-// переноса данных (prisma/migrate-stages.ts) и сидом. Без алиасов «@/…».
+// Общая логика этапов воронки: используется приложением (src/) и сидом.
+// Без алиасов «@/…».
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -29,9 +29,6 @@ export const DEFAULT_STAGES: { name: string; color: string }[] = [
   { name: "Ждем заявку", color: "emerald" },
 ];
 
-/** Старые значения enum LeadStage → индекс в DEFAULT_STAGES. */
-const LEGACY_ORDER = ["NEW", "CALLBACK", "LPR", "POTENTIAL", "LEFT", "WAITING"];
-
 export interface StageRow {
   id: string;
   name: string;
@@ -48,50 +45,25 @@ export function normStageName(name: string): string {
 }
 
 /**
- * Гарантирует, что у менеджера есть этапы (если нет — создаёт стандартные),
- * и переносит его лиды без этапа (старые данные) в соответствующие этапы.
+ * Гарантирует, что у менеджера есть этапы (если нет — создаёт стандартные).
  * Возвращает этапы по порядку.
  */
 export async function ensureManagerStages(db: Db, managerId: string): Promise<StageRow[]> {
-  let stages = await db.stage.findMany({
+  const stages = await db.stage.findMany({
     where: { ownerId: managerId },
     orderBy: { position: "asc" },
     select: STAGE_SELECT,
   });
-  if (stages.length === 0) {
-    await db.stage.createMany({
-      data: DEFAULT_STAGES.map((s, i) => ({ ownerId: managerId, name: s.name, color: s.color, position: i })),
-      skipDuplicates: true,
-    });
-    stages = await db.stage.findMany({
-      where: { ownerId: managerId },
-      orderBy: { position: "asc" },
-      select: STAGE_SELECT,
-    });
-  }
-
-  const orphans = await db.lead.findMany({
-    where: { assignedManagerId: managerId, stageId: null },
-    select: { id: true, legacyStage: true },
+  if (stages.length > 0) return stages;
+  await db.stage.createMany({
+    data: DEFAULT_STAGES.map((s, i) => ({ ownerId: managerId, name: s.name, color: s.color, position: i })),
+    skipDuplicates: true,
   });
-  if (orphans.length > 0) {
-    const byTarget = new Map<string, string[]>();
-    for (const lead of orphans) {
-      const idx = lead.legacyStage ? LEGACY_ORDER.indexOf(lead.legacyStage) : 0;
-      const defaultName = DEFAULT_STAGES[idx]?.name;
-      const target =
-        stages.find((s) => defaultName && normStageName(s.name) === normStageName(defaultName)) ??
-        stages[Math.min(Math.max(idx, 0), stages.length - 1)] ??
-        stages[0];
-      const list = byTarget.get(target.id) ?? [];
-      list.push(lead.id);
-      byTarget.set(target.id, list);
-    }
-    for (const [stageId, ids] of byTarget) {
-      await db.lead.updateMany({ where: { id: { in: ids } }, data: { stageId } });
-    }
-  }
-  return stages;
+  return db.stage.findMany({
+    where: { ownerId: managerId },
+    orderBy: { position: "asc" },
+    select: STAGE_SELECT,
+  });
 }
 
 /** Подбор этапа у нового владельца: то же название → та же позиция → первый. */

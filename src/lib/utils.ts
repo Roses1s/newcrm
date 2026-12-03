@@ -27,9 +27,28 @@ export function formatDate(iso: string): string {
   }
 }
 
-/** Форматирует число как сумму в рублях (без копеек). */
+/** Форматирует сумму в рублях: «145 000», с копейками — «1 234,5». */
 export function formatMoney(amount: number): string {
-  return new Intl.NumberFormat("ru-RU").format(amount);
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(amount);
+}
+
+// --- Деньги -----------------------------------------------------------------
+// Ставки хранятся в БД как DECIMAL(12,2). В расчётах суммы складываются
+// в копейках (целые числа), чтобы не было ошибок вида 0,1 + 0,2 = 0,30000000000000004.
+
+/** Рубли → копейки (целое число). */
+export function toKopecks(rub: number): number {
+  return Math.round(rub * 100);
+}
+
+/** Копейки → рубли. */
+export function fromKopecks(kop: number): number {
+  return kop / 100;
+}
+
+/** Точная разность двух сумм в рублях. */
+export function subtractMoney(a: number, b: number): number {
+  return fromKopecks(toKopecks(a) - toKopecks(b));
 }
 
 /** Дата без времени: "2026-12-03" → "03.12.2026". */
@@ -45,5 +64,5 @@ export function orderMargin(o: {
   carrierRate: number | null;
 }): number | null {
   if (o.clientRate == null || o.carrierRate == null) return null;
-  return o.clientRate - o.carrierRate;
+  return subtractMoney(o.clientRate, o.carrierRate);
 }

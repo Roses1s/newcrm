@@ -37,7 +37,7 @@ export function toSnapshot(l: {
   phone: string;
   priority: number;
   nextCallDate: Date | null;
-  stage: { name: string } | null;
+  stage: { name: string };
   assignedManager: { name: string };
 }): LeadSnapshot {
   return {
@@ -46,7 +46,7 @@ export function toSnapshot(l: {
     phone: l.phone,
     priority: l.priority,
     nextCallDate: l.nextCallDate,
-    stageName: l.stage?.name ?? "",
+    stageName: l.stage.name,
     managerName: l.assignedManager.name,
   };
 }

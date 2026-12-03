@@ -74,14 +74,22 @@ async function verifyToken(token: string): Promise<TokenPayload | null> {
 }
 
 /**
- * Флаг Secure ставим, только если запрос пришёл по HTTPS (Nginx передаёт
- * X-Forwarded-Proto). Иначе при работе по HTTP (SKIP_SSL=1, проверка по IP)
- * браузер не сохранит cookie и вход будет невозможен.
+ * Нужен ли cookie сессии флаг Secure (передавать только по HTTPS).
+ *
+ *  • Разработка (`next dev`) — нет: localhost работает по HTTP.
+ *  • Продакшн за Nginx — по заголовку X-Forwarded-Proto, который Nginx
+ *    выставляет всегда (`proxy_set_header X-Forwarded-Proto $scheme`):
+ *    «https» → да, «http» → нет (сайт открыт по IP без сертификата,
+ *    SKIP_SSL=1 — иначе браузер не сохранит cookie и войти будет нельзя).
+ *  • Продакшн без заголовка (запрос пришёл в обход Nginx, например на
+ *    127.0.0.1:3000) — да: по умолчанию выбираем более безопасный вариант.
  */
 async function isHttpsRequest(): Promise<boolean> {
   if (process.env.NODE_ENV !== "production") return false;
   const proto = (await headers()).get("x-forwarded-proto");
-  return proto ? proto.split(",")[0].trim() === "https" : true;
+  if (!proto) return true;
+  // За несколькими прокси заголовок может быть списком — важен первый.
+  return proto.split(",")[0].trim().toLowerCase() === "https";
 }
 
 export async function createSessionCookie(payload: { userId: string; sv: number }) {

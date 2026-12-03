@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { addComment, deleteFeedItem } from "@/actions/leads";
+import { addComment, deleteFeedItem, loadMoreFeed } from "@/actions/leads";
+import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 
@@ -137,12 +138,15 @@ type Upload = {
 export function LeadChatter({
   leadId,
   initialItems,
+  initialHasMore = false,
   currentUser,
   isAdmin = false,
   className,
 }: {
   leadId: string;
   initialItems: FeedItem[];
+  /** Есть ли записи старше загруженных (кнопка «Показать ещё»). */
+  initialHasMore?: boolean;
   currentUser: { id: string; name: string };
   /** Администратор может удалять любые записи. */
   isAdmin?: boolean;
@@ -150,6 +154,11 @@ export function LeadChatter({
 }) {
   // Новые записи, добавленные в этой вкладке (до обновления данных страницы).
   const [local, setLocal] = useState<FeedItem[]>([]);
+  // Более старые записи, подгруженные кнопкой «Показать ещё».
+  const [older, setOlder] = useState<FeedItem[]>([]);
+  const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   // Удалённые в этой вкладке записи.
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
   const [text, setText] = useState("");
@@ -180,13 +189,34 @@ export function LeadChatter({
   const items = useMemo(() => {
     const seen = new Set<string>();
     const all: FeedItem[] = [];
-    for (const it of [...local, ...initialItems]) {
+    for (const it of [...local, ...initialItems, ...older]) {
       if (seen.has(it.id) || removed.has(it.id)) continue;
       seen.add(it.id);
       all.push(it);
     }
-    return all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-  }, [local, initialItems, removed]);
+    return all.sort(compareFeedItems);
+  }, [local, initialItems, older, removed]);
+
+  // Есть ли ещё не загруженные записи (после подгрузки — по ответу сервера).
+  const hasMore = olderHasMore ?? initialHasMore;
+
+  async function loadMore() {
+    // Курсор — самая старая из загруженных с сервера записей.
+    const loaded = [...initialItems, ...older].sort(compareFeedItems);
+    const oldest = loaded[loaded.length - 1];
+    if (!oldest || loadingMore) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    const res = await safe(loadMoreFeed)(leadId, { createdAt: oldest.createdAt, id: oldest.id });
+    setLoadingMore(false);
+    if (!res.ok || !res.items) {
+      setMoreError(res.error ?? "Не удалось загрузить записи");
+      return;
+    }
+    const more = res.items;
+    setOlder((prev) => [...prev, ...more]);
+    setOlderHasMore(res.hasMore ?? false);
+  }
 
   async function removeItem(item: FeedItem): Promise<string | null> {
     const res = await safe(deleteFeedItem)(leadId, item.kind, item.id);
@@ -541,6 +571,21 @@ export function LeadChatter({
             </div>
           </section>
         ))}
+
+        {hasMore && (
+          <div className="mt-4 flex flex-col items-center gap-1">
+            {(query.trim() !== "" || onlyFiles) && (
+              <p className="text-xs text-muted-foreground">
+                Поиск идёт по загруженным записям — загрузите более старые.
+              </p>
+            )}
+            <Button type="button" variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
+              Показать ещё
+            </Button>
+            {moreError && <p className="text-xs text-destructive">{moreError}</p>}
+          </div>
+        )}
       </div>
     </Card>
   );

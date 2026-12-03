@@ -1,17 +1,17 @@
-import { PrismaClient, Role, LeadStage, OrderStatus } from "@prisma/client";
+import { PrismaClient, Role, OrderStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { ensureManagerStages } from "./stages-core";
 
 const prisma = new PrismaClient();
 
-const STAGES = [
-  LeadStage.NEW,
-  LeadStage.CALLBACK,
-  LeadStage.LPR,
-  LeadStage.POTENTIAL,
-  LeadStage.LEFT,
-  LeadStage.WAITING,
-] as const;
+// Индексы стандартных этапов (DEFAULT_STAGES в stages-core.ts).
+const NEW = 0;
+const CALLBACK = 1;
+const LPR = 2;
+const POTENTIAL = 3;
+const LEFT = 4;
+const WAITING = 5;
+const STAGE_COUNT = 6;
 
 async function main() {
   console.log("🌱 Запуск seed-скрипта CRM «Детроид»...");
@@ -68,11 +68,8 @@ async function main() {
     company: string;
     contactName?: string;
     phone: string;
-    dealAmount?: number;
-    stage: LeadStage;
-    route?: string;
-    cargoType?: string;
-    budget?: string;
+    /** Индекс стандартного этапа. */
+    stage: number;
     assignedManagerId: string;
     comments?: { text: string; authorId: string }[];
   };
@@ -82,11 +79,7 @@ async function main() {
       company: "ООО «ТрансЛогистик»",
       contactName: "Пётр Иванов",
       phone: "+7 (495) 111-22-33",
-      dealAmount: 250000,
-      stage: LeadStage.NEW,
-      route: "Москва → Казань",
-      cargoType: "Палетированный груз",
-      budget: "до 300 000 ₽",
+      stage: NEW,
       assignedManagerId: manager1.id,
       comments: [
         { text: "Первичный звонок: интересуются регулярные перевозки.", authorId: manager1.id },
@@ -96,22 +89,14 @@ async function main() {
       company: "ИП Кузнецов",
       contactName: "Сергей Кузнецов",
       phone: "+7 (903) 555-12-34",
-      dealAmount: 80000,
-      stage: LeadStage.NEW,
-      route: "СПб → Великий Новгород",
-      cargoType: "Сборный груз",
-      budget: "от 70 000 ₽",
+      stage: NEW,
       assignedManagerId: manager2.id,
     },
     {
       company: "ООО «Сибирь-Авто»",
       contactName: "Ольга Петрова",
       phone: "+7 (383) 222-33-44",
-      dealAmount: 420000,
-      stage: LeadStage.CALLBACK,
-      route: "Новосибирск → Екатеринбург",
-      cargoType: "Автозапчасти",
-      budget: "договорной",
+      stage: CALLBACK,
       assignedManagerId: manager1.id,
       comments: [
         { text: "Не дозвонились, перезвонить во вторник после 14:00.", authorId: manager1.id },
@@ -121,10 +106,7 @@ async function main() {
       company: "ЗАО «АгроТрейд»",
       contactName: "Михаил Сидоров",
       phone: "+7 (846) 777-88-99",
-      stage: LeadStage.LPR,
-      route: "Самара → Ростов-на-Дону",
-      cargoType: "Зерно (навал)",
-      budget: "уточняется",
+      stage: LPR,
       assignedManagerId: manager2.id,
       comments: [
         { text: "Вышли на ЛПР — коммерческий директор.", authorId: manager2.id },
@@ -135,21 +117,14 @@ async function main() {
       company: "ООО «ТехноИмпорт»",
       contactName: "Наталья Власова",
       phone: "+7 (495) 333-44-55",
-      dealAmount: 1500000,
-      stage: LeadStage.POTENTIAL,
-      route: "Москва → Владивосток",
-      cargoType: "Оборудование",
-      budget: "1.5 млн ₽",
+      stage: POTENTIAL,
       assignedManagerId: manager1.id,
     },
     {
       company: "ИП Гребнев",
       contactName: "Антон Гребнев",
       phone: "+7 (912) 444-55-66",
-      dealAmount: 60000,
-      stage: LeadStage.LEFT,
-      route: "Челябинск → Уфа",
-      cargoType: "Мебель",
+      stage: LEFT,
       assignedManagerId: manager2.id,
       comments: [
         { text: "Клиент уехал к конкуренту — цена выше рынка.", authorId: manager2.id },
@@ -159,11 +134,7 @@ async function main() {
       company: "ООО «ФудМаркет»",
       contactName: "Екатерина Зайцева",
       phone: "+7 (495) 666-77-88",
-      dealAmount: 320000,
-      stage: LeadStage.WAITING,
-      route: "Москва → Нижний Новгород",
-      cargoType: "Продукты питания (рефрижератор)",
-      budget: "300 000+ ₽",
+      stage: WAITING,
       assignedManagerId: manager1.id,
       comments: [
         { text: "Ждём заявку на следующую неделю.", authorId: manager1.id },
@@ -173,11 +144,7 @@ async function main() {
       company: "ООО «СтройГрупп»",
       contactName: "Виктор Лебедев",
       phone: "+7 (495) 999-00-11",
-      dealAmount: 540000,
-      stage: LeadStage.CALLBACK,
-      route: "Москва → Калуга",
-      cargoType: "Стройматериалы",
-      budget: "500 000 ₽",
+      stage: CALLBACK,
       assignedManagerId: manager2.id,
     },
   ];
@@ -196,13 +163,12 @@ async function main() {
   };
 
   // Создаём лиды и выставляем позицию внутри каждой колонки
-  for (const stage of STAGES) {
-    const inStage = leads.filter((l) => l.stage === stage);
-    const stageIndex = STAGES.indexOf(stage);
+  for (let stageIndex = 0; stageIndex < STAGE_COUNT; stageIndex++) {
+    const inStage = leads.filter((l) => l.stage === stageIndex);
     const counters: Record<string, number> = {};
     for (const l of inStage) {
-      const { comments, stage: _legacy, ...leadData } = l;
-      void _legacy;
+      const { comments, stage: _stage, ...leadData } = l;
+      void _stage;
       const position = (counters[l.assignedManagerId] = (counters[l.assignedManagerId] ?? -1) + 1);
       const created = await prisma.lead.create({
         data: {

@@ -67,7 +67,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       ...(type === "application/pdf"
         ? {}
         : { "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }),
-      "Cache-Control": "private, max-age=3600",
+      // Не кэшируем: после потери доступа (лид передан другому менеджеру,
+      // файл удалён) браузер не должен открывать файл из своего кэша.
+      "Cache-Control": "private, no-store",
     },
   });
 }

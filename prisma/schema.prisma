@@ -20,18 +20,6 @@ enum Role {
   MANAGER
 }
 
-/// Этапы воронки лида (колонки канбан-доски)
-/// Устаревший фиксированный список этапов (до Этапа 8). Остался только для
-/// переноса старых данных в таблицу Stage — в коде не используется.
-enum LeadStage {
-  NEW       // Новый
-  CALLBACK  // Перезвонить
-  LPR       // Вышел на ЛПР
-  POTENTIAL // Потенциальный
-  LEFT      // Уехали
-  WAITING   // Ждем заявку
-}
-
 /// Статусы заявки на перевозку
 enum OrderStatus {
   NEW        // Новая
@@ -99,19 +87,12 @@ model Lead {
   company   String // Название компании или ФИО клиента
   contactName String? // ФИО контактного лица
   phone     String
-  dealAmount Float? // Сумма сделки (если есть)
   /// Этап воронки (из этапов ответственного менеджера).
-  /// null только у старых записей до переноса (prisma/migrate-stages.ts).
-  stageId   String?
-  stage     Stage?   @relation(fields: [stageId], references: [id], onDelete: Restrict)
-  /// Устаревшее поле этапа (до Этапа 8) — только для переноса данных
-  legacyStage LeadStage? @map("stage")
+  stageId   String
+  stage     Stage    @relation(fields: [stageId], references: [id], onDelete: Restrict)
   position  Int      @default(0) // Порядок в колонке (для Drag-and-Drop)
   /// Приоритет: 0–3 звезды
   priority  Int      @default(0)
-  route     String?  // Маршрут перевозки
-  cargoType String?  // Тип груза
-  budget    String?  // Бюджет (текстом, т.к. может быть договорным)
   nextCallDate DateTime? @db.Date // Дата следующего звонка
 
   assignedManagerId String
@@ -225,9 +206,10 @@ model Order {
   volumeM3    Float?  // Объём, м³
   vehicleType String? // Тип ТС (тент, реф, ...)
 
-  // Финансы (маржа = clientRate − carrierRate)
-  clientRate  Float? // Ставка клиента, ₽
-  carrierRate Float? // Ставка перевозчика, ₽
+  // Финансы (маржа = clientRate − carrierRate). Точный денежный тип:
+  // рубли и копейки без ошибок округления.
+  clientRate  Decimal? @db.Decimal(12, 2) // Ставка клиента, ₽
+  carrierRate Decimal? @db.Decimal(12, 2) // Ставка перевозчика, ₽
 
   // Исполнитель
   carrierName  String? // Перевозчик

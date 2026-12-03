@@ -80,8 +80,6 @@ export default async function LeadPage({
     company: lead.company,
     contactName: lead.contactName,
     phone: lead.phone,
-    route: lead.route,
-    cargoType: lead.cargoType,
     managerName: lead.assignedManager.name,
   };
 
@@ -156,7 +154,8 @@ export default async function LeadPage({
         {/* Справа: чаттер */}
         <LeadChatter
           leadId={lead.id}
-          initialItems={feed}
+          initialItems={feed.items}
+          initialHasMore={feed.hasMore}
           currentUser={{ id: session.userId, name: session.name }}
           isAdmin={isAdmin}
           className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[600px]"

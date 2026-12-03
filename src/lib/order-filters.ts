@@ -1,5 +1,5 @@
 import { getOrderStatusMeta } from "@/lib/constants";
-import { orderMargin } from "@/lib/utils";
+import { fromKopecks, orderMargin, toKopecks } from "@/lib/utils";
 import type { OrderDTO, OrderStatus } from "@/lib/types";
 
 /** «all» — все, «active» — в работе (не оплачены и не отменены), либо конкретный статус. */
@@ -92,22 +92,15 @@ export interface OrderTotals {
 }
 
 export function computeTotals(orders: OrderDTO[]): OrderTotals {
+  // Считаем в копейках — без ошибок округления.
   let turnover = 0;
   let margin = 0;
   for (const o of orders) {
     if (o.status === "CANCELLED") continue;
-    turnover += o.clientRate ?? 0;
-    margin += orderMargin(o) ?? 0;
+    turnover += toKopecks(o.clientRate ?? 0);
+    margin += toKopecks(orderMargin(o) ?? 0);
   }
-  return { count: orders.length, turnover, margin };
-}
-
-/** Делит маршрут лида «Москва → Казань» на «откуда» и «куда» (для автозаполнения). */
-export function splitRoute(route: string | null | undefined): { from: string; to: string } {
-  if (!route) return { from: "", to: "" };
-  const parts = route.split(/\s*(?:→|->|—|–|\s-\s)\s*/).filter(Boolean);
-  if (parts.length >= 2) return { from: parts[0], to: parts[parts.length - 1] };
-  return { from: route.trim(), to: "" };
+  return { count: orders.length, turnover: fromKopecks(turnover), margin: fromKopecks(margin) };
 }
 
 /** Число из поля ввода: «250 000», «1,5». Пусто — null, мусор — NaN. */

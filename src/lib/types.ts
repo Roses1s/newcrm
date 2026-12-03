@@ -56,14 +56,10 @@ export interface LeadDTO {
   company: string;
   contactName: string | null;
   phone: string;
-  dealAmount: number | null;
   stage: LeadStageInfo;
   position: number;
   /** Приоритет 0–3 (звёзды). */
   priority: number;
-  route: string | null;
-  cargoType: string | null;
-  budget: string | null;
   /** Дата следующего звонка «YYYY-MM-DD» или null. */
   nextCallDate: string | null;
   assignedManager: UserSummary;
@@ -200,8 +196,6 @@ export interface LeadOption {
   company: string;
   contactName: string | null;
   phone: string;
-  route: string | null;
-  cargoType: string | null;
   managerName: string;
 }
 
@@ -213,7 +207,7 @@ export interface LeadOption {
 export interface ClientRow {
   id: string;
   company: string;
-  stage: LeadStageInfo | null;
+  stage: LeadStageInfo;
   manager: { id: string; name: string };
   /** Свой клиент (или пользователь — Admin): можно открыть карточку. */
   canOpen: boolean;

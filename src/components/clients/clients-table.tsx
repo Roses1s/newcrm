@@ -181,7 +181,7 @@ export function ClientsTable({
             </thead>
             <tbody>
               {visible.map((c) => {
-                const stage = { dot: stageDot(c.stage?.color), label: c.stage?.name ?? "—" };
+                const stage = { dot: stageDot(c.stage.color), label: c.stage.name };
                 const locked = !c.canOpen;
                 return (
                   <tr

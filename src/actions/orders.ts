@@ -17,6 +17,7 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 const MAX_TEXT = 300;
 const MAX_COMMENT = 2000;
+// Ставки — DECIMAL(12,2) в БД (до 9 999 999 999,99), храним с копейками.
 const MAX_MONEY = 1_000_000_000;
 const ORDER_GONE = "Заявка не найдена — возможно, её уже удалили";
 
@@ -53,14 +54,15 @@ function text(value: unknown, label: string, max = MAX_TEXT): string | null {
   return clean || null;
 }
 
-function num(value: unknown, label: string, max: number): number | null {
+function num(value: unknown, label: string, max: number, decimals = 3): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n) || n < 0) {
     throw new InputError(`«${label}» — укажите неотрицательное число`);
   }
   if (n > max) throw new InputError(`«${label}» — слишком большое значение`);
-  return Math.round(n * 1000) / 1000;
+  const k = 10 ** decimals;
+  return Math.round(n * k) / k;
 }
 
 function date(value: unknown, label: string): Date | null {
@@ -102,8 +104,8 @@ function parseOrderInput(input: OrderInput): OrderData {
     weightTons: num(input.weightTons, "Вес, т", 100_000),
     volumeM3: num(input.volumeM3, "Объём, м³", 100_000),
     vehicleType: text(input.vehicleType, "Тип ТС"),
-    clientRate: num(input.clientRate, "Ставка клиента", MAX_MONEY),
-    carrierRate: num(input.carrierRate, "Ставка перевозчика", MAX_MONEY),
+    clientRate: num(input.clientRate, "Ставка клиента", MAX_MONEY, 2),
+    carrierRate: num(input.carrierRate, "Ставка перевозчика", MAX_MONEY, 2),
     carrierName: text(input.carrierName, "Перевозчик"),
     driverName: text(input.driverName, "Водитель"),
     driverPhone: text(input.driverPhone, "Телефон водителя", 50),

@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/db";
 import { authorOrDeleted } from "@/lib/mappers";
+import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedItem, FieldChange } from "@/lib/types";
 
 export const ATTACHMENT_SELECT = {
@@ -58,11 +59,49 @@ function parseChanges(value: unknown): FieldChange[] {
     }));
 }
 
-/** Лента лида, новые записи сверху. */
-export async function getLeadFeed(leadId: string): Promise<FeedItem[]> {
+/** Сколько записей ленты загружается за раз. */
+export const FEED_PAGE_SIZE = 50;
+
+/** Курсор ленты — самая старая из уже загруженных записей. */
+export interface FeedCursor {
+  createdAt: string;
+  id: string;
+}
+
+/** Проверка курсора, пришедшего от клиента. */
+export function parseFeedCursor(value: unknown): FeedCursor | null {
+  if (!value || typeof value !== "object") return null;
+  const { createdAt, id } = value as Record<string, unknown>;
+  if (typeof createdAt !== "string" || typeof id !== "string" || id.length > 100) return null;
+  if (Number.isNaN(Date.parse(createdAt))) return null;
+  return { createdAt, id };
+}
+
+/**
+ * Страница ленты лида, новые записи сверху: последние FEED_PAGE_SIZE записей
+ * (примечания и история вместе) или записи старше курсора.
+ */
+export async function getLeadFeed(
+  leadId: string,
+  before: FeedCursor | null = null,
+): Promise<{ items: FeedItem[]; hasMore: boolean }> {
+  // Записи «старше курсора» с учётом одинакового времени (сравнение по id).
+  const older = before
+    ? {
+        OR: [
+          { createdAt: { lt: new Date(before.createdAt) } },
+          { createdAt: new Date(before.createdAt), id: { lt: before.id } },
+        ],
+      }
+    : {};
+  const page = {
+    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+    // +1 — чтобы понять, есть ли записи дальше.
+    take: FEED_PAGE_SIZE + 1,
+  };
   const [comments, events] = await Promise.all([
-    prisma.comment.findMany({ where: { leadId }, include: NOTE_INCLUDE }),
-    prisma.leadEvent.findMany({ where: { leadId }, include: { author: AUTHOR } }),
+    prisma.comment.findMany({ where: { leadId, ...older }, include: NOTE_INCLUDE, ...page }),
+    prisma.leadEvent.findMany({ where: { leadId, ...older }, include: { author: AUTHOR }, ...page }),
   ]);
 
   const items: FeedItem[] = [
@@ -78,5 +117,6 @@ export async function getLeadFeed(leadId: string): Promise<FeedItem[]> {
       }),
     ),
   ];
-  return items.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  items.sort(compareFeedItems);
+  return { items: items.slice(0, FEED_PAGE_SIZE), hasMore: items.length > FEED_PAGE_SIZE };
 }

@@ -36,13 +36,9 @@ export type LeadWithRelations = {
   company: string;
   contactName: string | null;
   phone: string;
-  dealAmount: number | null;
-  stage: { id: string; name: string; color: string } | null;
+  stage: { id: string; name: string; color: string };
   position: number;
   priority?: number;
-  route: string | null;
-  cargoType: string | null;
-  budget: string | null;
   nextCallDate?: Date | string | null;
   assignedManager: UserSummary;
   _count?: { orders: number };
@@ -59,6 +55,12 @@ export function authorOrDeleted(
   return { id: null, name: `${savedName || "Сотрудник"} (удалён)` };
 }
 
+/** DECIMAL(12,2) из БД (Prisma.Decimal) → число рублей с копейками. */
+export function moneyOrNull(value: { toString(): string } | number | null | undefined): number | null {
+  if (value == null) return null;
+  return typeof value === "number" ? value : Number(value.toString());
+}
+
 function iso(value: Date | string): string {
   return typeof value === "string" ? value : new Date(value).toISOString();
 }
@@ -69,14 +71,9 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     company: l.company,
     contactName: l.contactName,
     phone: l.phone,
-    dealAmount: l.dealAmount,
-    // Этап есть всегда (prisma/migrate-stages.ts), заглушка — на всякий случай.
-    stage: l.stage ?? { id: "", name: "Без этапа", color: "slate" },
+    stage: l.stage,
     position: l.position,
     priority: l.priority ?? 0,
-    route: l.route,
-    cargoType: l.cargoType,
-    budget: l.budget,
     nextCallDate: day(l.nextCallDate ?? null),
     assignedManager: l.assignedManager,
     ordersCount: l._count?.orders ?? 0,
@@ -107,8 +104,9 @@ export type OrderWithRelations = {
   weightTons: number | null;
   volumeM3: number | null;
   vehicleType: string | null;
-  clientRate: number | null;
-  carrierRate: number | null;
+  /** DECIMAL из БД (Prisma.Decimal). */
+  clientRate: { toString(): string } | number | null;
+  carrierRate: { toString(): string } | number | null;
   carrierName: string | null;
   driverName: string | null;
   driverPhone: string | null;
@@ -146,8 +144,8 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     weightTons: o.weightTons,
     volumeM3: o.volumeM3,
     vehicleType: o.vehicleType,
-    clientRate: o.clientRate,
-    carrierRate: o.carrierRate,
+    clientRate: moneyOrNull(o.clientRate),
+    carrierRate: moneyOrNull(o.carrierRate),
     carrierName: o.carrierName,
     driverName: o.driverName,
     driverPhone: o.driverPhone,

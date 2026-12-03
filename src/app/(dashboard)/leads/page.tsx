@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
-import { ensureManagerStages, getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
+import { getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
 import type { BoardColumn, LeadDTO, ManagerOption, StageDTO } from "@/lib/types";
 
 // Всегда рендерим на сервере (данные зависят от сессии и фильтра).
@@ -26,14 +26,6 @@ export default async function LeadsPage({
     filterManagerId && filterManagerId !== "all"
       ? { assignedManagerId: filterManagerId }
       : {};
-
-  // Лиды без этапа (старые данные до переноса) — раскладываем по этапам.
-  const orphanOwners = await prisma.lead.findMany({
-    where: { stageId: null },
-    distinct: ["assignedManagerId"],
-    select: { assignedManagerId: true },
-  });
-  for (const o of orphanOwners) await ensureManagerStages(prisma, o.assignedManagerId);
 
   const raw = (await prisma.lead.findMany({
     where,

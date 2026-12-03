@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE } from "@/lib/auth";
+import { revokeCurrentSession, SESSION_COOKIE } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +8,10 @@ export const dynamic = "force-dynamic";
  * Используется, когда cookie формально валидна, но сессия отозвана
  * (пароль сменён, пользователь отключён), — иначе middleware вернул бы
  * пользователя со страницы входа обратно на /leads.
+ * Если токен ещё действует, он тоже отзывается — как при обычном выходе.
  */
-export function GET() {
+export async function GET() {
+  await revokeCurrentSession().catch((e) => console.error("Ошибка отзыва сессии:", e));
   // Относительный Location — чтобы не зависеть от хоста/протокола за Nginx.
   const res = new NextResponse(null, {
     status: 303,
