@@ -336,7 +336,7 @@ console.log('\n▶ Заявки и клиенты');
       items.includes('Транспортно-экспедиционное обслуживание') && items.includes('Заказчик') && items.includes('Перевозчик')
       && /value="132000"/.test(items) && /value="104000"/.test(items)
       && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
-      && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && ['НДС 22%', 'НДС 10%', 'НДС 7%', 'НДС 5%', 'НДС 0%', 'Без НДС'].every((x) => items.includes(`>${x}</option>`)),
+      && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && [...items.matchAll(/>(НДС \d+%|Без НДС)<\/option>/g)].map((m) => m[1]).slice(0, 6).join() === 'НДС 22%,Без НДС,НДС 10%,НДС 7%,НДС 5%,НДС 0%',
       items.slice(0, 300));
     check('расшифровки маржи нет (0.14.1) — только итог «Маржа»', !op.html.includes('data-order-calc') && !items.includes('Издержки компании') && !items.includes('Налоговый вычет'));
     const other = op.html.slice(op.html.indexOf('data-order-other'));
@@ -434,10 +434,17 @@ console.log('\n▶ Заявки и клиенты');
     const filt = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/lib/order-filters.ts'), 'utf8');
     check('поиск заявок учитывает города и номер прицепа', ['o.loadingCity', 'o.unloadingCity', 'o.trailerPlate'].every((x) => filt.includes(x)));
     o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван', loadingCity: 'Москва', unloadingCity: 'Тула', hasTrailer: false, trailerPlate: 'ВЕ 1234 50' }], { cookie: MGR1o, path: `/orders/${num}` });
-    check('снятие «Есть прицеп» очищает номер', o.data?.ok === true && o.data.order.hasTrailer === false && o.data.order.trailerPlate === null, JSON.stringify(o.data?.order));
+    check('снятие «Есть прицеп» номер не стирает (0.14.3)', o.data?.ok === true && o.data.order.hasTrailer === false && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
-    check('без прицепа — строки «Номер прицепа» нет', !html.includes('aria-label="Номер прицепа"') && /<input(?=[^>]*data-order-trailer)(?![^>]*checked="")[^>]*>/.test(html));
+    check('без прицепа — строки «Номер прицепа» нет', !html.includes('aria-label="Номер прицепа"') && !html.includes('ВЕ 1234 50') && /<input(?=[^>]*data-order-trailer)(?![^>]*checked="")[^>]*>/.test(html));
+    // Флажок снова (как на странице — без поля номера): номер возвращается.
+    const { trailerPlate: _tp, ...noPlate } = { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван', loadingCity: 'Москва', unloadingCity: 'Тула', trailerPlate: null };
+    o = await action('updateOrder', [created.id, { ...noPlate, hasTrailer: true }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('флажок «Есть прицеп» снова — номер на месте', o.data?.ok === true && o.data.order.hasTrailer === true && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
+    o = await action('updateOrder', [created.id, { ...noPlate, hasTrailer: true, trailerPlate: '' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('номер прицепа стирается только вручную', o.data?.ok === true && o.data.order.trailerPlate === null, JSON.stringify(o.data?.order));
+    await action('updateOrder', [created.id, { ...noPlate, hasTrailer: false }], { cookie: MGR1o, path: `/orders/${num}` });
 
     // Номер заявки меняется кликом по номеру в шапке.
     check('номер в шапке — кнопка изменения', /data-order-number[^>]*>№<!-- -->/.test(html) || /title="Изменить номер заявки"/.test(html));
@@ -1001,8 +1008,9 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
   check('у всех лидов есть этап своего менеджера', Number((await db.query(
     'select count(*) from "Lead" l left join "Stage" s on s.id=l."stageId" where s.id is null or s."ownerId"<>l."assignedManagerId"')).rows[0].count) === 0);
 
-  let p = await page('/leads', MGR1s);
-  check('менеджер: колонки из его этапов + «Добавить этап»', p.status === 200 && DEFAULTS.every((n) => p.html.includes(`data-stage-column="${n}"`)) && p.html.includes('Добавить этап'));
+  let p = await page('/leads', MGR1s + '; sidebar_state=open');
+  check('менеджер: колонки из его этапов + «Добавить этап»', p.status === 200 && DEFAULTS.every((n) => p.html.includes(`data-stage-column="${n}"`)) && p.html.includes('Добавить этап')
+    && p.html.includes('class="w-44 shrink-0 pt-1"'));
   check('кнопка «Создать лид» (h-8) и заголовок «Воронка лидов»', /<button[^>]*h-8[^>]*>.{0,400}Создать лид/s.test(p.html) && p.html.includes('>Воронка лидов</h1>'));
   check('плиток-показателей над доской нет (0.11.2)', !p.html.includes('data-board-kpi') && !p.html.includes('Лидов в работе'));
   check('карточка: звёзды, часы, аватар, тег менеджера', p.html.includes('aria-label="Приоритет: Высокий приоритет"') && p.html.includes('Звонок не запланирован')
@@ -1233,11 +1241,12 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.14.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.2'));
-p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
-check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
+check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
+p = await page('/leads', ADMIN + '; sidebar_state=open');
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.14.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.3'));
+check('шапка и страница — по ширине доски (0.14.3)', (p.html.match(/max-w-\[109rem\]/g) || []).length >= 2);
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
-p = await page('/leads', ADMIN);
+p = await page('/leads', ADMIN + '; sidebar_state=open');
 check('оформление v0.11: группы меню и профиль внизу меню', ['Продажи', 'Отчёты', 'Управление'].every((t) => p.html.includes(t)) && p.html.includes('aria-label="Меню профиля"'));
 check('акцент по умолчанию — лаванда', p.html.includes('data-accent="lavender"'));
 p = await page('/leads', ADMIN + '; crm-accent=emerald');

@@ -106,9 +106,9 @@ function trailer(has: unknown, plate: unknown): { hasTrailer?: boolean; trailerP
     return plate === undefined ? {} : { trailerPlate: text(plate, "Номер прицепа", 50) };
   }
   if (typeof has !== "boolean") throw new InputError("Некорректное поле «Прицеп»");
-  return has
-    ? { hasTrailer: true, ...(plate === undefined ? {} : { trailerPlate: text(plate, "Номер прицепа", 50) }) }
-    : { hasTrailer: false, trailerPlate: null };
+  // Флажок номер не стирает (0.14.3): без прицепа номер просто не показывается
+  // и вернётся, если флажок отметить снова.
+  return { hasTrailer: has, ...(plate === undefined ? {} : { trailerPlate: text(plate, "Номер прицепа", 50) }) };
 }
 
 /** Номер новой заявки: пусто — null (следующий по порядку). */

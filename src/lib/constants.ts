@@ -98,12 +98,13 @@ export interface VatMeta {
 }
 
 export const VAT_RATES: VatMeta[] = [
+  // Порядок в списке (0.14.3): НДС 22%, Без НДС, затем 10, 7, 5, 0.
   { value: "VAT22", label: "НДС 22%", rate: 0.22 },
+  { value: "NONE", label: "Без НДС", rate: 0 },
   { value: "VAT10", label: "НДС 10%", rate: 0.1 },
   { value: "VAT7", label: "НДС 7%", rate: 0.07 },
   { value: "VAT5", label: "НДС 5%", rate: 0.05 },
   { value: "VAT0", label: "НДС 0%", rate: 0 },
-  { value: "NONE", label: "Без НДС", rate: 0 },
 ];
 
 export const VAT_VALUES = VAT_RATES.map((v) => v.value);
@@ -145,7 +146,19 @@ export const VEHICLE_TYPES = [
 ];
 
 /** Cookie со свёрнутым боковым меню (читается на сервере — без «мигания»). */
-export const SIDEBAR_COOKIE = "sidebar_collapsed";
+/**
+ * Состояние бокового меню: «open» — развёрнуто, иначе узкое (только иконки).
+ * С 0.14.3 по умолчанию узкое; новое имя cookie — чтобы новое умолчание
+ * применилось ко всем.
+ */
+export const SIDEBAR_COOKIE = "sidebar_state";
+
+/**
+ * Ширина страницы (0.14.3) — по ширине доски: 5 колонок этапов (18,25rem) +
+ * «Добавить этап» (11rem) + промежутки (0,75rem) + поля страницы (2 × 1,5rem).
+ * Шапка и содержимое прижаты влево, «Создать лид» и тема — над «Добавить этап».
+ */
+export const PAGE_MAX_WIDTH = "max-w-[109rem]";
 
 /** Максимальный размер одного файла в чаттере (10 МБ; nginx пропускает до 10m). */
 export const MAX_UPLOAD_BYTES = 10_000_000;

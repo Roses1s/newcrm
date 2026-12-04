@@ -385,7 +385,7 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
   function saveTrailer(has: boolean) {
     if (saved.hasTrailer === has) return;
     const prev = saved;
-    const patch = { hasTrailer: has, trailerPlate: has ? saved.trailerPlate : null };
+    const patch = { hasTrailer: has }; // номер прицепа не трогаем (0.14.3)
     setSaved({ ...saved, ...patch });
     submit("hasTrailer", { ...toInput(saved), ...patch }, prev);
   }

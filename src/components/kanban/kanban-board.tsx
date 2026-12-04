@@ -439,7 +439,7 @@ export function KanbanBoard({
               ))}
               {provided.placeholder}
               {editable && (
-                <div className="w-64 shrink-0 pt-1">
+                <div className="w-44 shrink-0 pt-1">
                   {adding ? (
                     <div className="flex items-center gap-2 rounded-[0.625rem] bg-card px-2 py-1.5 shadow-xs">
                       <RenameInput

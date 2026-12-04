@@ -59,7 +59,7 @@ export function createOrderMatcher(
       o.driverName,
       o.driverPhone,
       o.vehiclePlate,
-      o.trailerPlate,
+      o.hasTrailer ? o.trailerPlate : null,
       o.manager.name,
       o.comment,
     ]

@@ -20,7 +20,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.14.2";
+const APP_VERSION = "0.14.3";
 
 type NavItem = {
   href: string;
@@ -140,7 +140,7 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 /** Боковое меню на компьютере (сворачивается до иконок). */
 export function Sidebar({
   user,
-  initialCollapsed = false,
+  initialCollapsed = true,
 }: {
   user: SessionUser;
   initialCollapsed?: boolean;
@@ -150,7 +150,7 @@ export function Sidebar({
   function toggle() {
     const next = !collapsed;
     setCollapsed(next);
-    document.cookie = `${SIDEBAR_COOKIE}=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `${SIDEBAR_COOKIE}=${next ? "closed" : "open"}; path=/; max-age=31536000; samesite=lax`;
   }
 
   return (
