@@ -222,3 +222,82 @@
   opacity: 1;
   background: color-mix(in srgb, var(--tag) 22%, transparent);
 }
+
+/* --- Страница лида: информация и чаттер (как в макете) -------------------
+   Узкий экран: одна колонка, чаттер — карточкой фиксированной высоты.
+   Широкий и достаточно высокий экран: страница не прокручивается целиком —
+   шапка на месте, слева информация со своей прокруткой (этапы закреплены
+   сверху), справа чаттер без карточки, отделён вертикальной линией и прижат
+   к правому и нижнему краю окна. Высота: окно − шапка (4rem) − верхний отступ
+   main (1.5rem); нижний отступ main перекрывается отрицательным margin. */
+.lead-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.lead-chatter {
+  height: 37.5rem;
+}
+.lead-main,
+.lead-chatter-feed {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
+}
+.lead-main::-webkit-scrollbar,
+.lead-chatter-feed::-webkit-scrollbar {
+  width: 6px;
+}
+.lead-main::-webkit-scrollbar-thumb,
+.lead-chatter-feed::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: hsl(var(--muted-foreground) / 0.3);
+}
+
+@media (min-width: 1024px) and (min-height: 640px) {
+  .lead-page {
+    height: calc(100vh - 5.5rem);
+    height: calc(100dvh - 5.5rem);
+    min-height: 35rem;
+    margin-bottom: -1.5rem;
+  }
+  .lead-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(22.5rem, 37.5%);
+    gap: 0;
+    align-items: stretch;
+  }
+  .lead-main {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 1rem;
+    padding-bottom: 1.5rem;
+  }
+  /* Этапы остаются на виду, пока листаешь карточку. */
+  .lead-stagebar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: hsl(var(--background));
+  }
+  .lead-page .lead-chatter {
+    height: auto;
+    min-height: 0;
+    margin-right: -1.5rem;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  /* Шапка ленты: «Лог примечания» — на уровне пилюль этапов,
+     линия под шапкой — на уровне верха карточки «Клиент»
+     (полоса этапов 2.5rem + рамка 2px + зазор 1rem). */
+  .lead-page .lead-chatter-head {
+    align-items: flex-start;
+    height: calc(3.5rem + 2px);
+    padding-top: calc(0.25rem + 1px);
+    padding-bottom: 0;
+  }
+}

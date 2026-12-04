@@ -13,7 +13,7 @@ import {
 } from "@/lib/lead-events";
 import { getLeadFeed, NOTE_INCLUDE, parseFeedCursor, toNoteItem } from "@/lib/lead-feed";
 import { removeAttachmentFiles } from "@/lib/uploads";
-import { LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
+import { EDO_OPERATORS, LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
 import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
 import type { CreateLeadInput, FeedItem, LeadDTO, UpdateLeadInput } from "@/lib/types";
@@ -50,6 +50,36 @@ function checkLengths(f: { company?: string; contactName?: string | null; phone?
     return `Телефон — не длиннее ${LEAD_LIMITS.phone} символов`;
   }
   return null;
+}
+
+/** Реквизиты лида (ИНН, e-mail, оператор ЭДО, бухгалтер): значение или ошибка. */
+type Requisites = { inn?: string | null; email?: string | null; edoOperator?: string | null; accountant?: string | null };
+
+function parseRequisites(input: Requisites): Requisites | string {
+  const out: Requisites = {};
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  if (input.inn !== undefined) {
+    const inn = text(input.inn).replace(/\s+/g, "");
+    if (inn && !/^(\d{10}|\d{12})$/.test(inn)) return "ИНН — 10 цифр (организация) или 12 цифр (ИП)";
+    out.inn = inn || null;
+  }
+  if (input.email !== undefined) {
+    const email = text(input.email).toLowerCase();
+    if (email.length > LEAD_LIMITS.email) return `E-mail — не длиннее ${LEAD_LIMITS.email} символов`;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Некорректный e-mail";
+    out.email = email || null;
+  }
+  if (input.edoOperator !== undefined) {
+    const edo = text(input.edoOperator);
+    if (edo && !EDO_OPERATORS.some((o) => o.value === edo)) return "Неизвестный оператор ЭДО";
+    out.edoOperator = edo || null;
+  }
+  if (input.accountant !== undefined) {
+    const acc = text(input.accountant).replace(/\s+/g, " ");
+    if (acc.length > LEAD_LIMITS.accountant) return `Бухгалтер — не длиннее ${LEAD_LIMITS.accountant} символов`;
+    out.accountant = acc || null;
+  }
+  return out;
 }
 
 function parsePriority(value: unknown): number | null {
@@ -380,7 +410,7 @@ export async function createLead(
  */
 export async function updateLead(
   input: UpdateLeadInput,
-): Promise<{ ok: boolean; error?: string; lead?: LeadDTO }> {
+): Promise<{ ok: boolean; error?: string; warning?: string; lead?: LeadDTO }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
 
@@ -401,7 +431,7 @@ export async function updateLead(
     priority?: number;
     stageId?: string;
     position?: number;
-  } = {};
+  } & Requisites = {};
 
   if (input.company !== undefined) {
     const company = typeof input.company === "string" ? input.company.trim() : "";
@@ -423,6 +453,9 @@ export async function updateLead(
   }
   const tooLong = checkLengths(data);
   if (tooLong) return { ok: false, error: tooLong };
+  const req = parseRequisites(input);
+  if (typeof req === "string") return { ok: false, error: req };
+  Object.assign(data, req);
   if (input.priority !== undefined) {
     const p = parsePriority(input.priority);
     if (p === null) return { ok: false, error: "Некорректный приоритет" };
@@ -469,8 +502,18 @@ export async function updateLead(
     return lead;
   });
 
+  // Дубль ИНН — только предупреждение (как в макете), сохранять не мешает.
+  let warning: string | undefined;
+  if (data.inn) {
+    const same = await prisma.lead.findFirst({
+      where: { inn: data.inn, id: { not: existing.id } },
+      select: { company: true },
+    });
+    if (same) warning = `Лид с таким ИНН уже есть: «${same.company}». Это предупреждение, данные сохранены.`;
+  }
+
   revalidateLead(existing.id);
-  return { ok: true, lead: toLeadDTO(updated as unknown as LeadWithRelations) };
+  return { ok: true, ...(warning ? { warning } : {}), lead: toLeadDTO(updated as unknown as LeadWithRelations) };
 }
 
 export async function deleteLead(id: string): Promise<{ ok: boolean; error?: string }> {

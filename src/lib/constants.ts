@@ -49,7 +49,20 @@ export function stageDot(color: string | null | undefined): string {
 export const MAX_STAGE_NAME = 40;
 
 /** Максимальная длина полей лида (символов). */
-export const LEAD_LIMITS = { company: 200, contactName: 120, phone: 50 } as const;
+export const LEAD_LIMITS = { company: 200, contactName: 120, phone: 50, inn: 12, email: 120, accountant: 120 } as const;
+
+/** Операторы ЭДО (поле «Оператор ЭДО» в карточке лида). */
+export const EDO_OPERATORS: { value: string; label: string }[] = [
+  { value: "kontur", label: "Контур.Диадок" },
+  { value: "sbis", label: "СБИС / Saby" },
+  { value: "astral", label: "Калуга Астрал" },
+  { value: "taxcom", label: "Такском" },
+  { value: "sberkorus", label: "СберКорус" },
+];
+
+export function edoLabel(value: string | null | undefined): string | null {
+  return EDO_OPERATORS.find((o) => o.value === value)?.label ?? null;
+}
 /** Максимальный приоритет (звёзд). */
 export const MAX_PRIORITY = 3;
 

@@ -1,7 +1,7 @@
 import type { LeadDTO } from "@/lib/types";
 
 export interface LeadFilters {
-  /** Поиск по компании, контакту, телефону, маршруту, грузу, бюджету, менеджеру, тегам. */
+  /** Поиск по компании, контакту, телефону, маршруту, грузу, бюджету, менеджеру, тегам, ИНН, e-mail. */
   query: string;
 }
 
@@ -34,6 +34,8 @@ export function createLeadMatcher(f: LeadFilters): (lead: LeadDTO) => boolean {
       lead.contactName,
       lead.phone,
       lead.assignedManager.name,
+      lead.inn,
+      lead.email,
       ...lead.tags.map((t) => t.name),
     ]
       .filter(Boolean)

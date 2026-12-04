@@ -2,71 +2,85 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, PhoneCall } from "lucide-react";
+import { ChevronDown, Loader2, PhoneCall } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { UserAvatar } from "@/components/user-avatar";
 import { LeadPriorityControl } from "@/components/leads/lead-header-actions";
 import { TagsField } from "@/components/leads/tags-field";
 import { updateLead } from "@/actions/leads";
-import { APP_TIME_ZONE, cn, formatDay } from "@/lib/utils";
+import { APP_TIME_ZONE, cn } from "@/lib/utils";
 import type { LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
-import { LEAD_LIMITS } from "@/lib/constants";
+import { EDO_OPERATORS, LEAD_LIMITS } from "@/lib/constants";
 
-type Editable = "company" | "contactName" | "phone" | "nextCallDate" | "assignedManagerId";
+type Field =
+  | "company"
+  | "inn"
+  | "contactName"
+  | "phone"
+  | "email"
+  | "assignedManagerId"
+  | "edoOperator"
+  | "accountant"
+  | "nextCallDate";
+
+function valuesOf(lead: LeadDTO): Record<Field, string> {
+  return {
+    company: lead.company,
+    inn: lead.inn ?? "",
+    contactName: lead.contactName ?? "",
+    phone: lead.phone,
+    email: lead.email ?? "",
+    assignedManagerId: lead.assignedManager.id,
+    edoOperator: lead.edoOperator ?? "",
+    accountant: lead.accountant ?? "",
+    nextCallDate: lead.nextCallDate ?? "",
+  };
+}
+
+/** Классы поля: в покое выглядит как текст, при наведении — рамка и фон, при фокусе — акцент. */
+const INPUT =
+  "h-[2.125rem] w-full min-w-0 rounded-lg border border-transparent bg-transparent px-2 text-[0.8125rem] font-semibold text-foreground transition-[background-color,border-color,box-shadow] placeholder:font-normal placeholder:text-ink-4 hover:border-border hover:bg-surface-2 focus:border-primary focus:bg-card focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none disabled:cursor-default disabled:hover:border-transparent disabled:hover:bg-transparent";
 
 /**
  * Карточка «Клиент · Реквизиты и контакты» (как в макете): строки
- * «подпись слева — значение справа» с редактированием по месту:
- * клик по значению — поле ввода, Enter или уход с поля — сохранить, Esc — отмена.
+ * «подпись слева — поле справа». Поля редактируются сразу: Enter или уход
+ * с поля — сохранить, Esc — вернуть прежнее значение.
  */
 export function LeadInfoCard({
   lead,
   isAdmin,
   managers,
   allTags,
+  accountants,
 }: {
   lead: LeadDTO;
   isAdmin: boolean;
-  /** Активные менеджеры — для смены ответственного (только Admin). */
+  /** Активные менеджеры — для смены продавца (только Admin). */
   managers: ManagerOption[];
   /** Набор тегов ответственного менеджера. */
   allTags: TagDTO[];
+  /** Подсказки для поля «Бухгалтер» (уже введённые у лидов менеджера). */
+  accountants: string[];
 }) {
   const router = useRouter();
-  const [values, setValues] = useState({
-    company: lead.company,
-    contactName: lead.contactName ?? "",
-    phone: lead.phone,
-    nextCallDate: lead.nextCallDate ?? "",
-    assignedManagerId: lead.assignedManager.id,
-    managerName: lead.assignedManager.name,
-  });
-  const [editing, setEditing] = useState<Editable | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(() => valuesOf(lead));
+  const [error, setError] = useState<{ field: Field; text: string } | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   // Данные страницы обновились (router.refresh) — подтягиваем.
-  useEffect(() => {
-    setValues({
-      company: lead.company,
-      contactName: lead.contactName ?? "",
-      phone: lead.phone,
-      nextCallDate: lead.nextCallDate ?? "",
-      assignedManagerId: lead.assignedManager.id,
-      managerName: lead.assignedManager.name,
-    });
-  }, [lead]);
+  useEffect(() => setSaved(valuesOf(lead)), [lead]);
 
-  function save(field: Editable, raw: string) {
-    const value = field === "nextCallDate" || field === "assignedManagerId" ? raw : raw.trim();
-    if (value === values[field]) {
-      setEditing(null);
+  function save(field: Field, raw: string): void {
+    const value = field === "nextCallDate" || field === "assignedManagerId" || field === "edoOperator" ? raw : raw.trim();
+    if (value === saved[field]) {
+      if (error?.field === field) setError(null);
       return;
     }
     if ((field === "company" || field === "phone") && !value) {
-      setError(field === "company" ? "Укажите название компании" : "Укажите телефон");
+      setError({ field, text: field === "company" ? "Укажите название компании" : "Укажите телефон" });
       return;
     }
     const input: UpdateLeadInput = { id: lead.id };
@@ -75,81 +89,91 @@ export function LeadInfoCard({
     if (field === "phone") input.phone = value;
     if (field === "nextCallDate") input.nextCallDate = value || null;
     if (field === "assignedManagerId") input.assignedManagerId = value;
+    if (field === "inn") input.inn = value || null;
+    if (field === "email") input.email = value || null;
+    if (field === "edoOperator") input.edoOperator = value || null;
+    if (field === "accountant") input.accountant = value || null;
 
     setError(null);
     startTransition(async () => {
       const res = await trackSave(() => safe(updateLead)(input));
       if (!res.ok || !res.lead) {
-        setError(res.error ?? "Не удалось сохранить");
+        setError({ field, text: res.error ?? "Не удалось сохранить" });
         return;
       }
-      const l = res.lead;
-      setValues({
-        company: l.company,
-        contactName: l.contactName ?? "",
-        phone: l.phone,
-        nextCallDate: l.nextCallDate ?? "",
-        assignedManagerId: l.assignedManager.id,
-        managerName: l.assignedManager.name,
-      });
-      setEditing(null);
-      // Обновляем шапку и историю в чаттере.
+      setSaved(valuesOf(res.lead));
+      if (field === "inn") setWarning(res.warning ?? null);
+      // Обновляем шапку, теги (при смене продавца) и историю в чаттере.
       router.refresh();
     });
   }
 
-  function cancel() {
-    setEditing(null);
-    setError(null);
-  }
-
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
-  const callState = !values.nextCallDate
+  const callState = !saved.nextCallDate
     ? null
-    : values.nextCallDate < today
+    : saved.nextCallDate < today
       ? "overdue"
-      : values.nextCallDate === today
+      : saved.nextCallDate === today
         ? "today"
-        : "planned";
+        : null;
 
-  const common = { editing, pending, onEdit: setEditing, onSave: save, onCancel: cancel };
+  const common = { onSave: save, error };
+  const managerName = lead.assignedManager.name;
 
   return (
-    <Card className="overflow-visible">
-      <div className="flex items-start gap-2 px-5 pb-2 pt-4">
+    <Card className="overflow-visible" data-lead-card>
+      <div className="flex items-start gap-2 px-5 pb-1.5 pt-4">
         <div>
           <h2 className="text-[0.9375rem] font-bold tracking-[-0.01em]">Клиент</h2>
           <p className="mt-0.5 text-[0.71875rem] text-ink-3">Реквизиты и контакты</p>
         </div>
         {pending && <Loader2 className="mt-1 h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-        <span className="ml-auto mt-1 hidden text-[0.71875rem] text-ink-4 sm:inline">Нажмите на значение, чтобы изменить</span>
       </div>
       <div className="flex flex-col px-5 pb-3" data-lead-info>
-        <InlineField {...common} field="company" label="Компания" value={values.company} />
-        <InlineField {...common} field="contactName" label="Контакт" value={values.contactName} />
-        <InlineField
+        <TextRow {...common} field="company" label="Компания" value={saved.company} placeholder="ООО «Ромашка»" maxLength={LEAD_LIMITS.company} />
+        <TextRow
+          {...common}
+          field="inn"
+          label="ИНН"
+          value={saved.inn}
+          mono
+          inputMode="numeric"
+          placeholder="10 или 12 цифр"
+          maxLength={LEAD_LIMITS.inn}
+          filter={(v) => v.replace(/\D/g, "")}
+        />
+        {warning && (
+          <p className="my-1 rounded-lg bg-warn-soft px-3 py-1.5 text-xs font-medium text-warn" role="status" data-inn-warning>
+            {warning}
+          </p>
+        )}
+        <TextRow {...common} field="contactName" label="Контакт" value={saved.contactName} placeholder="Фамилия Имя" maxLength={LEAD_LIMITS.contactName} />
+        <TextRow
           {...common}
           field="phone"
           label="Телефон"
-          value={values.phone}
+          value={saved.phone}
           type="tel"
           mono
+          inputMode="tel"
+          placeholder="+7 900 000-00-00"
+          maxLength={LEAD_LIMITS.phone}
           extra={
-            values.phone ? (
+            saved.phone ? (
               <a
-                href={`tel:${values.phone.replace(/[^\d+]/g, "")}`}
-                className="rounded-md p-1 text-ink-3 hover:text-money"
+                href={`tel:${saved.phone.replace(/[^\d+]/g, "")}`}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-money-soft hover:text-money"
                 title="Позвонить"
                 aria-label="Позвонить"
-                onClick={(e) => e.stopPropagation()}
               >
                 <PhoneCall className="h-3.5 w-3.5" />
               </a>
             ) : null
           }
         />
+        <TextRow {...common} field="email" label="E-mail" value={saved.email} type="email" placeholder="name@example.ru" maxLength={LEAD_LIMITS.email} />
         <Row label="Приоритет">
-          <div className="px-2 py-0.5">
+          <div className="px-2 py-1">
             <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
           </div>
         </Row>
@@ -157,59 +181,65 @@ export function LeadInfoCard({
           <TagsField leadId={lead.id} value={lead.tags} allTags={allTags} canEdit />
         </Row>
         {isAdmin ? (
-          <InlineField
+          <SelectRow
             {...common}
             field="assignedManagerId"
-            label="Ответственный"
-            value={values.assignedManagerId}
-            display={<ManagerValue name={values.managerName} />}
+            label="Продавец"
+            value={saved.assignedManagerId}
+            icon={<UserAvatar name={managerName} size="sm" className="shrink-0" />}
             options={[
-              ...(managers.some((m) => m.id === values.assignedManagerId)
+              ...(managers.some((m) => m.id === saved.assignedManagerId)
                 ? []
-                : [{ value: values.assignedManagerId, label: `${values.managerName} (отключён)` }]),
+                : [{ value: saved.assignedManagerId, label: `${managerName} (отключён)` }]),
               ...managers.map((m) => ({ value: m.id, label: m.name })),
             ]}
           />
         ) : (
-          <Row label="Ответственный">
-            <div className="px-2 py-1 text-[0.8125rem] font-medium">
-              <ManagerValue name={values.managerName} />
-            </div>
+          <Row label="Продавец" field="assignedManagerId">
+            <span className="inline-flex min-w-0 items-center gap-2 px-2 py-1 text-[0.8125rem] font-semibold">
+              <UserAvatar name={managerName} size="sm" />
+              <span className="truncate">{managerName}</span>
+            </span>
           </Row>
         )}
-        <InlineField
+        <SelectRow
+          {...common}
+          field="edoOperator"
+          label="Оператор ЭДО"
+          value={saved.edoOperator}
+          options={[{ value: "", label: "Не указан" }, ...EDO_OPERATORS]}
+        />
+        <TextRow
+          {...common}
+          field="accountant"
+          label="Бухгалтер"
+          value={saved.accountant}
+          placeholder="Не назначен"
+          maxLength={LEAD_LIMITS.accountant}
+          suggestions={accountants}
+        />
+        <TextRow
           {...common}
           field="nextCallDate"
           label="Дата звонка"
-          value={values.nextCallDate}
+          value={saved.nextCallDate}
           type="date"
-          display={
-            values.nextCallDate ? (
-              <span
-                className={cn(
-                  callState === "overdue" && "text-destructive",
-                  callState === "today" && "text-warn",
-                )}
-              >
-                {formatDay(values.nextCallDate)}
-                {callState === "today" && " — сегодня"}
-                {callState === "overdue" && " — просрочен"}
+          className={cn(callState === "overdue" && "text-destructive", callState === "today" && "text-warn")}
+          extra={
+            callState ? (
+              <span className={cn("shrink-0 pr-1 text-[0.71875rem] font-medium", callState === "overdue" ? "text-destructive" : "text-warn")}>
+                {callState === "today" ? "сегодня" : "просрочен"}
               </span>
             ) : null
           }
         />
       </div>
-      {error && <p className="px-5 pb-4 text-sm font-medium text-destructive">{error}</p>}
+      {error && (
+        <p className="px-5 pb-4 text-sm font-medium text-destructive" role="alert">
+          {error.text}
+        </p>
+      )}
     </Card>
-  );
-}
-
-function ManagerValue({ name }: { name: string }) {
-  return (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <UserAvatar name={name} size="sm" />
-      <span className="truncate">{name}</span>
-    </span>
   );
 }
 
@@ -228,146 +258,165 @@ function Row({
   return (
     <div
       className={cn(
-        "flex min-h-[2.375rem] gap-2.5 border-b py-[0.1875rem] last:border-b-0",
+        "flex min-h-[2.5rem] gap-3 border-b py-[0.1875rem] last:border-b-0",
         top ? "items-start" : "items-center",
       )}
       data-field={field}
       data-row={label}
     >
-      <span className={cn("w-[7.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
-      <div className="flex min-w-0 flex-1 items-center">{children}</div>
+      <span className={cn("w-[8.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
     </div>
   );
 }
 
-function InlineField({
+type Common = {
+  onSave: (field: Field, value: string) => void;
+  error: { field: Field; text: string } | null;
+};
+
+function TextRow({
   field,
   label,
-  mono,
   value,
-  display,
-  type = "text",
-  options,
-  extra,
-  editing,
-  pending,
-  onEdit,
   onSave,
-  onCancel,
-}: {
-  field: Editable;
+  error,
+  type = "text",
+  mono,
+  inputMode,
+  placeholder,
+  maxLength,
+  filter,
+  extra,
+  suggestions,
+  className,
+}: Common & {
+  field: Field;
   label: string;
-  mono?: boolean;
   value: string;
-  display?: React.ReactNode;
-  type?: "text" | "tel" | "date";
-  options?: { value: string; label: string }[];
+  type?: "text" | "tel" | "email" | "date";
+  mono?: boolean;
+  inputMode?: "numeric" | "tel" | "email" | "text";
+  placeholder?: string;
+  maxLength?: number;
+  filter?: (v: string) => string;
   extra?: React.ReactNode;
-  editing: Editable | null;
-  pending: boolean;
-  onEdit: (f: Editable) => void;
-  onSave: (f: Editable, value: string) => void;
-  onCancel: () => void;
+  suggestions?: string[];
+  className?: string;
 }) {
-  const isEditing = editing === field;
   const [draft, setDraft] = useState(value);
-  const inputRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
-  // Esc/Enter уже обработаны — blur не должен сохранять повторно.
+  const focused = useRef(false);
+  // Esc — отмена: blur после неё не должен сохранять.
   const skipBlur = useRef(false);
+  const listId = suggestions?.length ? `lead-${field}-list` : undefined;
 
+  // Новое значение с сервера — если пользователь сейчас не правит поле.
   useEffect(() => {
-    if (isEditing) {
-      setDraft(value);
-      skipBlur.current = false;
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        if (type !== "date" && !options) inputRef.current?.select?.();
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditing]);
+    if (!focused.current) setDraft(value);
+  }, [value]);
 
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      skipBlur.current = true;
-      onSave(field, draft);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      skipBlur.current = true;
-      onCancel();
-    }
-  }
-
-  function onBlur() {
-    if (skipBlur.current) {
-      skipBlur.current = false;
-      return;
-    }
-    onSave(field, draft);
-  }
-
-  const inputCls = cn(
-    "h-8 w-full rounded-lg border border-primary bg-card px-2 text-[0.8125rem] font-medium shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
-    mono && "font-mono text-xs",
-  );
+  const invalid = error?.field === field;
 
   return (
     <Row label={label} field={field}>
-      <div className="min-w-0 flex-1">
-        {isEditing ? (
-          options ? (
-            <select
-              ref={inputRef}
-              value={draft}
-              disabled={pending}
-              aria-label={label}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                skipBlur.current = true;
-                onSave(field, e.target.value);
-              }}
-              onKeyDown={onKeyDown}
-              onBlur={onBlur}
-              className={inputCls}
-            >
-              {options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              ref={inputRef}
-              type={type}
-              value={draft}
-              disabled={pending}
-              aria-label={label}
-              maxLength={field in LEAD_LIMITS ? LEAD_LIMITS[field as keyof typeof LEAD_LIMITS] : 200}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              onBlur={onBlur}
-              className={inputCls}
-            />
-          )
-        ) : (
-          <div className="flex min-w-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onEdit(field)}
-              disabled={pending}
-              className={cn(
-                "flex min-h-8 min-w-0 flex-1 cursor-text items-center break-words rounded-lg border border-transparent px-2 py-1 text-left text-[0.8125rem] font-medium transition-colors hover:border-border hover:bg-surface-2",
-                mono && "font-mono text-xs tracking-[0.01em]",
-              )}
-              title="Нажмите, чтобы изменить"
-            >
-              {(display ?? value) || <span className="text-ink-4">—</span>}
-            </button>
-            {extra}
-          </div>
+      <input
+        type={type}
+        value={draft}
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        list={listId}
+        autoComplete="off"
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onChange={(e) => setDraft(filter ? filter(e.target.value) : e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            skipBlur.current = true;
+            setDraft(value);
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          focused.current = false;
+          if (skipBlur.current) {
+            skipBlur.current = false;
+            return;
+          }
+          onSave(field, draft);
+        }}
+        className={cn(
+          INPUT,
+          mono && "font-mono text-xs tracking-[0.01em]",
+          type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
+          invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
+          className,
         )}
+      />
+      {listId && (
+        <datalist id={listId}>
+          {suggestions!.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      )}
+      {extra}
+    </Row>
+  );
+}
+
+function SelectRow({
+  field,
+  label,
+  value,
+  options,
+  onSave,
+  error,
+  icon,
+}: Common & {
+  field: Field;
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  icon?: React.ReactNode;
+}) {
+  const invalid = error?.field === field;
+  // Выбранное значение сразу; при ошибке (новый объект error) — назад к сохранённому.
+  const [current, setCurrent] = useState(value);
+  useEffect(() => setCurrent(value), [value, error]);
+  return (
+    <Row label={label} field={field}>
+      <div className="relative flex min-w-0 flex-1 items-center">
+        {icon && <span className="pointer-events-none absolute left-2 flex items-center">{icon}</span>}
+        <select
+          value={current}
+          aria-label={label}
+          onChange={(e) => {
+            setCurrent(e.target.value);
+            onSave(field, e.target.value);
+          }}
+          className={cn(
+            INPUT,
+            "cursor-pointer appearance-none truncate pr-8",
+            icon && "pl-9",
+            !current && "font-normal text-ink-4",
+            invalid && "border-destructive/60 bg-destructive-soft",
+          )}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-ink-3" />
       </div>
     </Row>
   );

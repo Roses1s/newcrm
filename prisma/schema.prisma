@@ -96,6 +96,11 @@ model Lead {
   /// Приоритет: 0–3 звезды
   priority  Int      @default(0)
   nextCallDate DateTime? @db.Date // Дата следующего звонка
+  /// Реквизиты (версия 0.12.1, все необязательные)
+  inn          String? // ИНН: 10 или 12 цифр
+  email        String? // E-mail клиента
+  edoOperator  String? // Оператор ЭДО: ключ из EDO_OPERATORS (src/lib/constants.ts)
+  accountant   String? // Бухгалтер клиента (ФИО)
 
   assignedManagerId String
   // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)
@@ -115,6 +120,7 @@ model Lead {
 
   @@index([stageId])
   @@index([assignedManagerId])
+  @@index([inn])
 }
 
 /// Тег лида. У каждого менеджера свой набор тегов (как этапы).

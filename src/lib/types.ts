@@ -69,6 +69,11 @@ export interface LeadDTO {
   priority: number;
   /** Дата следующего звонка «YYYY-MM-DD» или null. */
   nextCallDate: string | null;
+  /** Реквизиты (0.12.1): ИНН, e-mail, оператор ЭДО (ключ), бухгалтер. */
+  inn: string | null;
+  email: string | null;
+  edoOperator: string | null;
+  accountant: string | null;
   assignedManager: UserSummary;
   /** Теги лида (из набора ответственного менеджера). */
   tags: TagDTO[];
@@ -114,6 +119,10 @@ export interface UpdateLeadInput {
   stageId?: string;
   priority?: number;
   nextCallDate?: string | null;
+  inn?: string | null;
+  email?: string | null;
+  edoOperator?: string | null;
+  accountant?: string | null;
   /** Только для Admin — переназначение менеджера (этап подбирается автоматически). */
   assignedManagerId?: string;
 }

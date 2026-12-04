@@ -403,24 +403,78 @@ console.log('\n▶ Страница лида');
   r2 = await action('updateLead', [{ id: l.id, nextCallDate: '2027-02-30' }], { cookie: MGR1p, path: '/leads/' + l.id });
   check('некорректная дата звонка — ошибка', r2.data?.ok === false && String(r2.data.error).includes('Дата следующего звонка'), JSON.stringify(r2.data));
   pl = await page('/leads/' + l.id, MGR1p);
-  check('дата звонка на странице лида', pl.html.includes('>Дата звонка<') && pl.html.includes('10.01.2027'));
+  check('дата звонка на странице лида', pl.html.includes('>Дата звонка<') && /type="date"[^>]*value="2027-01-10"/.test(pl.html));
   check('история в чаттере (поле, новое значение)', pl.html.includes('+7 999 111-22-33') && pl.html.includes('Телефон') && pl.html.includes('data-kind="event"'));
   check('разделитель по дням', /\d{1,2} [а-я]+ \d{4} г\./.test(pl.html));
   {
     const i0 = pl.html.indexOf('data-lead-info');
     const info = i0 >= 0 ? pl.html.slice(i0, pl.html.indexOf('Заявки клиента', i0)) : '';
-    check('карточка «Клиент»: Компания, Контакт, Телефон, Приоритет, Теги, Ответственный, Дата звонка (0.12)',
-      ['>Компания<', '>Контакт<', '>Телефон<', '>Приоритет<', '>Теги<', '>Ответственный<', '>Дата звонка<'].every((x) => info.includes(x)), info.length);
-    check('ИНН / E-mail / «Письмо» нет', !['ИНН', 'E-mail', '>Письмо<'].some((x) => pl.html.includes(x)));
+    const rows = [...info.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1]);
+    check('карточка «Клиент»: строки по порядку, как в макете (0.12.1)',
+      rows.join('|') === 'Компания|ИНН|Контакт|Телефон|E-mail|Приоритет|Теги|Продавец|Оператор ЭДО|Бухгалтер|Дата звонка', rows.join('|'));
+    check('кнопки «Письмо» нет', !pl.html.includes('>Письмо<'));
     check('в блоке нет Тип груза / Сумма / Маршрут / Бюджет / Создан / Изменён',
       info.length > 0 && !['Тип груза', 'Сумма сделки', 'Маршрут', 'Бюджет', '>Создан<', 'Изменён', 'Компания / ФИО'].some((x) => info.includes(x)));
-    check('редактирование по месту (подсказка)', info.includes('Нажмите, чтобы изменить'));
+    check('поля карточки — сразу поля ввода (0.12.1)', /<input[^>]*aria-label="Компания"[^>]*value="/.test(info) && /<input[^>]*aria-label="Телефон"/.test(info)
+      && /<select[^>]*aria-label="Оператор ЭДО"/.test(info) && /<input[^>]*aria-label="Бухгалтер"/.test(info));
+    check('реквизиты из сида на странице', /aria-label="ИНН"[^>]*value="7701234567"/.test(info) && info.includes('value="info@translogistic.ru"')
+      && info.includes('value="Смирнова О. П."') && /<option value="kontur" selected="">Контур.Диадок/.test(info), info.match(/aria-label="ИНН"[^>]*/)?.[0]);
+    check('у менеджера «Продавец» — только для чтения', !/<select[^>]*aria-label="Продавец"/.test(info));
     check('«Ответственный» убран из шапки', !pl.html.includes('Ответственный: '));
     check('звёзды приоритета — в карточке «Клиент»', info.includes('data-lead-priority') && info.includes('aria-label="Приоритет: Высокий приоритет"'));
     check('кнопки «Изменить» (форма) больше нет', !pl.html.includes('>Изменить<'));
   }
   // вернуть исходные данные
   await action('updateLead', [{ id: l.id, phone: full.phone, contactName: full.contactName, nextCallDate: null }], { cookie: MGR1p, path: '/leads/' + l.id });
+
+  console.log('\n▶ Реквизиты лида (0.12.1)');
+  {
+    const P = { cookie: MGR1p, path: '/leads/' + l.id };
+    const lastEv = async () => (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [l.id])).rows[0];
+    let q = await action('updateLead', [{ id: l.id, inn: '12345' }], P);
+    check('ИНН не 10/12 цифр — ошибка', q.data?.ok === false && String(q.data.error).includes('ИНН'), JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, inn: '77012345ab' }], P);
+    check('ИНН с буквами — ошибка', q.data?.ok === false, JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, inn: ' 7701 234 568 ' }], P);
+    let ev = await lastEv();
+    check('ИНН сохранён (пробелы убраны), в истории', q.data?.ok === true && q.data.lead.inn === '7701234568' && !q.data.warning
+      && ev?.changes?.[0]?.field === 'ИНН' && ev.changes[0].from === '7701234567' && ev.changes[0].to === '7701234568', JSON.stringify({ d: q.data?.lead?.inn, ev }));
+    q = await action('updateLead', [{ id: l.id, inn: '7812345678' }], P);
+    check('дубль ИНН — предупреждение, но сохранено', q.data?.ok === true && q.data.lead.inn === '7812345678' && String(q.data.warning).includes('«ООО «ФудМаркет»»'), JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, email: 'не почта' }], P);
+    check('некорректный e-mail — ошибка', q.data?.ok === false && String(q.data.error).includes('e-mail'), JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, email: ' Boss@TransLogistic.RU ' }], P);
+    check('e-mail сохранён в нижнем регистре', q.data?.ok === true && q.data.lead.email === 'boss@translogistic.ru', JSON.stringify(q.data?.lead?.email));
+    q = await action('updateLead', [{ id: l.id, edoOperator: 'hack' }], P);
+    check('неизвестный оператор ЭДО — ошибка', q.data?.ok === false, JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, edoOperator: 'sbis' }], P);
+    ev = await lastEv();
+    check('оператор ЭДО: в истории названия', q.data?.ok === true && ev?.changes?.[0]?.field === 'Оператор ЭДО' && ev.changes[0].from === 'Контур.Диадок' && ev.changes[0].to === 'СБИС / Saby', JSON.stringify(ev));
+    q = await action('updateLead', [{ id: l.id, accountant: '  Иванова   А. А. ' }], P);
+    check('бухгалтер сохранён (лишние пробелы убраны)', q.data?.ok === true && q.data.lead.accountant === 'Иванова А. А.', JSON.stringify(q.data?.lead?.accountant));
+    q = await action('updateLead', [{ id: l.id, accountant: 'x'.repeat(121) }], P);
+    check('слишком длинный бухгалтер — ошибка', q.data?.ok === false, JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, inn: '', email: null, edoOperator: '', accountant: '' }], P);
+    check('реквизиты можно очистить', q.data?.ok === true && q.data.lead.inn === null && q.data.lead.email === null && q.data.lead.edoOperator === null && q.data.lead.accountant === null, JSON.stringify(q.data?.lead));
+    q = await action('updateLead', [{ id: l.id, inn: '7701234567' }], { cookie: MGR2p, path: '/leads/' + l.id });
+    check('чужой менеджер не меняет реквизиты', q.data?.ok === false, JSON.stringify(q.data));
+    const pa = await page('/leads/' + l.id, ADMIN);
+    check('у админа «Продавец» — выпадающий список', /<select[^>]*aria-label="Продавец"/.test(pa.html));
+    await action('updateLead', [{ id: l.id, inn: '7701234567', email: 'info@translogistic.ru', edoOperator: 'kontur', accountant: 'Смирнова О. П.' }], P);
+    const pb = await page('/leads/' + l.id, MGR1p);
+    check('подсказки «Бухгалтер» — из лидов менеджера', /<datalist id="lead-accountant-list"><option value="Смирнова О. П."/.test(pb.html) && !pb.html.includes('Козлова Е. В.'));
+  }
+
+  console.log('\n▶ Раскладка страницы лида (0.12.1)');
+  {
+    const pc = await page('/leads/' + l.id, MGR1p);
+    const iL = pc.html.indexOf('class="lead-layout"'), iM = pc.html.indexOf('lead-main'), iS = pc.html.indexOf('lead-stagebar'), iC = pc.html.search(/lead-chatter["\s]/);
+    check('две колонки: слева этапы и карточка, справа чаттер', pc.html.includes('lead-page') && iL > 0 && iL < iM && iM < iS && iS < pc.html.indexOf('data-lead-card') && pc.html.indexOf('data-lead-card') < iC, JSON.stringify({ iL, iM, iS, iC }));
+    check('кнопка «Лог» — внутри поля записи', /data-chatter-send[^>]*>[^]*?Лог<\/button>/.test(pc.html) && pc.html.indexOf('data-chatter-send') < pc.html.indexOf('lead-chatter-feed'));
+    const css = (await Promise.all([...pc.html.matchAll(/href="(\/_next\/static\/css\/[^"]+)"/g)].map(async (m) => (await fetch(BASE + m[1])).text()))).join('');
+    check('CSS: колонки со своей прокруткой, чаттер отделён линией', /\.lead-main\{[^}]*overflow-y:auto/.test(css) && /\.lead-page \.lead-chatter\{[^}]*border-width:0 0 0 1px/.test(css)
+      && /min-height:640px/.test(css), css.length);
+  }
 
   console.log('\n▶ Шапка страницы лида (0.12)');
   {
@@ -823,7 +877,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.12.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.0'));
+check('меню развёрнуто по умолчанию + версия 0.12.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.1'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

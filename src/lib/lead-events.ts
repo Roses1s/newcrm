@@ -3,7 +3,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { getOrderStatusMeta, priorityStars } from "@/lib/constants";
+import { edoLabel, getOrderStatusMeta, priorityStars } from "@/lib/constants";
 import { formatDay } from "@/lib/utils";
 import type { FieldChange, OrderStatus } from "@/lib/types";
 
@@ -18,6 +18,10 @@ export interface LeadSnapshot {
   priority: number;
   nextCallDate: Date | null;
   managerName: string;
+  inn: string | null;
+  email: string | null;
+  edoOperator: string | null;
+  accountant: string | null;
 }
 
 export const LEAD_SNAPSHOT_SELECT = {
@@ -26,6 +30,10 @@ export const LEAD_SNAPSHOT_SELECT = {
   phone: true,
   priority: true,
   nextCallDate: true,
+  inn: true,
+  email: true,
+  edoOperator: true,
+  accountant: true,
   stage: { select: { name: true } },
   assignedManager: { select: { name: true } },
 } as const;
@@ -37,6 +45,10 @@ export function toSnapshot(l: {
   phone: string;
   priority: number;
   nextCallDate: Date | null;
+  inn: string | null;
+  email: string | null;
+  edoOperator: string | null;
+  accountant: string | null;
   stage: { name: string };
   assignedManager: { name: string };
 }): LeadSnapshot {
@@ -48,6 +60,10 @@ export function toSnapshot(l: {
     nextCallDate: l.nextCallDate,
     stageName: l.stage.name,
     managerName: l.assignedManager.name,
+    inn: l.inn,
+    email: l.email,
+    edoOperator: l.edoOperator,
+    accountant: l.accountant,
   };
 }
 
@@ -65,6 +81,10 @@ const FIELDS: [string, (s: LeadSnapshot) => string | null][] = [
   ["Контактное лицо", (s) => s.contactName],
   ["Телефон", (s) => s.phone],
   ["Дата следующего звонка", (s) => dayOf(s.nextCallDate)],
+  ["ИНН", (s) => s.inn],
+  ["E-mail", (s) => s.email],
+  ["Оператор ЭДО", (s) => edoLabel(s.edoOperator) ?? s.edoOperator],
+  ["Бухгалтер", (s) => s.accountant],
 ];
 
 /** Список изменённых полей между двумя состояниями лида. */

@@ -187,6 +187,17 @@ async function main() {
     }
   }
 
+  // --- Реквизиты (ИНН, e-mail, оператор ЭДО, бухгалтер) ---
+  const REQUISITES: Record<string, { inn: string; email?: string; edoOperator?: string; accountant?: string }> = {
+    "ООО «ТрансЛогистик»": { inn: "7701234567", email: "info@translogistic.ru", edoOperator: "kontur", accountant: "Смирнова О. П." },
+    "ООО «ФудМаркет»": { inn: "7812345678", email: "zakaz@foodmarket.ru", edoOperator: "sbis" },
+    "ООО «СтройГрупп»": { inn: "5003123456", edoOperator: "astral", accountant: "Козлова Е. В." },
+    "ИП Кузнецов": { inn: "502912345678" },
+  };
+  for (const [company, data] of Object.entries(REQUISITES)) {
+    await prisma.lead.updateMany({ where: { company }, data });
+  }
+
   // --- Теги (у каждого менеджера свой набор) ---
   const SEED_TAGS: { name: string; color: string }[] = [
     { name: "Постоянный", color: "emerald" },

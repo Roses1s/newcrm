@@ -311,12 +311,12 @@ export function LeadChatter({
   return (
     <Card className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
       {/* Вкладки и инструменты */}
-      <div className="flex items-center gap-2 border-b px-4 py-3">
+      <div className="lead-chatter-head flex items-center gap-2 border-b px-4 py-3">
         <span
           role="tab"
           aria-selected="true"
           data-chatter-tab
-          className="inline-flex h-9 items-center rounded-[0.625rem] bg-primary px-4 text-[0.8125rem] font-semibold text-primary-foreground shadow-accent"
+          className="inline-flex h-8 items-center rounded-lg bg-grad px-3.5 text-[0.8125rem] font-semibold text-white shadow-accent"
         >
           Лог примечания
         </span>
@@ -383,7 +383,7 @@ export function LeadChatter({
           e.preventDefault();
           send();
         }}
-        className="px-4 pb-3 pt-4"
+        className="border-b px-4 pb-4 pt-4"
       >
         <div className="flex gap-3">
           <AuthorAvatar author={{ id: currentUser.id, name: currentUser.name }} />
@@ -484,12 +484,16 @@ export function LeadChatter({
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
-                  className="ml-auto rounded-lg p-1 transition-colors hover:bg-secondary hover:text-primary"
+                  className="rounded-lg p-1 transition-colors hover:bg-secondary hover:text-primary"
                   title={expanded ? "Свернуть поле" : "Развернуть поле"}
                   aria-label={expanded ? "Свернуть поле" : "Развернуть поле"}
                 >
                   {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 </button>
+                <Button type="submit" size="sm" disabled={!canSend} className="ml-auto h-8 rounded-lg px-4" data-chatter-send>
+                  {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Лог
+                </Button>
 
                 {emojiOpen && (
                   <div className="absolute left-0 top-full z-20 mt-1 grid grid-cols-8 gap-0.5 rounded-xl border bg-popover p-1.5 shadow-lg">
@@ -508,19 +512,13 @@ export function LeadChatter({
               </div>
             </div>
 
-            <div className="mt-2 flex items-center gap-3">
-              <Button type="submit" size="sm" disabled={!canSend}>
-                {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-                Лог
-              </Button>
-              {error && <p className="text-xs text-destructive">{error}</p>}
-            </div>
+            {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
           </div>
         </div>
       </form>
 
       {/* Лента */}
-      <div className="min-h-[12.5rem] flex-1 overflow-y-auto px-4 pb-4">
+      <div className="lead-chatter-feed min-h-[12.5rem] flex-1 overflow-y-auto px-4 pb-4">
         {items.length === 0 && (
           <p className="py-10 text-center text-sm text-muted-foreground">
             История пуста. Запишите итог звонка или договорённости.
@@ -532,7 +530,7 @@ export function LeadChatter({
 
         {groups.map((g) => (
           <section key={g.day}>
-            <div className="my-4 flex items-center gap-3 text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">
+            <div className="my-4 flex items-center gap-3 text-[0.71875rem] font-semibold text-ink-3">
               <span className="h-px flex-1 bg-border" />
               {g.day}
               <span className="h-px flex-1 bg-border" />

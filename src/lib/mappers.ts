@@ -45,6 +45,10 @@ export type LeadWithRelations = {
   position: number;
   priority?: number;
   nextCallDate?: Date | string | null;
+  inn?: string | null;
+  email?: string | null;
+  edoOperator?: string | null;
+  accountant?: string | null;
   assignedManager: UserSummary;
   tags?: { tag: TagDTO }[];
   _count?: { orders: number };
@@ -81,6 +85,10 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     position: l.position,
     priority: l.priority ?? 0,
     nextCallDate: day(l.nextCallDate ?? null),
+    inn: l.inn ?? null,
+    email: l.email ?? null,
+    edoOperator: l.edoOperator ?? null,
+    accountant: l.accountant ?? null,
     assignedManager: l.assignedManager,
     tags: (l.tags ?? []).map((t) => t.tag),
     ordersCount: l._count?.orders ?? 0,

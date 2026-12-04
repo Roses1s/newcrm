@@ -52,7 +52,7 @@ export default async function LeadPage({
   }
 
   const lead = toLeadDTO(raw);
-  const [orders, feed, managers, stages, allTags, boardLeads] = await Promise.all([
+  const [orders, feed, managers, stages, allTags, boardLeads, accountantRows] = await Promise.all([
     getOrders(null, lead.id),
     getLeadFeed(lead.id),
     isAdmin
@@ -75,7 +75,16 @@ export default async function LeadPage({
       where: { assignedManagerId: lead.assignedManager.id },
       select: { id: true, company: true, stageId: true, position: true },
     }),
+    // Подсказки для поля «Бухгалтер» — из лидов того же менеджера.
+    prisma.lead.findMany({
+      where: { assignedManagerId: lead.assignedManager.id, accountant: { not: null } },
+      select: { accountant: true },
+      distinct: ["accountant"],
+      orderBy: { accountant: "asc" },
+      take: 50,
+    }),
   ]);
+  const accountants = accountantRows.map((r) => r.accountant).filter((a): a is string => !!a);
   const pager = buildPager(lead.id, boardLeads, stages, searchParams.from === "clients" ? "?from=clients" : "");
 
   const totals = computeTotals(orders);
@@ -90,7 +99,7 @@ export default async function LeadPage({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="lead-page flex flex-col gap-4">
       {/* Шапка */}
       <Link
         href={back.href}
@@ -121,12 +130,15 @@ export default async function LeadPage({
         <LeadHeaderActions lead={lead} pager={pager} />
       </div>
 
-      <LeadStageStrip lead={lead} stages={stages} />
-
-      <div className="grid items-start gap-4 lg:grid-cols-5">
-        {/* Слева: информация о клиенте + заявки */}
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
-          <LeadInfoCard lead={lead} isAdmin={isAdmin} managers={managers} allTags={allTags} />
+      {/* На широком экране: две колонки со своей прокруткой, между ними — линия. */}
+      <div className="lead-layout">
+        {/* Слева: этапы (закреплены), карточка «Клиент», итоги, заявки */}
+        <div className="lead-main flex min-w-0 flex-col">
+          <div className="lead-stagebar pb-4">
+            <LeadStageStrip lead={lead} stages={stages} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+          <LeadInfoCard lead={lead} isAdmin={isAdmin} managers={managers} allTags={allTags} accountants={accountants} />
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Заявок" value={String(totals.count)} />
@@ -152,6 +164,7 @@ export default async function LeadPage({
               compact
             />
           </section>
+          </div>
         </div>
 
         {/* Справа: чаттер */}
@@ -161,7 +174,7 @@ export default async function LeadPage({
           initialHasMore={feed.hasMore}
           currentUser={{ id: session.userId, name: session.name }}
           isAdmin={isAdmin}
-          className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[37.5rem]"
+          className="lead-chatter"
         />
       </div>
     </div>
