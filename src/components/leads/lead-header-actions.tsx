@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, Loader2, MoreHorizontal, Phone, Trash2, Truck } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -194,8 +194,16 @@ function PagerButton({
 
 /**
  * Действия в шапке страницы лида (справа налево): соседние лиды «‹ 3 из 10 ›»,
- * меню «⋯» (удаление), «Позвонить», состояние сохранения.
+ * меню «⋯» (удаление), «Письмо», состояние сохранения.
  */
+
+/** Новое письмо в Яндекс Почте с адресом клиента в поле «Кому». */
+export function yandexComposeUrl(email: string): string {
+  return `https://mail.yandex.ru/compose?to=${encodeURIComponent(email)}`;
+}
+
+const MAIL_BUTTON =
+  "inline-flex h-9 items-center gap-2 rounded-full bg-info-soft px-4 text-[0.8125rem] font-semibold text-info transition-[filter]";
 export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadPager | null }) {
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -220,14 +228,32 @@ export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadP
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2" data-lead-actions>
         {pending ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <SaveIndicator />}
-        <a
-          href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`}
-          data-call
-          className="inline-flex h-9 items-center gap-2 rounded-full bg-money-soft px-4 text-[0.8125rem] font-semibold text-money transition-[filter] hover:brightness-95 dark:hover:brightness-125"
-        >
-          <Phone className="h-4 w-4" strokeWidth={2} />
-          Позвонить
-        </a>
+        {/* «Письмо» (0.12.3): открывает Яндекс Почту; без e-mail — неактивна. */}
+        {lead.email ? (
+          <a
+            href={yandexComposeUrl(lead.email)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-mail
+            title={`Написать на ${lead.email} (Яндекс Почта)`}
+            className={cn(MAIL_BUTTON, "hover:brightness-95 dark:hover:brightness-125")}
+          >
+            <Mail className="h-4 w-4" strokeWidth={2} />
+            Письмо
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled
+            data-mail
+            title="Укажите E-mail клиента"
+            aria-label="Письмо — укажите E-mail клиента"
+            className={cn(MAIL_BUTTON, "cursor-not-allowed opacity-50")}
+          >
+            <Mail className="h-4 w-4" strokeWidth={2} />
+            Письмо
+          </button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button

@@ -14,9 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { PriorityStars } from "@/components/priority-stars";
 import { createLead } from "@/actions/leads";
-import type { LeadDTO, StageDTO } from "@/lib/types";
+import type { LeadDTO } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 import { LEAD_LIMITS } from "@/lib/constants";
 
@@ -26,14 +25,15 @@ interface ManagerOption {
 }
 
 /**
- * Создание лида. Редактирование — на странице лида (по одному полю).
+ * Создание лида (0.12.3): только Компания, ИНН, Контактное лицо, Телефон
+ * (у администратора ещё «Ответственный»). Лид попадает в первый этап
+ * ответственного, приоритет 0, без даты звонка. Остальное — на странице лида.
  */
 export function LeadFormDialog({
   open,
   isAdmin,
   managers,
   defaultManagerId,
-  stagesByManager,
   onSaved,
   onCancel,
 }: {
@@ -42,8 +42,6 @@ export function LeadFormDialog({
   managers: ManagerOption[];
   /** Админ на доске менеджера — он выбран по умолчанию. */
   defaultManagerId?: string | null;
-  /** Этапы менеджеров (у менеджера — только его). */
-  stagesByManager: Record<string, StageDTO[]>;
   onSaved: (lead: LeadDTO) => void;
   onCancel: () => void;
 }) {
@@ -59,7 +57,6 @@ export function LeadFormDialog({
           isAdmin={isAdmin}
           managers={managers}
           defaultManagerId={defaultManagerId ?? null}
-          stagesByManager={stagesByManager}
           onSaved={onSaved}
           onCancel={onCancel}
         />
@@ -72,33 +69,24 @@ function LeadFormInner({
   isAdmin,
   managers,
   defaultManagerId,
-  stagesByManager,
   onSaved,
   onCancel,
 }: {
   isAdmin: boolean;
   managers: ManagerOption[];
   defaultManagerId: string | null;
-  stagesByManager: Record<string, StageDTO[]>;
   onSaved: (lead: LeadDTO) => void;
   onCancel: () => void;
 }) {
   const [company, setCompany] = useState("");
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
-  const [priority, setPriority] = useState(0);
-  const [nextCallDate, setNextCallDate] = useState("");
+  const [inn, setInn] = useState("");
   const [managerId, setManagerId] = useState(
     defaultManagerId && managers.some((m) => m.id === defaultManagerId)
       ? defaultManagerId
       : managers[0]?.id ?? "",
   );
-  // У менеджера — его собственные этапы (единственный ключ).
-  const stageOwner = isAdmin ? managerId : Object.keys(stagesByManager)[0] ?? "";
-  const stages = stagesByManager[stageOwner] ?? [];
-  const [stageId, setStageId] = useState("");
-  const effectiveStageId = stages.some((s) => s.id === stageId) ? stageId : stages[0]?.id ?? "";
-  const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -108,13 +96,11 @@ function LeadFormInner({
     startTransition(async () => {
       const res = await safe(createLead)({
         company,
+        inn: inn || null,
         contactName,
         phone,
-        stageId: effectiveStageId || null,
-        priority,
-        nextCallDate: nextCallDate || null,
+        // Этап — первый у ответственного («Новый»), приоритет 0, без даты.
         assignedManagerId: isAdmin ? managerId : undefined,
-        comment,
       });
       if (res.ok && res.lead) onSaved(res.lead);
       else setError(res.error ?? "Не удалось создать лида");
@@ -136,6 +122,17 @@ function LeadFormInner({
             required
             maxLength={LEAD_LIMITS.company}
             placeholder="ООО «ТрансЛогистик»"
+          />
+        </Field>
+
+        <Field label="ИНН" className="col-span-2">
+          <Input
+            value={inn}
+            onChange={(e) => setInn(e.target.value)}
+            inputMode="numeric"
+            maxLength={20}
+            placeholder="10 или 12 цифр"
+            aria-label="ИНН"
           />
         </Field>
 
@@ -180,46 +177,11 @@ function LeadFormInner({
           </Field>
         ) : null}
 
-        <Field label="Этап">
-          <NativeSelect
-            value={effectiveStageId}
-            onChange={(e) => setStageId(e.target.value)}
-            aria-label="Этап"
-          >
-            {stages.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-
-        <Field label="Дата следующего звонка">
-          <Input
-            type="date"
-            value={nextCallDate}
-            onChange={(e) => setNextCallDate(e.target.value)}
-            aria-label="Дата следующего звонка"
-          />
-        </Field>
-
-        <Field label="Приоритет" className="col-span-2">
-          <PriorityStars value={priority} onChange={setPriority} size="md" />
-        </Field>
-
         {!isAdmin && (
           <p className="col-span-2 text-xs text-muted-foreground">
-            Ответственный — вы. Назначить другого может администратор.
+            Лид появится у вас в первом этапе. Остальные данные — на странице лида.
           </p>
         )}
-
-        <Field label="Комментарий (необязательно)" className="col-span-2">
-          <Input
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="Первое примечание в чаттере"
-          />
-        </Field>
 
         {error && <p className="col-span-2 text-sm font-medium text-destructive">{error}</p>}
 

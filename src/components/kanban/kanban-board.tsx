@@ -471,7 +471,6 @@ export function KanbanBoard({
         isAdmin={isAdmin}
         managers={activeManagers}
         defaultManagerId={managerFilterId}
-        stagesByManager={stagesByManager}
         onSaved={handleCreated}
         onCancel={() => setCreateOpen(false)}
       />

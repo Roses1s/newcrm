@@ -20,7 +20,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.12.2";
+const APP_VERSION = "0.12.3";
 
 type NavItem = {
   href: string;
@@ -51,19 +51,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
     ],
   },
 ];
-
-/** Название раздела по адресу страницы (для шапки). */
-export function sectionOf(pathname: string): { group: string; label: string } | null {
-  for (const g of NAV) {
-    for (const item of g.items) {
-      if (pathname === item.href || pathname.startsWith(item.href + "/")) {
-        return { group: g.label, label: item.label };
-      }
-    }
-  }
-  if (pathname.startsWith("/profile")) return { group: "Аккаунт", label: "Профиль" };
-  return null;
-}
 
 function NavLinks({
   role,

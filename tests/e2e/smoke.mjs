@@ -414,7 +414,10 @@ console.log('\n▶ Страница лида');
     const rows = [...info.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1]);
     check('карточка «Клиент»: строки по порядку, как в макете (0.12.1)',
       rows.join('|') === 'Компания|ИНН|Контакт|Телефон|E-mail|Приоритет|Теги|Продавец|Оператор ЭДО|Бухгалтер|Дата следующего звонка', rows.join('|'));
-    check('кнопки «Письмо» нет', !pl.html.includes('>Письмо<'));
+    {
+      const acts = pl.html.slice(pl.html.indexOf('data-lead-actions'), pl.html.indexOf('data-lead-menu'));
+      check('в шапке «Позвонить» убрана, вместо неё «Письмо» (0.12.3)', !acts.includes('Позвонить') && !acts.includes('href="tel:') && acts.includes('data-mail') && acts.includes('Письмо'), acts.length);
+    }
     check('в блоке нет Тип груза / Сумма / Маршрут / Бюджет / Создан / Изменён',
       info.length > 0 && !['Тип груза', 'Сумма сделки', 'Маршрут', 'Бюджет', '>Создан<', 'Изменён', 'Компания / ФИО'].some((x) => info.includes(x)));
     check('поля карточки — сразу поля ввода (0.12.1)', /<input[^>]*aria-label="Компания"[^>]*value="/.test(info) && /<input[^>]*aria-label="Телефон"/.test(info)
@@ -519,7 +522,25 @@ console.log('\n▶ Страница лида');
     const subText = subEl.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '').replace(/^[^>]*>/, '');
     check('под названием — только ИНН моноширинным (0.12.2)', /^ИНН \d{10,12}$/.test(subText) && /class="[^"]*font-mono[^"]*"[^>]*data-lead-subtitle/.test(pl.html)
       && !subEl.includes('+7') && !subEl.includes('Новый Контакт'), subText.slice(0, 120));
-    check('«Позвонить» — ссылка tel:', /href="tel:\+?\d+"[^>]*data-call/.test(pl.html) && pl.html.includes('Позвонить'));
+    {
+      // 0.12.3: «Письмо» — Яндекс Почта с адресом клиента; без e-mail — неактивна.
+      const em = (await db.query('select email from "Lead" where id=$1', [l.id])).rows[0].email;
+      const a = pl.html.match(/<a[^>]*data-mail[^>]*>/)?.[0] ?? '';
+      check('«Письмо» открывает Яндекс Почту с e-mail клиента в новой вкладке', !!em && a.includes(`href="https://mail.yandex.ru/compose?to=${encodeURIComponent(em)}"`)
+        && a.includes('target="_blank"') && a.includes('noopener'), a);
+      const noMail = (await db.query('select id from "Lead" where "assignedManagerId"=$1 and email is null limit 1', [l.assignedManagerId])).rows[0];
+      const pn = await page('/leads/' + noMail.id, MGR1p);
+      const b = pn.html.match(/<button[^>]*data-mail[^>]*>/)?.[0] ?? '';
+      check('без e-mail «Письмо» неактивна с подсказкой', b.includes('disabled') && b.includes('Укажите E-mail клиента') && !pn.html.includes('mail.yandex.ru'), b);
+      // 0.12.3: строки раздела («Продажи › Лиды») в шапке нет — ни на одной странице.
+      let crumbs = 0;
+      for (const path of ['/leads', '/leads/' + l.id, '/orders', '/clients', '/profile']) {
+        const h = (await page(path, MGR1p)).html;
+        const head = h.slice(h.indexOf('<header'), h.indexOf('</header>'));
+        if (head.includes('Продажи') || head.includes('Аккаунт') || /font-semibold">(Лиды|Заявки|Клиенты|Профиль)</.test(head)) crumbs++;
+      }
+      check('в шапке нет «Продажи › Лиды» (0.12.3)', crumbs === 0, crumbs);
+    }
     check('«✓ Сохранено» в шапке', pl.html.includes('data-save-state') && pl.html.includes('Сохранено'));
     check('меню «⋯» вместо кнопки «Удалить»', pl.html.includes('data-lead-menu') && pl.html.includes('aria-label="Действия"') && !/<button[^>]*>(<svg[^]*?<\/svg>)?Удалить<\/button>/.test(pl.html));
     check('«Создать заявку» у полосы этапов', pl.html.indexOf('data-create-order') > 0 && pl.html.indexOf('data-create-order') < pl.html.indexOf('data-stage-strip'));
@@ -903,6 +924,12 @@ check('отключённый не может войти', !l1.cookie && String(
 
 r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', assignedManagerId: m1 }], { cookie: ADMIN });
 check('нельзя назначить лид отключённому', r.data?.error === 'Менеджер отключён — выберите другого', JSON.stringify(r.data));
+r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', inn: '12345', assignedManagerId: m3 }], { cookie: ADMIN });
+check('создание лида: некорректный ИНН — ошибка (0.12.3)', r.data?.ok === false && String(r.data.error).includes('ИНН'), JSON.stringify(r.data));
+r = await action('createLead', [{ company: 'ООО «ИНН-Тест»', phone: '+7 900 000-00-01', inn: ' 7712 345 678 ', contactName: 'Иван', assignedManagerId: m3 }], { cookie: ADMIN });
+check('создание лида: 4 поля, ИНН сохранён, первый этап, приоритет 0 (0.12.3)', r.data?.ok === true && r.data.lead.inn === '7712345678' && r.data.lead.contactName === 'Иван'
+  && r.data.lead.stage.name === 'Новый' && r.data.lead.priority === 0 && r.data.lead.nextCallDate === null, JSON.stringify(r.data));
+if (r.data?.lead?.id) await action('deleteLead', [r.data.lead.id], { cookie: ADMIN });
 r = await action('createLead', [{ company: 'ООО «Тест-Груз»', phone: '+7 900 000-00-00', priority: 2, assignedManagerId: m3 }], { cookie: ADMIN });
 check('лид новому менеджеру (первый этап его воронки)', r.data?.ok === true && r.data.lead.assignedManager.id === m3 && r.data.lead.stage.name === 'Новый'
   && r.data.lead.priority === 2, JSON.stringify(r.data));
@@ -943,7 +970,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.12.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.2'));
+check('меню развёрнуто по умолчанию + версия 0.12.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.3'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

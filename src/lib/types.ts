@@ -95,6 +95,8 @@ export interface CreateLeadInput {
   company: string;
   contactName?: string | null;
   phone: string;
+  /** ИНН — 10 или 12 цифр (необязательно). */
+  inn?: string | null;
   /** Этап (из этапов ответственного менеджера); пусто — первый этап. */
   stageId?: string | null;
   /** Приоритет 0–3. */

@@ -350,6 +350,8 @@ export async function createLead(
     typeof input.contactName === "string" ? input.contactName.trim() || null : null;
   const tooLong = checkLengths({ company, contactName, phone });
   if (tooLong) return { ok: false, error: tooLong };
+  const req = parseRequisites({ inn: input.inn ?? null });
+  if (typeof req === "string") return { ok: false, error: req };
 
   // Ответственный менеджер
   let assignedManagerId = session.userId;
@@ -380,6 +382,7 @@ export async function createLead(
       company,
       contactName,
       phone,
+      inn: req.inn ?? null,
       stageId: stage.id,
       position,
       priority,
