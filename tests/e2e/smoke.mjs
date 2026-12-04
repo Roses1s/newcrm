@@ -510,7 +510,7 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
   let p = await page('/leads', MGR1s);
   check('менеджер: колонки из его этапов + «Добавить этап»', p.status === 200 && DEFAULTS.every((n) => p.html.includes(`data-stage-column="${n}"`)) && p.html.includes('Добавить этап'));
   check('кнопка «Создать лид» (h-8) и заголовок «Воронка лидов»', /<button[^>]*h-8[^>]*>.{0,400}Создать лид/s.test(p.html) && p.html.includes('>Воронка лидов</h1>'));
-  check('плитки-показатели над доской (v0.11)', p.html.includes('data-board-kpi') && ['Лидов в работе', 'Горячие (★★★)', 'Звонок сегодня', 'Просрочено'].every((t) => p.html.includes(t)));
+  check('плиток-показателей над доской нет (0.11.2)', !p.html.includes('data-board-kpi') && !p.html.includes('Лидов в работе'));
   check('карточка: звёзды, часы, аватар, тег менеджера', p.html.includes('aria-label="Приоритет: Высокий приоритет"') && p.html.includes('Звонок не запланирован')
     && p.html.includes((await db.query('select name from "User" where id=$1', [m1])).rows[0].name + '</span>'));
   p = await page('/leads', ADMs);
@@ -724,7 +724,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.11.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.1'));
+check('меню развёрнуто по умолчанию + версия 0.11.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.2'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

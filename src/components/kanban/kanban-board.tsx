@@ -13,7 +13,6 @@ import { normStageName } from "../../../prisma/stages-core";
 import { Column, RenameInput } from "./column";
 import { LeadFormDialog } from "./lead-form-dialog";
 import { DeleteStageDialog } from "./delete-stage-dialog";
-import { BoardKpi } from "./board-kpi";
 import { useBoardSearch } from "@/components/board-search";
 import { reorderLeads, setLeadPriority } from "@/actions/leads";
 import { createStage, deleteStage, renameStage, reorderStages, setStageColor } from "@/actions/stages";
@@ -77,8 +76,6 @@ export function KanbanBoard({
   const draggingRef = useRef(false);
 
   const filtered = hasActiveFilters(filters);
-  // Все лиды доски (без фильтра поиска) — для плиток-показателей.
-  const allLeads = useMemo(() => Object.values(cards).flat(), [cards]);
   const stageAdminId = isAdmin ? ownerId ?? undefined : undefined;
 
   // Видимые карточки по колонкам (с учётом поиска).
@@ -415,8 +412,6 @@ export function KanbanBoard({
           Создать лид
         </Button>
       </div>
-
-      <BoardKpi leads={allLeads} stagesCount={boardCols.length} />
 
       <DragDropContext onDragEnd={onDragEnd}>
         <Droppable droppableId="board" type="COLUMN" direction="horizontal">
