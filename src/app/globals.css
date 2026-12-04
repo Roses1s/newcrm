@@ -172,12 +172,6 @@
 .bg-grad {
   background-image: var(--grad);
 }
-.text-grad {
-  background-image: var(--grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
 
 /* Пилюля тега: пастельный фон и насыщенный текст того же тона (обе темы).
    Цвет — inline-переменная --tag (HEX из TAG_HEX в src/lib/constants.ts). */

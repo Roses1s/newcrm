@@ -231,6 +231,14 @@ export interface OrderInput {
   comment: string | null;
 }
 
+/**
+ * Правка заявки на её странице (0.14.5): только изменённые поля. Остальные
+ * поля в БД не трогаются — правки разных полей (и смена статуса) не
+ * перетирают друг друга. Статус меняется через setOrderStatus, номер — через
+ * setOrderNumber.
+ */
+export type OrderPatch = Partial<Omit<OrderInput, "status" | "number">>;
+
 /** Лид в списке выбора при создании заявки. */
 export interface LeadOption {
   id: string;

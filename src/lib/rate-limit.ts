@@ -50,8 +50,3 @@ export function registerFailure(key: string, windowMs: number, now = Date.now())
 export function resetFailures(key: string): void {
   buckets.delete(key);
 }
-
-/** Только для тестов. */
-export function _resetAllBuckets(): void {
-  buckets.clear();
-}

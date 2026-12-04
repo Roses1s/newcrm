@@ -1,6 +1,6 @@
 {
   "name": "crmdetroid",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "private": true,
   "description": "CRM для логистической компании «Детроид»",
   "scripts": {
@@ -24,11 +24,9 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@hello-pangea/dnd": "^18.0.1",
     "@prisma/client": "^5.18.0",
-    "@radix-ui/react-avatar": "^1.1.0",
     "@radix-ui/react-dialog": "^1.1.1",
     "@radix-ui/react-dropdown-menu": "^2.1.1",
     "@radix-ui/react-label": "^2.1.0",
-    "@radix-ui/react-separator": "^1.1.0",
     "@radix-ui/react-slot": "^1.1.0",
     "bcryptjs": "^2.4.3",
     "class-variance-authority": "^0.7.0",

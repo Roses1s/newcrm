@@ -22,7 +22,7 @@ async function main() {
   const manager1Password = await bcrypt.hash("manager123", 10);
   const manager2Password = await bcrypt.hash("manager123", 10);
 
-  const admin = await prisma.user.upsert({
+  await prisma.user.upsert({
     where: { email: "admin@detroid.ru" },
     update: {},
     create: {

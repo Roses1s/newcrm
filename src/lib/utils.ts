@@ -56,11 +56,6 @@ export function fromKopecks(kop: number): number {
   return kop / 100;
 }
 
-/** Точная разность двух сумм в рублях. */
-export function subtractMoney(a: number, b: number): number {
-  return fromKopecks(toKopecks(a) - toKopecks(b));
-}
-
 /** Дата момента (ISO) по часовому поясу CRM: → "03.12.2026". */
 export function formatDateShort(iso: string): string {
   try {

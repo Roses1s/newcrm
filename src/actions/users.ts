@@ -12,7 +12,7 @@ import {
 } from "@/lib/validation";
 import type { ActionResult, Role, UserRow } from "@/lib/types";
 import { logManagerTransfer } from "@/lib/lead-events";
-import { ensureManagerStages, transferLeads } from "@/lib/stages";
+import { transferLeads } from "@/lib/stages";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции

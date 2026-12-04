@@ -5,7 +5,7 @@ import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
 import { TransferNotice } from "@/components/kanban/transfer-notice";
 import { getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
-import type { BoardColumn, LeadDTO, ManagerOption, StageDTO } from "@/lib/types";
+import type { BoardColumn, LeadDTO, ManagerOption } from "@/lib/types";
 
 // Всегда рендерим на сервере (данные зависят от сессии и фильтра).
 export const dynamic = "force-dynamic";
@@ -57,18 +57,13 @@ export default async function LeadsPage({
   // общая доска администратора — этапы всех менеджеров, объединённые по названию.
   const ownerId = isAdmin ? boardManager?.id ?? null : session.userId;
   let columns: BoardColumn[];
-  let stagesByManager: Record<string, StageDTO[]>;
   if (ownerId) {
-    stagesByManager = await getStagesByManager(
-      isAdmin ? managers.filter((m) => m.isActive || m.id === ownerId).map((m) => m.id) : [ownerId],
-    );
-    stagesByManager[ownerId] ??= (await getStagesByManager([ownerId]))[ownerId];
-    columns = stagesToColumns(stagesByManager[ownerId]);
+    columns = stagesToColumns((await getStagesByManager([ownerId]))[ownerId]);
   } else {
     // Сначала активные менеджеры, затем отключённые, у которых остались лиды.
     const withLeads = new Set(leads.map((l) => l.assignedManager.id));
     const ids = managers.filter((m) => m.isActive || withLeads.has(m.id)).map((m) => m.id);
-    stagesByManager = await getStagesByManager(ids);
+    const stagesByManager = await getStagesByManager(ids);
     columns = mergeStageColumns(ids.map((id) => stagesByManager[id]));
   }
 
@@ -79,7 +74,6 @@ export default async function LeadsPage({
         key={selectedManagerId ?? "all"}
         initialLeads={leads}
         initialColumns={columns}
-        stagesByManager={stagesByManager}
         ownerId={ownerId}
         isAdmin={isAdmin}
         managers={managers}

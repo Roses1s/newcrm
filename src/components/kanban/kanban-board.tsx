@@ -8,7 +8,7 @@ import { DragDropContext, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createLeadMatcher, hasActiveFilters, moveWithHidden } from "@/lib/lead-filters";
-import type { BoardColumn, LeadDTO, ManagerOption, StageDTO } from "@/lib/types";
+import type { BoardColumn, LeadDTO, ManagerOption } from "@/lib/types";
 import { normStageName } from "../../../prisma/stages-core";
 import { Column, RenameInput } from "./column";
 import { LeadFormDialog } from "./lead-form-dialog";
@@ -38,7 +38,6 @@ function buildCards(leads: LeadDTO[], cols: BoardColumn[], editable: boolean): C
 export function KanbanBoard({
   initialLeads,
   initialColumns,
-  stagesByManager: initialStagesByManager,
   ownerId,
   isAdmin,
   managers,
@@ -46,8 +45,6 @@ export function KanbanBoard({
 }: {
   initialLeads: LeadDTO[];
   initialColumns: BoardColumn[];
-  /** Этапы менеджеров — для выбора этапа при создании лида. */
-  stagesByManager: Record<string, StageDTO[]>;
   /** Чья доска (этапы можно менять); null — общая доска администратора. */
   ownerId: string | null;
   isAdmin: boolean;
@@ -59,7 +56,6 @@ export function KanbanBoard({
   const managerFilterId = boardManager?.id ?? null;
   const [boardCols, setBoardCols] = useState<BoardColumn[]>(initialColumns);
   const [cards, setCards] = useState<Cards>(() => buildCards(initialLeads, initialColumns, editable));
-  const [stagesByManager, setStagesByManager] = useState(initialStagesByManager);
 
   // Поиск — в шапке (поле в header.tsx, общее состояние через контекст board-search).
   const { query, setQuery } = useBoardSearch();
@@ -99,20 +95,6 @@ export function KanbanBoard({
   // Активные менеджеры — для назначения в форме лида.
   const activeManagers = useMemo(() => managers.filter((m) => m.isActive), [managers]);
 
-  /** Этапы владельца доски изменились — обновляем список для формы лида. */
-  function syncOwnerStages(cols: BoardColumn[]) {
-    if (!ownerId) return;
-    setStagesByManager((prev) => ({
-      ...prev,
-      [ownerId]: cols.map((c, position) => ({
-        id: c.stageId!,
-        name: c.name,
-        color: c.color,
-        position,
-        ownerId,
-      })),
-    }));
-  }
 
   function showError(msg: string) {
     setSaveError(msg);
@@ -179,7 +161,6 @@ export function KanbanBoard({
     const next = [...boardCols, col];
     setBoardCols(next);
     setCards((prev) => ({ ...prev, [col.key]: [] }));
-    syncOwnerStages(next);
     setAdding(false);
     setSaveError(null);
   }
@@ -197,7 +178,6 @@ export function KanbanBoard({
       ...prev,
       [column.key]: (prev[column.key] ?? []).map((l) => ({ ...l, stage: { ...l.stage, name } })),
     }));
-    syncOwnerStages(next);
     setSaveError(null);
     return true;
   }
@@ -207,12 +187,10 @@ export function KanbanBoard({
     const previous = boardCols;
     const next = boardCols.map((c) => (c.key === column.key ? { ...c, color } : c));
     setBoardCols(next);
-    syncOwnerStages(next);
     startTransition(async () => {
       const res = await safe(setStageColor)(column.stageId!, color);
       if (!res.ok) {
         setBoardCols(previous);
-        syncOwnerStages(previous);
         showError(res.error);
       }
     });
@@ -243,7 +221,6 @@ export function KanbanBoard({
       }
       return out;
     });
-    syncOwnerStages(next);
     setDeleting(null);
     return null;
   }
@@ -269,7 +246,6 @@ export function KanbanBoard({
       const [movedCol] = next.splice(source.index, 1);
       next.splice(destination.index, 0, movedCol);
       setBoardCols(next);
-      syncOwnerStages(next);
       setSaveError(null);
       startTransition(async () => {
         const res = await safe(reorderStages)({
@@ -278,7 +254,6 @@ export function KanbanBoard({
         });
         if (!res.ok) {
           setBoardCols(previous);
-          syncOwnerStages(previous);
           showError(res.error);
         }
       });

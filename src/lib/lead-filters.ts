@@ -5,8 +5,6 @@ export interface LeadFilters {
   query: string;
 }
 
-export const EMPTY_FILTERS: LeadFilters = { query: "" };
-
 export function hasActiveFilters(f: LeadFilters): boolean {
   return f.query.trim() !== "";
 }

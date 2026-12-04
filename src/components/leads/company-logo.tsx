@@ -17,7 +17,7 @@ const ACCEPT = "image/png,image/jpeg,image/webp";
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /**
- * Аватар компании (0.14.2) для канбана и «Клиентов»: показывается, только если
+ * Аватар компании (0.14.2) в таблице «Клиентов»: показывается, только если
  * загружен. Размер — классами (`className`).
  */
 export function CompanyLogo({ url, className }: { url: string | null; className?: string }) {

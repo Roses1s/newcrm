@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
+import type { OrderDTO, OrderInput, OrderPatch, OrderStatus, VatRate } from "@/lib/types";
 
 type OrderResult = { ok: true; order: OrderDTO } | { ok: false; error: string };
 type SimpleResult = { ok: true } | { ok: false; error: string };
@@ -100,7 +100,7 @@ function cityFromAddress(address: string): string | null {
   return address.split(",")[0].trim().slice(0, MAX_CITY) || null;
 }
 
-/** Прицеп: без отметки «Есть прицеп» номер прицепа не хранится. */
+/** Прицеп: отметка «Есть прицеп» и номер прицепа (не переданы — не меняются). */
 function trailer(has: unknown, plate: unknown): { hasTrailer?: boolean; trailerPlate?: string | null } {
   if (has === undefined) {
     return plate === undefined ? {} : { trailerPlate: text(plate, "Номер прицепа", 50) };
@@ -159,7 +159,7 @@ function parseOrderInput(input: OrderInput): OrderData {
     cargo: text(input.cargo, "Груз"),
     weightTons: num(input.weightTons, "Вес, т", 100_000),
     volumeM3: num(input.volumeM3, "Объём, м³", 100_000),
-    vehicleType: text(input.vehicleType, "Тип ТС"),
+    vehicleType: text(input.vehicleType, "Тип кузова"),
     clientRate: num(input.clientRate, "Ставка клиента", MAX_MONEY, 2),
     carrierRate: num(input.carrierRate, "Ставка перевозчика", MAX_MONEY, 2),
     clientVat: vat(input.clientVat, "Заказчик"),
@@ -175,6 +175,57 @@ function parseOrderInput(input: OrderInput): OrderData {
     vehiclePlate: text(input.vehiclePlate, "Госномер", 50),
     comment: text(input.comment, "Комментарий", MAX_COMMENT),
   };
+}
+
+/** Обязательное текстовое поле (адреса). */
+function required(value: unknown, label: string, message: string): string {
+  const clean = text(value, label);
+  if (!clean) throw new InputError(message);
+  return clean;
+}
+
+/** Проверка каждого поля, которое можно править на странице заявки. */
+const PATCH_FIELDS: { [K in keyof OrderPatch]-?: (v: unknown) => unknown } = {
+  loadingAddress: (v) => required(v, "Адрес загрузки", "Укажите адрес загрузки"),
+  unloadingAddress: (v) => required(v, "Адрес выгрузки", "Укажите адрес выгрузки"),
+  loadingDate: (v) => date(v, "Дата загрузки"),
+  unloadingDate: (v) => date(v, "Дата выгрузки"),
+  cargo: (v) => text(v, "Груз"),
+  weightTons: (v) => num(v, "Вес, т", 100_000),
+  volumeM3: (v) => num(v, "Объём, м³", 100_000),
+  vehicleType: (v) => text(v, "Тип кузова"),
+  clientRate: (v) => num(v, "Ставка клиента", MAX_MONEY, 2),
+  carrierRate: (v) => num(v, "Ставка перевозчика", MAX_MONEY, 2),
+  clientVat: (v) => vat(v, "Заказчик"),
+  carrierVat: (v) => vat(v, "Перевозчик"),
+  carrierName: (v) => text(v, "Перевозчик"),
+  carrierInn: (v) => inn(v),
+  carrierContact: (v) => text(v, "Контакт перевозчика"),
+  hasTrailer: (v) => {
+    if (typeof v !== "boolean") throw new InputError("Некорректное поле «Прицеп»");
+    return v;
+  },
+  trailerPlate: (v) => text(v, "Номер прицепа", 50),
+  loadingCity: (v) => text(v, "Город загрузки", MAX_CITY),
+  unloadingCity: (v) => text(v, "Город выгрузки", MAX_CITY),
+  driverName: (v) => text(v, "Водитель"),
+  driverPhone: (v) => text(v, "Телефон водителя", 50),
+  vehiclePlate: (v) => text(v, "Госномер", 50),
+  comment: (v) => text(v, "Комментарий", MAX_COMMENT),
+};
+
+/** Правка заявки: проверяются только переданные поля; неизвестное поле — ошибка. */
+function parseOrderPatch(input: OrderPatch): Partial<OrderData> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new InputError("Пустые данные заявки");
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    if (!Object.hasOwn(PATCH_FIELDS, key)) throw new InputError("Некорректное поле заявки");
+    out[key] = PATCH_FIELDS[key as keyof OrderPatch](value);
+  }
+  return out as Partial<OrderData>;
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +268,7 @@ function revalidate(leadId: string) {
   revalidatePath(`/leads/${leadId}`);
 }
 
-/** Запись в историю лида о смене статуса заявки. */
+/** Запись о смене статуса заявки — в чаттер заявки. */
 async function logStatusChange(
   tx: Tx,
   authorId: string,
@@ -225,7 +276,8 @@ async function logStatusChange(
   status: string,
 ) {
   if (own.status === status) return;
-  // Одна запись: видна в чаттере заявки и (как обзор) в чаттере лида.
+  // Запись с orderId: видна только в чаттере заявки, в чаттере лида
+  // смены статуса не показываются (0.14, см. lead-feed.ts).
   await logLeadEvent(tx, {
     leadId: own.leadId,
     orderId: own.id,
@@ -328,27 +380,44 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
   return { ok: true, order: await loadDTO(created.id) };
 }
 
-export async function updateOrder(id: string, input: OrderInput): Promise<OrderResult> {
+/**
+ * Правка полей заявки со страницы заявки (0.14.5): сохраняются только
+ * переданные поля, остальные (и статус) не трогаются.
+ */
+export async function updateOrder(id: string, input: OrderPatch): Promise<OrderResult> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
 
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
 
-  let data: OrderData;
+  let data: Partial<OrderData>;
   try {
-    data = parseOrderInput(input);
+    data = parseOrderPatch(input);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
   }
+  if (Object.keys(data).length === 0) return { ok: true, order: await loadDTO(own.id) };
 
   try {
     await prisma.$transaction(async (tx) => {
+      // Меняется одна из дат — сверяем с другой (сохранённой в БД).
+      if (data.loadingDate !== undefined || data.unloadingDate !== undefined) {
+        const cur = await tx.order.findUniqueOrThrow({
+          where: { id: own.id },
+          select: { loadingDate: true, unloadingDate: true },
+        });
+        const from = data.loadingDate !== undefined ? data.loadingDate : cur.loadingDate;
+        const to = data.unloadingDate !== undefined ? data.unloadingDate : cur.unloadingDate;
+        if (from && to && to < from) {
+          throw new InputError("Дата выгрузки не может быть раньше даты загрузки");
+        }
+      }
       await tx.order.update({ where: { id: own.id }, data });
-      await logStatusChange(tx, session.userId, own, data.status);
     });
   } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
     throw e;
   }

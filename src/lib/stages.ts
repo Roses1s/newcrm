@@ -4,15 +4,13 @@ import { prisma } from "@/lib/db";
 import {
   ensureManagerStages,
   normStageName,
-  pickTargetStage,
   transferLeads,
-  type Db,
   type StageRow,
 } from "../../prisma/stages-core";
 import type { BoardColumn, StageDTO } from "@/lib/types";
 
-export { ensureManagerStages, normStageName, pickTargetStage, transferLeads };
-export type { Db, StageRow };
+export { ensureManagerStages, normStageName, transferLeads };
+export type { StageRow };
 
 /** Этапы нескольких менеджеров (создаёт стандартные, если их ещё нет). */
 export async function getStagesByManager(

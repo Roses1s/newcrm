@@ -23,7 +23,7 @@ import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { cn, formatMoney } from "@/lib/utils";
-import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
+import type { OrderDTO, OrderInput, OrderPatch, OrderStatus, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). */
 type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat" | "number" | "hasTrailer">;
@@ -31,35 +31,6 @@ type VatField = "clientVat" | "carrierVat";
 
 const NUMBER_FIELDS: Field[] = ["weightTons", "volumeM3", "clientRate", "carrierRate"];
 const DATE_FIELDS: Field[] = ["loadingDate", "unloadingDate"];
-
-function toInput(o: OrderDTO): OrderInput {
-  return {
-    status: o.status,
-    loadingAddress: o.loadingAddress,
-    unloadingAddress: o.unloadingAddress,
-    loadingDate: o.loadingDate,
-    unloadingDate: o.unloadingDate,
-    cargo: o.cargo,
-    weightTons: o.weightTons,
-    volumeM3: o.volumeM3,
-    vehicleType: o.vehicleType,
-    clientRate: o.clientRate,
-    carrierRate: o.carrierRate,
-    clientVat: o.clientVat,
-    carrierVat: o.carrierVat,
-    carrierName: o.carrierName,
-    carrierInn: o.carrierInn,
-    carrierContact: o.carrierContact,
-    hasTrailer: o.hasTrailer,
-    trailerPlate: o.trailerPlate,
-    loadingCity: o.loadingCity,
-    unloadingCity: o.unloadingCity,
-    driverName: o.driverName,
-    driverPhone: o.driverPhone,
-    vehiclePlate: o.vehiclePlate,
-    comment: o.comment,
-  };
-}
 
 /** Значение поля для показа в поле ввода. */
 function shown(o: OrderDTO, field: Field): string {
@@ -245,6 +216,8 @@ export function OrderNumberTitle({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
+  // Esc/Enter уже обработаны — blur (в т. ч. при скрытии поля) не сохраняет повторно.
+  const skipBlur = useRef(false);
 
   useEffect(() => setCurrent(number), [number]);
   useEffect(() => {
@@ -304,18 +277,28 @@ export function OrderNumberTitle({
           ref={inputRef}
           value={draft}
           onChange={(e) => {
+            skipBlur.current = false;
             setDraft(e.target.value);
             setError(null);
           }}
+          onFocus={() => {
+            skipBlur.current = false;
+          }}
           onBlur={() => {
+            if (skipBlur.current) {
+              skipBlur.current = false;
+              return;
+            }
             if (!pending && !error) commit();
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
+              skipBlur.current = true;
               commit();
             } else if (e.key === "Escape") {
               e.preventDefault();
+              skipBlur.current = true;
               cancel();
             }
           }}
@@ -357,43 +340,42 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
       if (error?.field === field) setError(null);
       return;
     }
-    const input = toInput(saved) as unknown as Record<string, unknown>;
+    // На сервер уходит только это поле (0.14.5) — остальные не перетираются.
     if (isNum) {
       const n = parseNumberInput(value);
       if (n !== null && (Number.isNaN(n) || n < 0)) {
         setError({ field, text: "Укажите неотрицательное число" });
         return;
       }
-      input[field] = n;
+      submit(field, { [field]: n });
     } else {
       if ((field === "loadingAddress" || field === "unloadingAddress") && !value) {
         setError({ field, text: field === "loadingAddress" ? "Укажите адрес загрузки" : "Укажите адрес выгрузки" });
         return;
       }
-      input[field] = value || null;
+      submit(field, { [field]: value || null });
     }
-    submit(field, input as unknown as OrderInput);
   }
 
   function saveVat(field: VatField, value: VatRate) {
     if (saved[field] === value) return;
     const prev = saved;
     setSaved({ ...saved, [field]: value }); // сразу пересчитываем «без налога»
-    submit(field, { ...toInput(saved), [field]: value }, prev);
+    submit(field, { [field]: value }, prev);
   }
 
   function saveTrailer(has: boolean) {
     if (saved.hasTrailer === has) return;
     const prev = saved;
-    const patch = { hasTrailer: has }; // номер прицепа не трогаем (0.14.3)
-    setSaved({ ...saved, ...patch });
-    submit("hasTrailer", { ...toInput(saved), ...patch }, prev);
+    // Номер прицепа не трогаем (0.14.3): без отметки он просто скрыт.
+    setSaved({ ...saved, hasTrailer: has });
+    submit("hasTrailer", { hasTrailer: has }, prev);
   }
 
-  function submit(field: ErrorKey, input: OrderInput, rollback?: OrderDTO) {
+  function submit(field: ErrorKey, patch: OrderPatch, rollback?: OrderDTO) {
     setError(null);
     startTransition(async () => {
-      const res = await trackSave(() => safe(updateOrder)(saved.id, input));
+      const res = await trackSave(() => safe(updateOrder)(saved.id, patch));
       if (!res.ok || !("order" in res) || !res.order) {
         if (rollback) setSaved(rollback);
         setError({ field, text: ("error" in res && res.error) || "Не удалось сохранить" });
@@ -514,38 +496,31 @@ function TextRow({
   mono,
   inputMode,
   placeholder,
-  suggestions,
   multiline,
-  disabled,
 }: {
   order: OrderDTO;
   field: Field;
   label: string;
   onSave: (field: Field, value: string) => void;
   error: FieldError;
-  disabled?: boolean;
   type?: "text" | "tel" | "date";
   mono?: boolean;
   inputMode?: "decimal" | "tel" | "text";
   placeholder?: string;
-  suggestions?: string[];
   multiline?: boolean;
 }) {
-  const listId = suggestions?.length ? `order-${field}-list` : undefined;
   const invalid = error?.field === field;
   const handlers = {
     ...useCommitInput(order, field, onSave, error, multiline),
     "aria-label": label,
     "aria-invalid": invalid || undefined,
     placeholder,
-    disabled,
   };
   const cls = cn(
     INPUT,
     mono && "font-mono text-xs tracking-[0.01em]",
     type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
     invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
-    disabled && "cursor-not-allowed opacity-60 hover:border-transparent hover:bg-transparent",
   );
 
   return (
@@ -553,14 +528,7 @@ function TextRow({
       {multiline ? (
         <textarea {...handlers} rows={3} maxLength={2000} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
       ) : (
-        <input {...handlers} type={type} inputMode={inputMode} list={listId} maxLength={300} className={cls} />
-      )}
-      {listId && (
-        <datalist id={listId}>
-          {suggestions!.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
+        <input {...handlers} type={type} inputMode={inputMode} maxLength={300} className={cls} />
       )}
       {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
     </Row>
@@ -597,6 +565,9 @@ function PillRow({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  // Enter/Esc уже обработаны — следующий blur (в т. ч. при скрытии поля)
+  // ничего не сохраняет. Иначе Esc сохранял бы набранный текст.
+  const skipBlur = useRef(false);
   const invalid = error?.field === field;
   const listId = `order-${field}-pills`;
 
@@ -622,17 +593,29 @@ function PillRow({
           <input
             ref={inputRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onFocus={() => setEditing(true)}
+            onChange={(e) => {
+              skipBlur.current = false;
+              setDraft(e.target.value);
+            }}
+            onFocus={() => {
+              skipBlur.current = false;
+              setEditing(true);
+            }}
             onBlur={() => {
+              if (skipBlur.current) {
+                skipBlur.current = false;
+                return;
+              }
               if (editing) commit(draft);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
+                skipBlur.current = true;
                 commit(draft);
               } else if (e.key === "Escape") {
                 e.preventDefault();
+                skipBlur.current = true;
                 setEditing(false);
                 setDraft("");
                 e.currentTarget.blur();
