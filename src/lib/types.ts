@@ -51,6 +51,13 @@ export interface UserSummary {
   avatarUrl: string | null;
 }
 
+/** Тег лида. color — ключ палитры этапов (STAGE_COLORS). */
+export interface TagDTO {
+  id: string;
+  name: string;
+  color: string;
+}
+
 export interface LeadDTO {
   id: string;
   company: string;
@@ -63,6 +70,8 @@ export interface LeadDTO {
   /** Дата следующего звонка «YYYY-MM-DD» или null. */
   nextCallDate: string | null;
   assignedManager: UserSummary;
+  /** Теги лида (из набора ответственного менеджера). */
+  tags: TagDTO[];
   /** Количество заявок по лиду. */
   ordersCount: number;
   createdAt: string;

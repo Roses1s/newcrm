@@ -19,6 +19,28 @@ export const STAGE_COLORS: Record<string, { dot: string; label: string }> = {
   pink: { dot: "bg-pink-400", label: "Розовый" },
 };
 
+/** HEX цвета для пилюль тегов (те же ключи, что у этапов). */
+export const TAG_HEX: Record<string, string> = {
+  slate: "#64748b",
+  amber: "#f59e0b",
+  blue: "#3b82f6",
+  violet: "#8b5cf6",
+  rose: "#f43f5e",
+  emerald: "#10b981",
+  sky: "#0ea5e9",
+  orange: "#f97316",
+  teal: "#14b8a6",
+  pink: "#ec4899",
+};
+
+export function tagHex(color: string | null | undefined): string {
+  return TAG_HEX[color ?? ""] ?? TAG_HEX.slate;
+}
+
+/** Максимальная длина названия тега и число тегов у менеджера. */
+export const MAX_TAG_NAME = 30;
+export const MAX_TAGS_PER_OWNER = 50;
+
 export function stageDot(color: string | null | undefined): string {
   return STAGE_COLORS[color ?? ""]?.dot ?? STAGE_COLORS.slate.dot;
 }

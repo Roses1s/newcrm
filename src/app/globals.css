@@ -178,3 +178,47 @@
   background-clip: text;
   color: transparent;
 }
+
+/* Пилюля тега: пастельный фон и насыщенный текст того же тона (обе темы).
+   Цвет — inline-переменная --tag (HEX из TAG_HEX в src/lib/constants.ts). */
+.tag-chip {
+  --tag: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1875rem;
+  max-width: 100%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tag) 15%, hsl(var(--card)));
+  color: color-mix(in srgb, var(--tag) 72%, hsl(var(--foreground)));
+  font-weight: 550;
+  white-space: nowrap;
+}
+.tag-chip-sm {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+.tag-chip-md {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+.tag-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 10rem;
+}
+.tag-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 0.9375rem;
+  height: 0.9375rem;
+  margin-right: -0.1875rem;
+  border-radius: 9999px;
+  color: inherit;
+  opacity: 0.65;
+}
+.tag-chip-remove:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--tag) 22%, transparent);
+}

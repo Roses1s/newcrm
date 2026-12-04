@@ -311,8 +311,13 @@ export function LeadChatter({
   return (
     <Card className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
       {/* Вкладки и инструменты */}
-      <div className="flex items-center gap-2 border-b px-4 py-2.5">
-        <span className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-[0.78125rem] font-semibold text-primary-ink">
+      <div className="flex items-center gap-2 border-b px-4 py-3">
+        <span
+          role="tab"
+          aria-selected="true"
+          data-chatter-tab
+          className="inline-flex h-9 items-center rounded-[0.625rem] bg-primary px-4 text-[0.8125rem] font-semibold text-primary-foreground shadow-accent"
+        >
           Лог примечания
         </span>
         <div className="ml-auto flex items-center gap-1 text-ink-3">
@@ -335,14 +340,19 @@ export function LeadChatter({
             type="button"
             onClick={() => setOnlyFiles((v) => !v)}
             className={cn(
-              "flex h-8 items-center gap-0.5 rounded-lg px-2 text-xs transition-colors hover:bg-secondary hover:text-primary",
+              "relative grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-secondary hover:text-primary",
               onlyFiles && "bg-primary-soft text-primary-ink",
             )}
             title={onlyFiles ? "Показать всё" : "Только записи с файлами"}
-            aria-label="Файлы"
+            aria-label={`Файлы: ${attachmentsCount}`}
+            data-files-count={attachmentsCount}
           >
             <Paperclip className="h-4 w-4" />
-            <sup className="text-[0.625rem]">{attachmentsCount}</sup>
+            {attachmentsCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.5625rem] font-bold leading-none text-primary-foreground">
+                {attachmentsCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -404,7 +414,7 @@ export function LeadChatter({
                 }}
                 rows={expanded ? 8 : 2}
                 maxLength={5000}
-                placeholder="Запишите внутреннюю записку…"
+                placeholder="Запишите внутреннюю запись…"
                 aria-label="Новая запись"
                 disabled={pending}
                 className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[0.84375rem] placeholder:text-ink-3 focus-visible:outline-none disabled:opacity-60"

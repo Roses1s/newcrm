@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CREATE_ORDER_EVENT } from "@/lib/save-state";
 import { useRouter } from "next/navigation";
 import { ClipboardList, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -61,6 +62,14 @@ export function OrdersView({
     () => orders.find((o) => o.id === selectedId) ?? null,
     [orders, selectedId],
   );
+
+  // Кнопка «Создать заявку» у полосы этапов на странице лида.
+  useEffect(() => {
+    if (!fixedLead) return;
+    const open = () => setForm({ open: true, mode: "create" });
+    window.addEventListener(CREATE_ORDER_EVENT, open);
+    return () => window.removeEventListener(CREATE_ORDER_EVENT, open);
+  }, [fixedLead]);
 
   // «/» — переход к поиску.
   useEffect(() => {

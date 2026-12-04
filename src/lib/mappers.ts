@@ -2,6 +2,7 @@ import type {
   LeadDTO,
   OrderDTO,
   OrderStatus,
+  TagDTO,
   UserSummary,
 } from "@/lib/types";
 
@@ -11,6 +12,10 @@ export const LEAD_INCLUDE = {
     select: { id: true, name: true, email: true, role: true, avatarUrl: true },
   },
   stage: { select: { id: true, name: true, color: true } },
+  tags: {
+    select: { tag: { select: { id: true, name: true, color: true } } },
+    orderBy: { createdAt: "asc" as const },
+  },
   // Примечания чаттера сюда не входят: доска их не показывает, а страница
   // лида загружает ленту отдельно (src/lib/lead-feed.ts).
   _count: { select: { orders: true } },
@@ -41,6 +46,7 @@ export type LeadWithRelations = {
   priority?: number;
   nextCallDate?: Date | string | null;
   assignedManager: UserSummary;
+  tags?: { tag: TagDTO }[];
   _count?: { orders: number };
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -76,6 +82,7 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     priority: l.priority ?? 0,
     nextCallDate: day(l.nextCallDate ?? null),
     assignedManager: l.assignedManager,
+    tags: (l.tags ?? []).map((t) => t.tag),
     ordersCount: l._count?.orders ?? 0,
     createdAt: iso(l.createdAt),
     updatedAt: iso(l.updatedAt),

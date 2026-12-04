@@ -130,5 +130,48 @@ export async function transferLeads(
     });
     results.push({ leadId: lead.id, fromStage: from?.name ?? null, toStage: target.name });
   }
+  await transferLeadTags(db, toManagerId, leads.map((l) => l.id));
   return results;
+}
+
+// ---------------------------------------------------------------------------
+// Теги: у каждого менеджера свой набор
+// ---------------------------------------------------------------------------
+
+/** Нормализация названия тега (как у этапов). */
+export const normTagName = normStageName;
+
+/**
+ * Переносит теги лидов в набор нового владельца: тег с тем же названием
+ * (без учёта регистра) или новый с тем же цветом. Старые теги остаются
+ * у прежнего менеджера.
+ */
+export async function transferLeadTags(db: Db, toManagerId: string, leadIds: string[]): Promise<void> {
+  if (leadIds.length === 0) return;
+  const links = await db.leadTag.findMany({
+    where: { leadId: { in: leadIds }, tag: { ownerId: { not: toManagerId } } },
+    select: { leadId: true, createdAt: true, tag: { select: { name: true, color: true } } },
+  });
+  if (links.length === 0) return;
+
+  const own = await db.tag.findMany({ where: { ownerId: toManagerId }, select: { id: true, name: true } });
+  const byKey = new Map(own.map((t) => [normTagName(t.name), t.id]));
+  const target: { leadId: string; tagId: string; createdAt: Date }[] = [];
+  for (const link of links) {
+    const key = normTagName(link.tag.name);
+    let tagId = byKey.get(key);
+    if (!tagId) {
+      const created = await db.tag.create({
+        data: { ownerId: toManagerId, name: link.tag.name, color: link.tag.color },
+        select: { id: true },
+      });
+      tagId = created.id;
+      byKey.set(key, tagId);
+    }
+    target.push({ leadId: link.leadId, tagId, createdAt: link.createdAt });
+  }
+  await db.leadTag.deleteMany({
+    where: { leadId: { in: leadIds }, tag: { ownerId: { not: toManagerId } } },
+  });
+  await db.leadTag.createMany({ data: target, skipDuplicates: true });
 }

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Building2, ClipboardList, Lock, PhoneCall } from "lucide-react";
+import { ArrowLeft, Building2, ClipboardList, Lock, Phone, UserRound } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { getOrders } from "@/lib/orders-data";
 import { computeTotals } from "@/lib/order-filters";
 import { getOrderStatusMeta } from "@/lib/constants";
-import { APP_TIME_ZONE, cn, formatDay, formatMoney } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { ensureManagerStages } from "@/lib/stages";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { Card } from "@/components/ui/card";
@@ -15,12 +15,11 @@ import { OrdersView } from "@/components/orders/orders-view";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
   LeadHeaderActions,
-  LeadPriorityControl,
   LeadStageStrip,
+  type LeadPager,
 } from "@/components/leads/lead-header-actions";
-import { UserAvatar } from "@/components/user-avatar";
 import { LeadInfoCard } from "@/components/leads/lead-info-card";
-import type { LeadOption, ManagerOption } from "@/lib/types";
+import type { LeadOption, ManagerOption, StageDTO, TagDTO } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +52,7 @@ export default async function LeadPage({
   }
 
   const lead = toLeadDTO(raw);
-  const [orders, feed, managers, stages] = await Promise.all([
+  const [orders, feed, managers, stages, allTags, boardLeads] = await Promise.all([
     getOrders(null, lead.id),
     getLeadFeed(lead.id),
     isAdmin
@@ -65,20 +64,22 @@ export default async function LeadPage({
       : Promise.resolve([] as ManagerOption[]),
     // Этапы ответственного менеджера (у каждого менеджера свои).
     ensureManagerStages(prisma, lead.assignedManager.id),
+    // Набор тегов ответственного менеджера.
+    prisma.tag.findMany({
+      where: { ownerId: lead.assignedManager.id },
+      select: { id: true, name: true, color: true },
+      orderBy: [{ createdAt: "asc" }, { name: "asc" }],
+    }) as Promise<TagDTO[]>,
+    // Лиды доски ответственного — для кнопок «‹ N из M ›».
+    prisma.lead.findMany({
+      where: { assignedManagerId: lead.assignedManager.id },
+      select: { id: true, company: true, stageId: true, position: true },
+    }),
   ]);
+  const pager = buildPager(lead.id, boardLeads, stages, searchParams.from === "clients" ? "?from=clients" : "");
 
   const totals = computeTotals(orders);
   const activeCount = orders.filter((o) => getOrderStatusMeta(o.status).active).length;
-
-  // Дата следующего звонка: сегодня — жёлтая, просрочена — красная.
-  const today = new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
-  const callState = !lead.nextCallDate
-    ? null
-    : lead.nextCallDate < today
-      ? "overdue"
-      : lead.nextCallDate === today
-        ? "today"
-        : "planned";
 
   const leadOption: LeadOption = {
     id: lead.id,
@@ -99,37 +100,25 @@ export default async function LeadPage({
         {back.label}
       </Link>
       <div className="-mt-1 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-4">
-          <div className="grid h-[3.25rem] w-[3.25rem] shrink-0 place-items-center rounded-[0.875rem] bg-primary-soft text-primary">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[0.875rem] bg-primary-soft text-primary">
             <Building2 className="h-6 w-6" strokeWidth={1.8} />
           </div>
           <div className="min-w-0">
-          <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.03em]">{lead.company}</h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-ink-3">
-            <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
-            <span className="inline-flex items-center gap-1.5">
-              <UserAvatar name={lead.assignedManager.name} size="sm" />
-              {lead.assignedManager.name}
-            </span>
-            {lead.nextCallDate && (
-              <span
-                className={cn(
-                  "inline-flex h-[1.625rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold",
-                  callState === "overdue" && "bg-destructive-soft text-destructive",
-                  callState === "today" && "bg-warn-soft text-warn",
-                  callState === "planned" && "bg-info-soft text-info",
-                )}
-              >
-                <PhoneCall className="h-3 w-3" />
-                Звонок: {formatDay(lead.nextCallDate)}
-                {callState === "today" && " (сегодня)"}
-                {callState === "overdue" && " (просрочен)"}
+            <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.03em]">{lead.company}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3" data-lead-subtitle>
+              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                <Phone className="h-3 w-3" />
+                {lead.phone}
               </span>
-            )}
-          </div>
+              <span className="inline-flex items-center gap-1.5">
+                <UserRound className="h-3 w-3" />
+                {lead.contactName || "Контакт не указан"}
+              </span>
+            </div>
           </div>
         </div>
-        <LeadHeaderActions lead={lead} />
+        <LeadHeaderActions lead={lead} pager={pager} />
       </div>
 
       <LeadStageStrip lead={lead} stages={stages} />
@@ -137,7 +126,7 @@ export default async function LeadPage({
       <div className="grid items-start gap-4 lg:grid-cols-5">
         {/* Слева: информация о клиенте + заявки */}
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
-          <LeadInfoCard lead={lead} isAdmin={isAdmin} managers={managers} />
+          <LeadInfoCard lead={lead} isAdmin={isAdmin} managers={managers} allTags={allTags} />
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Заявок" value={String(totals.count)} />
@@ -177,6 +166,27 @@ export default async function LeadPage({
       </div>
     </div>
   );
+}
+
+/** Место лида на доске: колонки по порядку этапов, внутри — по позиции. */
+function buildPager(
+  leadId: string,
+  leads: { id: string; company: string; stageId: string; position: number }[],
+  stages: StageDTO[],
+  query: string,
+): LeadPager | null {
+  const order = new Map(stages.map((s, i) => [s.id, i]));
+  const sorted = [...leads].sort(
+    (a, b) =>
+      (order.get(a.stageId) ?? stages.length) - (order.get(b.stageId) ?? stages.length) ||
+      a.position - b.position ||
+      a.id.localeCompare(b.id),
+  );
+  const index = sorted.findIndex((l) => l.id === leadId);
+  if (index < 0) return null;
+  const link = (l: { id: string; company: string } | undefined) =>
+    l ? { href: `/leads/${l.id}${query}`, company: l.company } : null;
+  return { index, total: sorted.length, prev: link(sorted[index - 1]), next: link(sorted[index + 1]) };
 }
 
 function Stat({ label, value, className }: { label: string; value: string; className?: string }) {

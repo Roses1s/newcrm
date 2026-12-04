@@ -61,6 +61,8 @@ model User {
   attachments   Attachment[]
   // Свои этапы воронки (у каждого менеджера свой набор колонок)
   stages        Stage[]
+  // Свои теги лидов (у каждого менеджера свой набор)
+  tags          Tag[]
 }
 
 /// Этап воронки (колонка канбана). У каждого менеджера — свой набор этапов.
@@ -106,11 +108,44 @@ model Lead {
   attachments Attachment[]
   /// Заявки на перевозку. Лид с заявками отображается в «Клиентах».
   orders   Order[]
+  /// Теги лида (из тегов ответственного менеджера)
+  tags     LeadTag[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([stageId])
   @@index([assignedManagerId])
+}
+
+/// Тег лида. У каждого менеджера свой набор тегов (как этапы).
+/// При передаче лида другому менеджеру теги переносятся в его набор
+/// (тег с тем же названием или новый с тем же цветом).
+model Tag {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name    String
+  /// Ключ цвета (как у этапов): slate, amber, blue, violet, rose, emerald, sky, orange, teal, pink
+  color   String @default("slate")
+
+  leads LeadTag[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, name])
+}
+
+/// Связь «лид ↔ тег».
+model LeadTag {
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  tagId  String
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([leadId, tagId])
+  @@index([tagId])
 }
 
 model Comment {

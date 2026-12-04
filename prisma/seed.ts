@@ -62,6 +62,7 @@ async function main() {
   await prisma.lead.deleteMany();
   // Этапы — после лидов (связь Lead → Stage с ограничением удаления).
   await prisma.stage.deleteMany();
+  await prisma.tag.deleteMany();
 
   // --- Тестовые лиды ---
   type SeedLead = {
@@ -184,6 +185,39 @@ async function main() {
       // комментарии уже созданы через relation; логируем
       void created;
     }
+  }
+
+  // --- Теги (у каждого менеджера свой набор) ---
+  const SEED_TAGS: { name: string; color: string }[] = [
+    { name: "Постоянный", color: "emerald" },
+    { name: "Срочно", color: "rose" },
+    { name: "Тендер", color: "violet" },
+    { name: "Рефрижератор", color: "sky" },
+    { name: "Опт", color: "amber" },
+  ];
+  const tagsOf: Record<string, Record<string, string>> = {};
+  for (const managerId of [manager1.id, manager2.id]) {
+    tagsOf[managerId] = {};
+    for (const t of SEED_TAGS) {
+      const tag = await prisma.tag.create({ data: { ownerId: managerId, ...t } });
+      tagsOf[managerId][t.name] = tag.id;
+    }
+  }
+  const LEAD_TAGS: Record<string, string[]> = {
+    "ООО «ТрансЛогистик»": ["Постоянный", "Опт"],
+    "ООО «ФудМаркет»": ["Рефрижератор", "Срочно"],
+    "ООО «ТехноИмпорт»": ["Тендер"],
+    "ООО «СтройГрупп»": ["Постоянный"],
+    "ЗАО «АгроТрейд»": ["Опт", "Срочно"],
+  };
+  for (const [company, names] of Object.entries(LEAD_TAGS)) {
+    const lead = await prisma.lead.findFirstOrThrow({
+      where: { company },
+      select: { id: true, assignedManagerId: true },
+    });
+    await prisma.leadTag.createMany({
+      data: names.map((n) => ({ leadId: lead.id, tagId: tagsOf[lead.assignedManagerId][n] })),
+    });
   }
 
   // --- Тестовые заявки (лиды с заявками появятся в разделе «Клиенты») ---

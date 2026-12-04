@@ -47,7 +47,8 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
   }
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder',
-  'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage'];
+  'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
+  'toggleLeadTag', 'createLeadTag', 'deleteTag'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -337,8 +338,8 @@ console.log('\n▶ Страница лида');
   const cm = (await db.query('select text from "Comment" where "leadId"=$1 order by "createdAt" limit 1', [l.id])).rows[0];
   let pl = await page('/leads/' + l.id, MGR1p);
   check('страница лида открывается', pl.status === 200, pl.status);
-  check('слева — информация о клиенте', pl.html.includes('Информация о клиенте') && pl.html.includes(l.phone));
-  check('справа — чаттер с историей', pl.html.includes('Лог примечания') && pl.html.includes('Запишите внутреннюю записку') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
+  check('слева — карточка «Клиент · Реквизиты и контакты»', pl.html.includes('>Клиент<') && pl.html.includes('Реквизиты и контакты') && pl.html.includes(l.phone));
+  check('справа — чаттер с историей', pl.html.includes('Лог примечания') && pl.html.includes('Запишите внутреннюю запись') && pl.html.includes('data-chatter-tab') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
   check('под информацией — заявки клиента', pl.html.includes('Заявки клиента') && pl.html.includes('Нижний Новгород'));
   check('кнопка «Назад» ведёт на доску', pl.html.includes('href="/leads"'));
   check('этапы — полосой (v0.11), текущий отмечен', pl.html.includes('data-stage-strip') && pl.html.includes('aria-label="Этап воронки"') && /aria-pressed="true"[^>]*title="Текущий этап: /.test(pl.html));
@@ -402,23 +403,118 @@ console.log('\n▶ Страница лида');
   r2 = await action('updateLead', [{ id: l.id, nextCallDate: '2027-02-30' }], { cookie: MGR1p, path: '/leads/' + l.id });
   check('некорректная дата звонка — ошибка', r2.data?.ok === false && String(r2.data.error).includes('Дата следующего звонка'), JSON.stringify(r2.data));
   pl = await page('/leads/' + l.id, MGR1p);
-  check('дата звонка на странице лида', pl.html.includes('Дата следующего звонка') && pl.html.includes('10.01.2027') && pl.html.includes('Звонок: '));
+  check('дата звонка на странице лида', pl.html.includes('>Дата звонка<') && pl.html.includes('10.01.2027'));
   check('история в чаттере (поле, новое значение)', pl.html.includes('+7 999 111-22-33') && pl.html.includes('Телефон') && pl.html.includes('data-kind="event"'));
   check('разделитель по дням', /\d{1,2} [а-я]+ \d{4} г\./.test(pl.html));
   {
     const i0 = pl.html.indexOf('data-lead-info');
     const info = i0 >= 0 ? pl.html.slice(i0, pl.html.indexOf('Заявки клиента', i0)) : '';
-    check('блок «Информация»: Компания, Контактное лицо, Телефон, Ответственный, Дата звонка',
-      ['>Компания<', '>Контактное лицо<', '>Телефон<', '>Ответственный<', '>Дата следующего звонка<'].every((x) => info.includes(x)), info.length);
+    check('карточка «Клиент»: Компания, Контакт, Телефон, Приоритет, Теги, Ответственный, Дата звонка (0.12)',
+      ['>Компания<', '>Контакт<', '>Телефон<', '>Приоритет<', '>Теги<', '>Ответственный<', '>Дата звонка<'].every((x) => info.includes(x)), info.length);
+    check('ИНН / E-mail / «Письмо» нет', !['ИНН', 'E-mail', '>Письмо<'].some((x) => pl.html.includes(x)));
     check('в блоке нет Тип груза / Сумма / Маршрут / Бюджет / Создан / Изменён',
       info.length > 0 && !['Тип груза', 'Сумма сделки', 'Маршрут', 'Бюджет', '>Создан<', 'Изменён', 'Компания / ФИО'].some((x) => info.includes(x)));
     check('редактирование по месту (подсказка)', info.includes('Нажмите, чтобы изменить'));
     check('«Ответственный» убран из шапки', !pl.html.includes('Ответственный: '));
-    check('звёзды приоритета в шапке', pl.html.includes('data-lead-priority') && pl.html.includes('aria-label="Приоритет: Высокий приоритет"'));
+    check('звёзды приоритета — в карточке «Клиент»', info.includes('data-lead-priority') && info.includes('aria-label="Приоритет: Высокий приоритет"'));
     check('кнопки «Изменить» (форма) больше нет', !pl.html.includes('>Изменить<'));
   }
   // вернуть исходные данные
   await action('updateLead', [{ id: l.id, phone: full.phone, contactName: full.contactName, nextCallDate: null }], { cookie: MGR1p, path: '/leads/' + l.id });
+
+  console.log('\n▶ Шапка страницы лида (0.12)');
+  {
+    pl = await page('/leads/' + l.id, MGR1p);
+    const sub = pl.html.slice(pl.html.indexOf('data-lead-subtitle'), pl.html.indexOf('data-lead-actions'));
+    check('под названием — телефон и контакт', sub.includes(full.phone) && sub.includes(full.contactName), sub.length);
+    check('«Позвонить» — ссылка tel:', /href="tel:\+?\d+"[^>]*data-call/.test(pl.html) && pl.html.includes('Позвонить'));
+    check('«✓ Сохранено» в шапке', pl.html.includes('data-save-state') && pl.html.includes('Сохранено'));
+    check('меню «⋯» вместо кнопки «Удалить»', pl.html.includes('data-lead-menu') && pl.html.includes('aria-label="Действия"') && !/<button[^>]*>(<svg[^]*?<\/svg>)?Удалить<\/button>/.test(pl.html));
+    check('«Создать заявку» у полосы этапов', pl.html.indexOf('data-create-order') > 0 && pl.html.indexOf('data-create-order') < pl.html.indexOf('data-stage-strip'));
+    // Пейджер: вся доска менеджера, колонки по порядку этапов, внутри — по позиции.
+    const board = (await db.query(`select l.id from "Lead" l join "Stage" s on s.id=l."stageId" where l."assignedManagerId"=$1 order by s.position, l.position, l.id`, [l.assignedManagerId])).rows.map((x) => x.id);
+    const idx = board.indexOf(l.id);
+    check(`пейджер «${idx + 1} из ${board.length}»`, pl.html.includes('data-lead-pager') && pl.html.includes(`${idx + 1}<!-- --> из <!-- -->${board.length}`), idx);
+    const prevOk = idx > 0 ? pl.html.includes(`href="/leads/${board[idx - 1]}" `) || pl.html.includes(`href="/leads/${board[idx - 1]}"`) : !pl.html.includes('data-pager="prev"');
+    const nextOk = idx < board.length - 1 ? pl.html.includes(`href="/leads/${board[idx + 1]}"`) : !pl.html.includes('data-pager="next"');
+    check('пейджер: ссылки на соседние лиды доски', prevOk && nextOk, JSON.stringify({ idx, n: board.length }));
+    const last = await page('/leads/' + board[board.length - 1] + '?from=clients', MGR1p);
+    check('на последнем лиде «›» неактивна, ссылки сохраняют ?from', !last.html.includes('data-pager="next"') && last.html.includes(`href="/leads/${board[board.length - 2]}?from=clients"`));
+  }
+
+  console.log('\n▶ Теги лидов (0.12)');
+  {
+    const tagOf = async (owner, name) => (await db.query('select id, name, color, "ownerId" from "Tag" where "ownerId"=$1 and name=$2', [owner, name])).rows[0];
+    const tagsOfLead = async (id) => (await db.query('select t.name, t."ownerId" from "LeadTag" lt join "Tag" t on t.id=lt."tagId" where lt."leadId"=$1 order by lt."createdAt", t.name', [id])).rows;
+    const lastEvent = async (id) => (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [id])).rows[0];
+    const evCnt = async (id) => Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [id])).rows[0].count);
+    check('сид: у каждого менеджера свои 5 тегов', Number((await db.query('select count(*) from "Tag" where "ownerId"=$1', [l.assignedManagerId])).rows[0].count) === 5
+      && Number((await db.query(`select count(*) from "Tag" t join "User" u on u.id=t."ownerId" where u.email='manager2@detroid.ru'`)).rows[0].count) === 5);
+    const bp = await page('/leads', MGR1p);
+    check('на карточке доски — теги вместо пилюли ответственного', bp.html.includes('data-card-tags') && bp.html.includes('data-tag="Постоянный"') && bp.html.includes('data-tag="Опт"')
+      && !bp.html.includes('bg-primary-soft px-2 text-[0.6875rem] font-semibold text-primary-ink'));
+    pl = await page('/leads/' + l.id, MGR1p);
+    check('теги на странице лида', pl.html.includes('data-tags-field') && pl.html.includes('data-tag="Постоянный"') && pl.html.includes('Убрать тег «Опт»'));
+
+    const urgent = await tagOf(l.assignedManagerId, 'Срочно');
+    let n0 = await evCnt(l.id);
+    let t = await action('toggleLeadTag', [l.id, urgent.id, true], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('поставить тег', t.data?.ok === true && t.data.tags.map((x) => x.name).join() === 'Постоянный,Опт,Срочно', JSON.stringify(t.data));
+    let ev = await lastEvent(l.id);
+    check('тег в истории: «Постоянный, Опт → Постоянный, Опт, Срочно (Теги)»', ev?.changes?.[0]?.field === 'Теги' && ev.changes[0].from === 'Постоянный, Опт' && ev.changes[0].to === 'Постоянный, Опт, Срочно', JSON.stringify(ev));
+    n0 = await evCnt(l.id);
+    t = await action('toggleLeadTag', [l.id, urgent.id, true], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('повторно — без дубля и без записи', t.data?.ok === true && t.data.tags.length === 3 && (await evCnt(l.id)) === n0, JSON.stringify(t.data));
+    t = await action('toggleLeadTag', [l.id, urgent.id, false], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('снять тег', t.data?.ok === true && t.data.tags.map((x) => x.name).join() === 'Постоянный,Опт', JSON.stringify(t.data));
+    const foreignTag = (await db.query(`select t.id from "Tag" t join "User" u on u.id=t."ownerId" where u.email='manager2@detroid.ru' limit 1`)).rows[0];
+    t = await action('toggleLeadTag', [l.id, foreignTag.id, true], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('тег другого менеджера поставить нельзя', t.data?.ok === false, JSON.stringify(t.data));
+    t = await action('toggleLeadTag', [l.id, urgent.id, true], { cookie: MGR2p, path: '/leads/' + l.id });
+    check('чужой менеджер не меняет теги', t.data?.ok === false && (await tagsOfLead(l.id)).length === 2, JSON.stringify(t.data));
+
+    t = await action('createLeadTag', [{ leadId: l.id, name: '  Новый   тег ', color: 'teal' }], { cookie: MGR1p, path: '/leads/' + l.id });
+    const created = await tagOf(l.assignedManagerId, 'Новый тег');
+    check('создать тег (в набор менеджера и сразу на лид)', t.data?.ok === true && t.data.tag.name === 'Новый тег' && created?.color === 'teal'
+      && t.data.tags.some((x) => x.name === 'Новый тег'), JSON.stringify(t.data));
+    t = await action('createLeadTag', [{ leadId: l.id, name: 'новый ТЕГ' }], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('дубль названия (без учёта регистра) — ошибка', t.data?.ok === false && String(t.data.error).includes('уже есть'), JSON.stringify(t.data));
+    t = await action('createLeadTag', [{ leadId: l.id, name: '   ' }], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('пустое название — ошибка', t.data?.ok === false, JSON.stringify(t.data));
+    t = await action('createLeadTag', [{ leadId: l.id, name: 'x'.repeat(31) }], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('длинное название — ошибка', t.data?.ok === false, JSON.stringify(t.data));
+    t = await action('createLeadTag', [{ leadId: l.id, name: 'Чужой тег' }], { cookie: MGR2p, path: '/leads/' + l.id });
+    check('чужой менеджер не создаёт тег на лиде', t.data?.ok === false && !(await tagOf(l.assignedManagerId, 'Чужой тег')), JSON.stringify(t.data));
+    t = await action('createLeadTag', [{ leadId: l.id, name: 'От админа', color: 'HACK' }], { cookie: ADMIN, path: '/leads/' + l.id });
+    const byAdmin = await tagOf(l.assignedManagerId, 'От админа');
+    check('тег от админа — в наборе менеджера лида, неизвестный цвет → серый', t.data?.ok === true && byAdmin?.color === 'slate', JSON.stringify(t.data));
+
+    t = await action('deleteTag', [byAdmin.id], { cookie: MGR2p, path: '/leads/' + l.id });
+    check('чужой менеджер не удаляет тег', t.data?.ok === false && !!(await tagOf(l.assignedManagerId, 'От админа')), JSON.stringify(t.data));
+    t = await action('deleteTag', [byAdmin.id], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('удалить тег из набора — снимается с лида', t.data?.ok === true && !(await tagOf(l.assignedManagerId, 'От админа'))
+      && !(await tagsOfLead(l.id)).some((x) => x.name === 'От админа'), JSON.stringify(t.data));
+
+    // Передача лида: теги переходят в набор нового менеджера.
+    const before = (await tagsOfLead(l.id)).map((x) => x.name);
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: m2 }], { cookie: ADMIN, path: '/leads/' + l.id });
+    const moved = await tagsOfLead(l.id);
+    const m2Const = await tagOf(m2, 'Постоянный');
+    const m2New = await tagOf(m2, 'Новый тег');
+    check('передача лида: теги в наборе нового менеджера', t.data?.ok === true && moved.length === before.length && moved.every((x) => x.ownerId === m2)
+      && moved.map((x) => x.name).sort().join() === before.slice().sort().join(), JSON.stringify({ before, moved }));
+    check('передача: тег с тем же названием взят у нового, недостающий создан с тем же цветом', !!m2Const && m2New?.color === 'teal'
+      && Number((await db.query('select count(*) from "Tag" where "ownerId"=$1 and name=$2', [m2, 'Постоянный'])).rows[0].count) === 1);
+    check('теги на карточке после передачи (DTO)', t.data?.lead?.tags?.length === before.length && t.data.lead.tags.every((x) => moved.some((y) => y.name === x.name)), JSON.stringify(t.data?.lead?.tags));
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: l.assignedManagerId }], { cookie: ADMIN, path: '/leads/' + l.id });
+    const back = await tagsOfLead(l.id);
+    check('обратная передача — теги снова из набора первого менеджера', t.data?.ok === true && back.every((x) => x.ownerId === l.assignedManagerId) && back.length === before.length, JSON.stringify(back));
+    // вернуть как было: позицию и этап лида, лишние теги
+    await db.query('delete from "Tag" where name=$1', ['Новый тег']);
+    await action('setLeadStage', [l.id, full.stageId], { cookie: MGR1p, path: '/leads/' + l.id });
+    await db.query('update "Lead" set position=$2 where id=$1', [l.id, full.position]);
+    check('после очистки — исходные теги лида', (await tagsOfLead(l.id)).map((x) => x.name).sort().join() === 'Опт,Постоянный');
+  }
 
   // Перетаскивание на доске в другую колонку → запись «Этап».
   const waiting = await stageOf(m1, 'Ждем заявку');
@@ -666,16 +762,19 @@ check('нельзя отключить себя', r.data?.error === 'Нельз�
 r = await action('setUserActive', [{ id: m1, active: false, transferToId: m1 }], { cookie: ADMIN, path: '/users' });
 check('нельзя передать лиды самому отключаемому', r.data?.ok === false, JSON.stringify(r.data));
 const m1LeadStages = (await db.query('select l.id, s.name from "Lead" l join "Stage" s on s.id=l."stageId" where l."assignedManagerId"=$1', [m1])).rows;
+const tTransfer = (await db.query('select now() t')).rows[0].t;
 r = await action('setUserActive', [{ id: m1, active: false, transferToId: m2 }], { cookie: ADMIN, path: '/users' });
 check(`отключение + передача ${m1Leads} лидов`, r.data?.ok === true && r.data.transferred === m1Leads && r.data.user.isActive === false, JSON.stringify(r.data));
 const m2LeadsAfter = Number((await db.query('select count(*) from "Lead" where "assignedManagerId"=$1', [m2])).rows[0].count);
 check('лиды в БД у нового менеджера', m2LeadsAfter === m2LeadsBefore + m1Leads, `${m2LeadsBefore} → ${m2LeadsAfter}`);
-check(`передача лидов записана в историю (${m1Leads})`, Number((await db.query(`select count(*) from "LeadEvent" where changes::text like '%Ответственный%' and "createdAt" > now() - interval '30 seconds'`)).rows[0].count) === m1Leads);
+check(`передача лидов записана в историю (${m1Leads})`, Number((await db.query(`select count(*) from "LeadEvent" where changes::text like '%Ответственный%' and "createdAt" >= $1`, [tTransfer])).rows[0].count) === m1Leads);
 {
   const now = (await db.query('select l.id, s.name, s."ownerId" from "Lead" l join "Stage" s on s.id=l."stageId" where l.id = any($1)', [m1LeadStages.map((x) => x.id)])).rows;
   check('при передаче этап подобран у нового менеджера (по названию)', now.length === m1LeadStages.length
     && now.every((x) => x.ownerId === m2 && x.name === m1LeadStages.find((y) => y.id === x.id).name), JSON.stringify(now));
 }
+check('при отключении теги лидов перешли в набор нового менеджера', Number((await db.query(`select count(*) from "LeadTag" lt join "Tag" t on t.id=lt."tagId" join "Lead" l on l.id=lt."leadId" where l."assignedManagerId"=$1 and t."ownerId"<>$1`, [m2])).rows[0].count) === 0
+  && Number((await db.query(`select count(*) from "LeadTag" lt join "Lead" l on l.id=lt."leadId" where l.id = any($1)`, [m1LeadStages.map((x) => x.id)])).rows[0].count) > 0);
 check(`заявки (${m1Orders}) перешли вместе с лидами`, m1Orders > 0 && (await ordersOf(m2)) === m2OrdersBefore + m1Orders && (await ordersOf(m1)) === 0);
 p = await page('/leads', MGR1);
 check('сессия отключённого завершена', p.status === 307, `${p.status} ${p.location}`);
@@ -724,7 +823,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.11.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.2'));
+check('меню развёрнуто по умолчанию + версия 0.12.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.0'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

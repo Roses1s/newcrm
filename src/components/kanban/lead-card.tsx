@@ -5,6 +5,7 @@ import { ClipboardList, Flame, Phone } from "lucide-react";
 import type { LeadDTO } from "@/lib/types";
 import { UserAvatar } from "@/components/user-avatar";
 import { PriorityStars } from "@/components/priority-stars";
+import { TagChip } from "@/components/tag-chip";
 import { cn, formatDay, todayKey } from "@/lib/utils";
 
 // Карточка лида на доске (оформление — как lead-card в макете).
@@ -57,10 +58,11 @@ export function LeadCard({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex h-[1.375rem] max-w-full items-center truncate rounded-full bg-primary-soft px-2 text-[0.6875rem] font-semibold text-primary-ink">
-              {lead.assignedManager.name}
-            </span>
+          {(lead.tags.length > 0 || lead.ordersCount > 0) && (
+          <div className="flex flex-wrap items-center gap-1" data-card-tags>
+            {lead.tags.map((t) => (
+              <TagChip key={t.id} tag={t} size="md" />
+            ))}
             {lead.ordersCount > 0 && (
               <span
                 className="inline-flex h-[1.375rem] items-center gap-1 rounded-full bg-money-soft px-2 text-[0.6875rem] font-semibold text-money"
@@ -71,6 +73,7 @@ export function LeadCard({
               </span>
             )}
           </div>
+          )}
 
           <PriorityStars value={lead.priority} onChange={(p) => onPriority(lead, p)} className="-ml-0.5 self-start" />
 

@@ -1,15 +1,31 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, MoreHorizontal, Phone, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { PriorityStars } from "@/components/priority-stars";
 import { stageDot } from "@/lib/constants";
 import { deleteLead, setLeadPriority, setLeadStage } from "@/actions/leads";
 import type { LeadDTO, StageDTO } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
+import { CREATE_ORDER_EVENT, trackSave, useSaveState } from "@/lib/save-state";
 import { cn } from "@/lib/utils";
+
+/** Соседние лиды по доске (кнопки «‹ 3 из 10 ›»). */
+export interface LeadPager {
+  index: number;
+  total: number;
+  prev: { href: string; company: string } | null;
+  next: { href: string; company: string } | null;
+}
 
 /** Приоритет (звёзды) в шапке страницы лида. */
 export function LeadPriorityControl({ leadId, priority }: { leadId: string; priority: number }) {
@@ -25,7 +41,7 @@ export function LeadPriorityControl({ leadId, priority }: { leadId: string; prio
     setValue(next);
     setError(null);
     startTransition(async () => {
-      const res = await safe(setLeadPriority)(leadId, next);
+      const res = await trackSave(() => safe(setLeadPriority)(leadId, next));
       if (!res.ok) {
         setValue(prev);
         setError(res.error ?? "Не удалось сохранить приоритет");
@@ -64,7 +80,7 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
     setStageId(next);
     setError(null);
     startTransition(async () => {
-      const res = await safe(setLeadStage)(lead.id, next);
+      const res = await trackSave(() => safe(setLeadStage)(lead.id, next));
       if (!res.ok) {
         setStageId(prev);
         setError(res.error ?? "Не удалось сменить этап");
@@ -76,11 +92,21 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
 
   return (
     <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent(CREATE_ORDER_EVENT))}
+        data-create-order
+        className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-full bg-grad px-4 text-[0.8125rem] font-semibold text-white shadow-accent transition-[filter,transform] hover:brightness-105 active:translate-y-px"
+      >
+        <Truck className="h-4 w-4" strokeWidth={2} />
+        Создать заявку
+      </button>
       <div
         role="group"
         aria-label="Этап воронки"
         data-stage-strip
-        className="flex items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
+        className="flex min-w-0 flex-1 items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
       >
         {items.map((s, i) => {
           const active = s.id === stageId;
@@ -109,13 +135,68 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
           );
         })}
       </div>
+      </div>
       {error && <p className="px-2 text-sm font-medium text-destructive">{error}</p>}
     </div>
   );
 }
 
-/** Действия на странице лида: удаление. */
-export function LeadHeaderActions({ lead }: { lead: LeadDTO }) {
+/** «✓ Сохранено» / «Сохранение…» — изменения на странице сохраняются сразу. */
+function SaveIndicator() {
+  const state = useSaveState();
+  if (state === "saving") {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.71875rem] font-medium text-ink-3" data-save-state="saving">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Сохранение…
+      </span>
+    );
+  }
+  if (state === "error") {
+    return (
+      <span className="whitespace-nowrap text-[0.71875rem] font-medium text-destructive" data-save-state="error">
+        Не сохранено
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.71875rem] font-medium text-money" data-save-state={state}>
+      <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+      Сохранено
+    </span>
+  );
+}
+
+function PagerButton({
+  to,
+  dir,
+}: {
+  to: { href: string; company: string } | null;
+  dir: "prev" | "next";
+}) {
+  const Icon = dir === "prev" ? ChevronLeft : ChevronRight;
+  const cls =
+    "grid h-9 w-9 place-items-center rounded-full border bg-card text-muted-foreground shadow-xs transition-colors";
+  if (!to) {
+    return (
+      <span className={cn(cls, "opacity-40")} aria-disabled title={dir === "prev" ? "Это первый лид" : "Это последний лид"}>
+        <Icon className="h-4 w-4" />
+      </span>
+    );
+  }
+  const label = `${dir === "prev" ? "Предыдущий" : "Следующий"} лид: ${to.company}`;
+  return (
+    <Link href={to.href} className={cn(cls, "hover:border-primary/40 hover:text-primary")} title={label} aria-label={label} data-pager={dir}>
+      <Icon className="h-4 w-4" />
+    </Link>
+  );
+}
+
+/**
+ * Действия в шапке страницы лида (справа налево): соседние лиды «‹ 3 из 10 ›»,
+ * меню «⋯» (удаление), «Позвонить», состояние сохранения.
+ */
+export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadPager | null }) {
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,12 +218,48 @@ export function LeadHeaderActions({ lead }: { lead: LeadDTO }) {
 
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
-        {pending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-        <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-          <Trash2 className="h-3.5 w-3.5" />
-          Удалить
-        </Button>
+      <div className="flex flex-wrap items-center gap-2" data-lead-actions>
+        {pending ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <SaveIndicator />}
+        <a
+          href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`}
+          data-call
+          className="inline-flex h-9 items-center gap-2 rounded-full bg-money-soft px-4 text-[0.8125rem] font-semibold text-money transition-[filter] hover:brightness-95 dark:hover:brightness-125"
+        >
+          <Phone className="h-4 w-4" strokeWidth={2} />
+          Позвонить
+        </a>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Действия"
+              title="Действия"
+              data-lead-menu
+              className="grid h-9 w-9 place-items-center rounded-full border bg-card text-muted-foreground shadow-xs transition-colors hover:text-foreground data-[state=open]:border-primary/40 data-[state=open]:text-primary"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[11rem]">
+            <DropdownMenuItem
+              onSelect={() => setConfirmDelete(true)}
+              data-lead-delete
+              className="text-destructive focus:bg-destructive-soft focus:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Удалить лида
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {pager && (
+          <div className="flex items-center gap-1.5" role="group" aria-label="Соседние лиды" data-lead-pager>
+            <PagerButton to={pager.prev} dir="prev" />
+            <span className="whitespace-nowrap font-mono text-[0.71875rem] tabular-nums text-muted-foreground">
+              {pager.index + 1} из {pager.total}
+            </span>
+            <PagerButton to={pager.next} dir="next" />
+          </div>
+        )}
       </div>
 
       {confirmDelete && lead.ordersCount > 0 && (

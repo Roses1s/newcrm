@@ -2,29 +2,37 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, Phone, PhoneCall, User, UserCircle } from "lucide-react";
+import { Loader2, PhoneCall } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { UserAvatar } from "@/components/user-avatar";
+import { LeadPriorityControl } from "@/components/leads/lead-header-actions";
+import { TagsField } from "@/components/leads/tags-field";
 import { updateLead } from "@/actions/leads";
 import { APP_TIME_ZONE, cn, formatDay } from "@/lib/utils";
-import type { LeadDTO, ManagerOption, UpdateLeadInput } from "@/lib/types";
+import type { LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
+import { trackSave } from "@/lib/save-state";
 import { LEAD_LIMITS } from "@/lib/constants";
 
 type Editable = "company" | "contactName" | "phone" | "nextCallDate" | "assignedManagerId";
 
 /**
- * «Информация о клиенте» с редактированием по месту:
+ * Карточка «Клиент · Реквизиты и контакты» (как в макете): строки
+ * «подпись слева — значение справа» с редактированием по месту:
  * клик по значению — поле ввода, Enter или уход с поля — сохранить, Esc — отмена.
  */
 export function LeadInfoCard({
   lead,
   isAdmin,
   managers,
+  allTags,
 }: {
   lead: LeadDTO;
   isAdmin: boolean;
   /** Активные менеджеры — для смены ответственного (только Admin). */
   managers: ManagerOption[];
+  /** Набор тегов ответственного менеджера. */
+  allTags: TagDTO[];
 }) {
   const router = useRouter();
   const [values, setValues] = useState({
@@ -70,7 +78,7 @@ export function LeadInfoCard({
 
     setError(null);
     startTransition(async () => {
-      const res = await safe(updateLead)(input);
+      const res = await trackSave(() => safe(updateLead)(input));
       if (!res.ok || !res.lead) {
         setError(res.error ?? "Не удалось сохранить");
         return;
@@ -107,33 +115,30 @@ export function LeadInfoCard({
   const common = { editing, pending, onEdit: setEditing, onSave: save, onCancel: cancel };
 
   return (
-    <Card className="p-5">
-      <div className="mb-4 flex items-center gap-2">
-        <h2 className="text-[0.9375rem] font-bold tracking-[-0.01em]">Информация о клиенте</h2>
-        {pending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-        <span className="ml-auto hidden text-[0.71875rem] text-ink-3 sm:inline">Нажмите на значение, чтобы изменить</span>
+    <Card className="overflow-visible">
+      <div className="flex items-start gap-2 px-5 pb-2 pt-4">
+        <div>
+          <h2 className="text-[0.9375rem] font-bold tracking-[-0.01em]">Клиент</h2>
+          <p className="mt-0.5 text-[0.71875rem] text-ink-3">Реквизиты и контакты</p>
+        </div>
+        {pending && <Loader2 className="mt-1 h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+        <span className="ml-auto mt-1 hidden text-[0.71875rem] text-ink-4 sm:inline">Нажмите на значение, чтобы изменить</span>
       </div>
-      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2" data-lead-info>
-        <InlineField {...common} field="company" icon={Building2} label="Компания" value={values.company} />
-        <InlineField
-          {...common}
-          field="contactName"
-          icon={UserCircle}
-          label="Контактное лицо"
-          value={values.contactName}
-        />
+      <div className="flex flex-col px-5 pb-3" data-lead-info>
+        <InlineField {...common} field="company" label="Компания" value={values.company} />
+        <InlineField {...common} field="contactName" label="Контакт" value={values.contactName} />
         <InlineField
           {...common}
           field="phone"
-          icon={Phone}
           label="Телефон"
           value={values.phone}
           type="tel"
+          mono
           extra={
             values.phone ? (
               <a
                 href={`tel:${values.phone.replace(/[^\d+]/g, "")}`}
-                className="rounded-md p-0.5 text-ink-3 hover:text-primary"
+                className="rounded-md p-1 text-ink-3 hover:text-money"
                 title="Позвонить"
                 aria-label="Позвонить"
                 onClick={(e) => e.stopPropagation()}
@@ -143,14 +148,21 @@ export function LeadInfoCard({
             ) : null
           }
         />
+        <Row label="Приоритет">
+          <div className="px-2 py-0.5">
+            <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
+          </div>
+        </Row>
+        <Row label="Теги" top>
+          <TagsField leadId={lead.id} value={lead.tags} allTags={allTags} canEdit />
+        </Row>
         {isAdmin ? (
           <InlineField
             {...common}
             field="assignedManagerId"
-            icon={User}
             label="Ответственный"
             value={values.assignedManagerId}
-            display={values.managerName}
+            display={<ManagerValue name={values.managerName} />}
             options={[
               ...(managers.some((m) => m.id === values.assignedManagerId)
                 ? []
@@ -159,13 +171,16 @@ export function LeadInfoCard({
             ]}
           />
         ) : (
-          <StaticField icon={User} label="Ответственный" value={values.managerName} />
+          <Row label="Ответственный">
+            <div className="px-2 py-1 text-[0.8125rem] font-medium">
+              <ManagerValue name={values.managerName} />
+            </div>
+          </Row>
         )}
         <InlineField
           {...common}
           field="nextCallDate"
-          icon={PhoneCall}
-          label="Дата следующего звонка"
+          label="Дата звонка"
           value={values.nextCallDate}
           type="date"
           display={
@@ -184,37 +199,51 @@ export function LeadInfoCard({
           }
         />
       </div>
-      {error && <p className="mt-3 text-sm font-medium text-destructive">{error}</p>}
+      {error && <p className="px-5 pb-4 text-sm font-medium text-destructive">{error}</p>}
     </Card>
   );
 }
 
-function StaticField({
-  icon: Icon,
+function ManagerValue({ name }: { name: string }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <UserAvatar name={name} size="sm" />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
+/** Строка карточки: подпись слева, значение справа. */
+function Row({
   label,
-  value,
+  top,
+  children,
+  field,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
   label: string;
-  value: string;
+  top?: boolean;
+  children: React.ReactNode;
+  field?: string;
 }) {
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[0.625rem] bg-secondary text-ink-3">
-        <Icon className="h-4 w-4" />
-      </span>
-      <div className="min-w-0">
-        <div className="text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
-        <div className="break-words py-0.5 text-[0.84375rem] font-medium">{value || "—"}</div>
-      </div>
+    <div
+      className={cn(
+        "flex min-h-[2.375rem] gap-2.5 border-b py-[0.1875rem] last:border-b-0",
+        top ? "items-start" : "items-center",
+      )}
+      data-field={field}
+      data-row={label}
+    >
+      <span className={cn("w-[7.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
+      <div className="flex min-w-0 flex-1 items-center">{children}</div>
     </div>
   );
 }
 
 function InlineField({
   field,
-  icon: Icon,
   label,
+  mono,
   value,
   display,
   type = "text",
@@ -227,8 +256,8 @@ function InlineField({
   onCancel,
 }: {
   field: Editable;
-  icon: React.ComponentType<{ className?: string }>;
   label: string;
+  mono?: boolean;
   value: string;
   display?: React.ReactNode;
   type?: "text" | "tel" | "date";
@@ -278,16 +307,14 @@ function InlineField({
     onSave(field, draft);
   }
 
-  const inputCls =
-    "h-8 w-full rounded-lg border border-primary bg-card px-2 text-[0.84375rem] font-medium shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none";
+  const inputCls = cn(
+    "h-8 w-full rounded-lg border border-primary bg-card px-2 text-[0.8125rem] font-medium shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
+    mono && "font-mono text-xs",
+  );
 
   return (
-    <div className="flex min-w-0 items-start gap-2.5" data-field={field}>
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[0.625rem] bg-secondary text-ink-3">
-        <Icon className="h-4 w-4" />
-      </span>
+    <Row label={label} field={field}>
       <div className="min-w-0 flex-1">
-        <div className="text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
         {isEditing ? (
           options ? (
             <select
@@ -330,7 +357,10 @@ function InlineField({
               type="button"
               onClick={() => onEdit(field)}
               disabled={pending}
-              className="-mx-1 min-w-0 cursor-text break-words rounded-md px-1 py-0.5 text-left text-[0.84375rem] font-medium hover:bg-surface-hover"
+              className={cn(
+                "flex min-h-8 min-w-0 flex-1 cursor-text items-center break-words rounded-lg border border-transparent px-2 py-1 text-left text-[0.8125rem] font-medium transition-colors hover:border-border hover:bg-surface-2",
+                mono && "font-mono text-xs tracking-[0.01em]",
+              )}
               title="Нажмите, чтобы изменить"
             >
               {(display ?? value) || <span className="text-ink-4">—</span>}
@@ -339,6 +369,6 @@ function InlineField({
           </div>
         )}
       </div>
-    </div>
+    </Row>
   );
 }
