@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
+import { TransferNotice } from "@/components/kanban/transfer-notice";
 import { getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
 import type { BoardColumn, LeadDTO, ManagerOption, StageDTO } from "@/lib/types";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function LeadsPage({
   searchParams: searchParamsPromise,
 }: {
-  searchParams: Promise<{ manager?: string }>;
+  searchParams: Promise<{ manager?: string; transferred?: string; to?: string }>;
 }) {
   const searchParams = await searchParamsPromise;
   const session = await getSession();
@@ -84,6 +85,13 @@ export default async function LeadsPage({
         managers={managers}
         boardManager={boardManager}
       />
+      {/* После передачи своего лида другому менеджеру. */}
+      {typeof searchParams.transferred === "string" && searchParams.transferred && (
+        <TransferNotice
+          company={searchParams.transferred.slice(0, 200)}
+          to={typeof searchParams.to === "string" ? searchParams.to.slice(0, 100) : undefined}
+        />
+      )}
     </div>
   );
 }

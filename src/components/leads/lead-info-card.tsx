@@ -57,7 +57,7 @@ export function LeadInfoCard({
 }: {
   lead: LeadDTO;
   isAdmin: boolean;
-  /** Активные менеджеры — для смены продавца (только Admin). */
+  /** Активные менеджеры — для передачи лида (админ или ответственный). */
   managers: ManagerOption[];
   /** Набор тегов ответственного менеджера. */
   allTags: TagDTO[];
@@ -68,12 +68,19 @@ export function LeadInfoCard({
   const [saved, setSaved] = useState(() => valuesOf(lead));
   const [error, setError] = useState<{ field: Field; text: string } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
+  // Менеджер передаёт свой лид: сначала подтверждение (после передачи доступа к лиду не будет).
+  const [transfer, setTransfer] = useState<{ id: string; name: string } | null>(null);
+  const [resetKey, setResetKey] = useState(0);
   const [pending, startTransition] = useTransition();
 
   // Данные страницы обновились (router.refresh) — подтягиваем.
   useEffect(() => setSaved(valuesOf(lead)), [lead]);
 
-  function save(field: Field, raw: string): void {
+  function save(field: Field, raw: string, confirmed = false): void {
+    if (field === "assignedManagerId" && !isAdmin && !confirmed && raw !== saved.assignedManagerId) {
+      setTransfer({ id: raw, name: managers.find((m) => m.id === raw)?.name ?? "другому менеджеру" });
+      return;
+    }
     const value = field === "nextCallDate" || field === "assignedManagerId" || field === "edoOperator" ? raw : raw.trim();
     if (value === saved[field]) {
       if (error?.field === field) setError(null);
@@ -103,6 +110,12 @@ export function LeadInfoCard({
       }
       setSaved(valuesOf(res.lead));
       if (field === "inn") setWarning(res.warning ?? null);
+      if (field === "assignedManagerId" && !isAdmin) {
+        // Лид теперь у другого менеджера — возвращаемся на свою доску.
+        const params = new URLSearchParams({ transferred: res.lead.company, to: res.lead.assignedManager.name });
+        router.push(`/leads?${params}`);
+        return;
+      }
       // Обновляем шапку, теги (при смене продавца) и историю в чаттере.
       router.refresh();
     });
@@ -180,27 +193,52 @@ export function LeadInfoCard({
         <Row label="Теги" top>
           <TagsField leadId={lead.id} value={lead.tags} allTags={allTags} canEdit />
         </Row>
-        {isAdmin ? (
-          <SelectRow
-            {...common}
-            field="assignedManagerId"
-            label="Продавец"
-            value={saved.assignedManagerId}
-            icon={<UserAvatar name={managerName} size="sm" className="shrink-0" />}
-            options={[
-              ...(managers.some((m) => m.id === saved.assignedManagerId)
-                ? []
-                : [{ value: saved.assignedManagerId, label: `${managerName} (отключён)` }]),
-              ...managers.map((m) => ({ value: m.id, label: m.name })),
-            ]}
-          />
-        ) : (
-          <Row label="Продавец" field="assignedManagerId">
-            <span className="inline-flex min-w-0 items-center gap-2 px-2 py-1 text-[0.8125rem] font-semibold">
-              <UserAvatar name={managerName} size="sm" />
-              <span className="truncate">{managerName}</span>
+        <SelectRow
+          {...common}
+          field="assignedManagerId"
+          label="Продавец"
+          value={saved.assignedManagerId}
+          resetKey={resetKey}
+          icon={<UserAvatar name={managerName} size="sm" className="shrink-0" />}
+          options={[
+            ...(managers.some((m) => m.id === saved.assignedManagerId)
+              ? []
+              : [{ value: saved.assignedManagerId, label: `${managerName} (отключён)` }]),
+            ...managers.map((m) => ({ value: m.id, label: m.name })),
+          ]}
+        />
+        {transfer && (
+          <div
+            className="my-1 flex flex-wrap items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-xs font-medium text-warn"
+            role="alertdialog"
+            data-transfer-confirm
+          >
+            <span className="min-w-0 flex-1">
+              Передать лид менеджеру {transfer.name}? После передачи лид исчезнет с вашей доски.
             </span>
-          </Row>
+            <button
+              type="button"
+              onClick={() => {
+                setTransfer(null);
+                setResetKey((k) => k + 1);
+              }}
+              className="h-7 rounded-md border bg-card px-2.5 font-semibold text-foreground"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                const to = transfer.id;
+                setTransfer(null);
+                save("assignedManagerId", to, true);
+              }}
+              className="h-7 rounded-md bg-primary px-2.5 font-semibold text-primary-foreground"
+            >
+              Передать
+            </button>
+          </div>
         )}
         <SelectRow
           {...common}
@@ -221,7 +259,7 @@ export function LeadInfoCard({
         <TextRow
           {...common}
           field="nextCallDate"
-          label="Дата звонка"
+          label="Дата следующего звонка"
           value={saved.nextCallDate}
           type="date"
           className={cn(callState === "overdue" && "text-destructive", callState === "today" && "text-warn")}
@@ -264,7 +302,7 @@ function Row({
       data-field={field}
       data-row={label}
     >
-      <span className={cn("w-[8.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
+      <span className={cn("w-[9.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
     </div>
   );
@@ -380,17 +418,20 @@ function SelectRow({
   onSave,
   error,
   icon,
+  resetKey,
 }: Common & {
   field: Field;
   label: string;
   value: string;
   options: { value: string; label: string }[];
   icon?: React.ReactNode;
+  /** Изменение — вернуть сохранённое значение (отмена подтверждения). */
+  resetKey?: number;
 }) {
   const invalid = error?.field === field;
   // Выбранное значение сразу; при ошибке (новый объект error) — назад к сохранённому.
   const [current, setCurrent] = useState(value);
-  useEffect(() => setCurrent(value), [value, error]);
+  useEffect(() => setCurrent(value), [value, error, resetKey]);
   return (
     <Row label={label} field={field}>
       <div className="relative flex min-w-0 flex-1 items-center">

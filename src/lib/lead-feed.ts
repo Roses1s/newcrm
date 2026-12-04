@@ -1,6 +1,8 @@
 // Загрузка ленты чаттера лида: примечания (с файлами) + история изменений.
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { FEED_FIELDS, ORDER_STATUS_FIELD_PREFIX, isFeedField } from "@/lib/feed-fields";
 import { authorOrDeleted } from "@/lib/mappers";
 import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedItem, FieldChange } from "@/lib/types";
@@ -56,7 +58,37 @@ function parseChanges(value: unknown): FieldChange[] {
       field: String(c.field ?? ""),
       from: c.from == null ? null : String(c.from),
       to: c.to == null ? null : String(c.to),
-    }));
+    }))
+    // Правки информации о клиенте (старые записи) не показываем.
+    .filter((c) => isFeedField(c.field));
+}
+
+/**
+ * id видимых событий истории: с текстом (заявки) или хотя бы с одним
+ * видимым изменением (этап, ответственный, статус заявки).
+ * Фильтр в SQL — чтобы постраничная загрузка не «спотыкалась» о скрытые записи.
+ */
+async function visibleEventIds(leadId: string, before: FeedCursor | null, take: number): Promise<string[]> {
+  const fields = FEED_FIELDS as string[];
+  const prefix = `${ORDER_STATUS_FIELD_PREFIX}%`;
+  const older = before
+    ? Prisma.sql`AND ("createdAt" < ${new Date(before.createdAt)} OR ("createdAt" = ${new Date(before.createdAt)} AND id < ${before.id}))`
+    : Prisma.empty;
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "LeadEvent"
+    WHERE "leadId" = ${leadId} ${older}
+      AND (
+        text IS NOT NULL
+        OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(changes::jsonb) = 'array' THEN changes::jsonb ELSE '[]'::jsonb END
+          ) AS c
+          WHERE c->>'field' = ANY(${fields}) OR c->>'field' LIKE ${prefix}
+        )
+      )
+    ORDER BY "createdAt" DESC, id DESC
+    LIMIT ${take}`;
+  return rows.map((r) => r.id);
 }
 
 /** Сколько записей ленты загружается за раз. */
@@ -99,10 +131,17 @@ export async function getLeadFeed(
     // +1 — чтобы понять, есть ли записи дальше.
     take: FEED_PAGE_SIZE + 1,
   };
-  const [comments, events] = await Promise.all([
+  const [comments, eventIds] = await Promise.all([
     prisma.comment.findMany({ where: { leadId, ...older }, include: NOTE_INCLUDE, ...page }),
-    prisma.leadEvent.findMany({ where: { leadId, ...older }, include: { author: AUTHOR }, ...page }),
+    visibleEventIds(leadId, before, page.take),
   ]);
+  const events = eventIds.length
+    ? await prisma.leadEvent.findMany({
+        where: { id: { in: eventIds } },
+        include: { author: AUTHOR },
+        orderBy: page.orderBy,
+      })
+    : [];
 
   const items: FeedItem[] = [
     ...comments.map(toNoteItem),

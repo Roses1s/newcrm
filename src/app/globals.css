@@ -301,3 +301,49 @@
     padding-bottom: 0;
   }
 }
+
+/* ── Звёзды приоритета (как в макете, 0.12.2) ─────────────────────────── */
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.0625rem;
+  line-height: 1;
+  font-size: 0.9375rem;
+  color: hsl(var(--ink-4));
+}
+.stars--sm {
+  font-size: 0.8125rem;
+}
+.stars__star {
+  display: inline-grid;
+  place-items: center;
+  min-width: 0.9375rem;
+  height: 1.125rem;
+  padding: 0 0.0625rem;
+  border-radius: 0.3125rem;
+  color: hsl(var(--ink-4));
+  transition: color 120ms var(--ease), transform 120ms var(--ease);
+}
+.stars__star:disabled {
+  cursor: default;
+}
+.stars__star.is-on {
+  color: hsl(var(--warn));
+}
+.stars--editable .stars__star {
+  cursor: pointer;
+}
+/* Подсветка «до наведённой звезды». */
+.stars--editable:hover .stars__star {
+  color: hsl(var(--warn));
+}
+.stars--editable .stars__star:hover ~ .stars__star {
+  color: hsl(var(--ink-4));
+}
+.stars--editable .stars__star:hover {
+  transform: scale(1.15);
+}
+.stars--editable .stars__star:focus-visible {
+  outline: 0.125rem solid hsl(var(--ring));
+  outline-offset: 0.0625rem;
+}

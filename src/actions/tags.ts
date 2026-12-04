@@ -3,14 +3,14 @@
 // Теги лидов. У каждого менеджера свой набор тегов (как этапы):
 // теги лида всегда из набора его ответственного. Менять теги лида может
 // ответственный и администратор; тег, созданный администратором на лиде,
-// попадает в набор ответственного менеджера.
+// попадает в набор ответственного менеджера. В историю чаттера теги не
+// пишутся (правки информации о клиенте не показываются — 0.12.2).
 
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
 import { MAX_TAG_NAME, MAX_TAGS_PER_OWNER } from "@/lib/constants";
-import { logLeadEvent } from "@/lib/lead-events";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { STAGE_COLOR_KEYS, normTagName } from "../../prisma/stages-core";
 import type { TagDTO } from "@/lib/types";
@@ -49,18 +49,6 @@ async function leadTags(db: Db, leadId: string): Promise<TagDTO[]> {
   return rows.map((r) => r.tag);
 }
 
-function names(tags: TagDTO[]): string | null {
-  return tags.length ? tags.map((t) => t.name).join(", ") : null;
-}
-
-/** История: «Опт → Опт, Срочно (Теги)». */
-async function logTags(db: Db, leadId: string, authorId: string, before: TagDTO[], after: TagDTO[]) {
-  const from = names(before);
-  const to = names(after);
-  if (from === to) return;
-  await logLeadEvent(db, { leadId, authorId, changes: [{ field: "Теги", from, to }] });
-}
-
 function cleanName(raw: unknown): string | { error: string } {
   const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
   if (!name) return { error: "Введите название тега" };
@@ -91,17 +79,12 @@ export async function toggleLeadTag(
     return { ok: false, error: "Тег не найден — обновите страницу" };
   }
 
-  const tags = await prisma.$transaction(async (tx) => {
-    const before = await leadTags(tx, lead.id);
-    if (on) {
-      await tx.leadTag.createMany({ data: [{ leadId: lead.id, tagId: tag.id }], skipDuplicates: true });
-    } else {
-      await tx.leadTag.deleteMany({ where: { leadId: lead.id, tagId: tag.id } });
-    }
-    const after = await leadTags(tx, lead.id);
-    await logTags(tx, lead.id, session.userId, before, after);
-    return after;
-  });
+  if (on) {
+    await prisma.leadTag.createMany({ data: [{ leadId: lead.id, tagId: tag.id }], skipDuplicates: true });
+  } else {
+    await prisma.leadTag.deleteMany({ where: { leadId: lead.id, tagId: tag.id } });
+  }
+  const tags = await leadTags(prisma, lead.id);
   revalidate(lead.id);
   return { ok: true, tags };
 }
@@ -132,12 +115,9 @@ export async function createLeadTag(input: {
 
   try {
     const res = await prisma.$transaction(async (tx) => {
-      const before = await leadTags(tx, lead.id);
       const tag = await tx.tag.create({ data: { ownerId, name, color }, select: TAG_SELECT });
       await tx.leadTag.create({ data: { leadId: lead.id, tagId: tag.id } });
-      const after = await leadTags(tx, lead.id);
-      await logTags(tx, lead.id, session.userId, before, after);
-      return { tag, tags: after };
+      return { tag, tags: await leadTags(tx, lead.id) };
     });
     revalidate(lead.id);
     return { ok: true, ...res };

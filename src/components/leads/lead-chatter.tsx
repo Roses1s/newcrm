@@ -109,7 +109,6 @@ export function LeadChatter({
   initialItems,
   initialHasMore = false,
   currentUser,
-  isAdmin = false,
   className,
 }: {
   leadId: string;
@@ -117,8 +116,6 @@ export function LeadChatter({
   /** Есть ли записи старше загруженных (кнопка «Показать ещё»). */
   initialHasMore?: boolean;
   currentUser: { id: string; name: string };
-  /** Администратор может удалять любые записи. */
-  isAdmin?: boolean;
   className?: string;
 }) {
   // Новые записи, добавленные в этой вкладке (до обновления данных страницы).
@@ -541,7 +538,6 @@ export function LeadChatter({
                   key={it.id}
                   item={it}
                   now={now}
-                  canDelete={isAdmin || (it.author.id !== null && it.author.id === currentUser.id)}
                   onDelete={removeItem}
                 />
               ))}
@@ -571,12 +567,10 @@ export function LeadChatter({
 function FeedEntry({
   item,
   now,
-  canDelete,
   onDelete,
 }: {
   item: FeedItem;
   now: number;
-  canDelete: boolean;
   onDelete: (item: FeedItem) => Promise<string | null>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -607,7 +601,8 @@ function FeedEntry({
             - {timeAgo(item.createdAt, now)}
           </span>
         </div>
-        {canDelete && !confirming && (
+        {/* Удалить можно любую запись (у кого есть доступ к лиду). */}
+        {!confirming && (
           <button
             type="button"
             onClick={() => setConfirming(true)}

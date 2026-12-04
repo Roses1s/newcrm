@@ -45,7 +45,7 @@ export function OrdersView({
   showClient?: boolean;
   /** Открыть заявку при загрузке страницы (?open=…). */
   openId?: string;
-  /** Компактный вид (страница лида): без фильтра дат и строки итогов. */
+  /** Компактный вид (страница лида): только таблица — без поиска, фильтров, кнопки и итогов. */
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -71,8 +71,9 @@ export function OrdersView({
     return () => window.removeEventListener(CREATE_ORDER_EVENT, open);
   }, [fixedLead]);
 
-  // «/» — переход к поиску.
+  // «/» — переход к поиску (в компактном виде поиска нет).
   useEffect(() => {
+    if (compact) return;
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
       const typing =
@@ -84,7 +85,7 @@ export function OrdersView({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [compact]);
 
   // Фильтры без статуса — для счётчиков на кнопках статусов.
   const baseFiltered = useMemo(() => {
@@ -146,6 +147,8 @@ export function OrdersView({
 
   return (
     <div className="flex flex-col gap-3">
+      {!compact && (
+      <>
       {/* Панель: поиск, даты, создание */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -173,26 +176,24 @@ export function OrdersView({
               </button>
             )}
           </div>
-          {!compact && (
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm text-muted-foreground">Загрузка:</span>
-              <Input
-                type="date"
-                value={filters.dateFrom}
-                onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
-                aria-label="Дата загрузки с"
-                className="w-36"
-              />
-              <span className="text-muted-foreground">—</span>
-              <Input
-                type="date"
-                value={filters.dateTo}
-                onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
-                aria-label="Дата загрузки по"
-                className="w-36"
-              />
-            </div>
-          )}
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm text-muted-foreground">Загрузка:</span>
+            <Input
+              type="date"
+              value={filters.dateFrom}
+              onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
+              aria-label="Дата загрузки с"
+              className="w-36"
+            />
+            <span className="text-muted-foreground">—</span>
+            <Input
+              type="date"
+              value={filters.dateTo}
+              onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
+              aria-label="Дата загрузки по"
+              className="w-36"
+            />
+          </div>
           {active && (
             <Button variant="ghost" size="sm" onClick={() => setFilters(EMPTY_ORDER_FILTERS)}>
               <X className="h-4 w-4" />
@@ -233,6 +234,8 @@ export function OrdersView({
           );
         })}
       </div>
+      </>
+      )}
 
       {/* Итоги */}
       {!compact && (
@@ -268,7 +271,9 @@ export function OrdersView({
           </p>
           <p className="max-w-sm text-xs text-muted-foreground">
             {orders.length === 0
-              ? "Откройте лида на доске и нажмите «Создать заявку» — или кнопку «Новая заявка» выше."
+              ? compact
+                ? "Нажмите «Создать заявку» над карточкой клиента."
+                : "Откройте лида на доске и нажмите «Создать заявку» — или кнопку «Новая заявка» выше."
               : "Измените поиск или фильтры."}
           </p>
         </div>

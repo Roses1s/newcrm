@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Building2, ClipboardList, Lock, Phone, UserRound } from "lucide-react";
+import { ArrowLeft, Building2, ClipboardList, Lock } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
@@ -55,13 +55,12 @@ export default async function LeadPage({
   const [orders, feed, managers, stages, allTags, boardLeads, accountantRows] = await Promise.all([
     getOrders(null, lead.id),
     getLeadFeed(lead.id),
-    isAdmin
-      ? (prisma.user.findMany({
-          where: { role: "MANAGER", isActive: true },
-          select: { id: true, name: true, isActive: true },
-          orderBy: { name: "asc" },
-        }) as Promise<ManagerOption[]>)
-      : Promise.resolve([] as ManagerOption[]),
+    // Активные менеджеры — кому можно передать лид (админ или ответственный).
+    prisma.user.findMany({
+      where: { role: "MANAGER", isActive: true },
+      select: { id: true, name: true, isActive: true },
+      orderBy: { name: "asc" },
+    }) as Promise<ManagerOption[]>,
     // Этапы ответственного менеджера (у каждого менеджера свои).
     ensureManagerStages(prisma, lead.assignedManager.id),
     // Набор тегов ответственного менеджера.
@@ -115,15 +114,9 @@ export default async function LeadPage({
           </div>
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.03em]">{lead.company}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3" data-lead-subtitle>
-              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                <Phone className="h-3 w-3" />
-                {lead.phone}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <UserRound className="h-3 w-3" />
-                {lead.contactName || "Контакт не указан"}
-              </span>
+            {/* Под названием — только ИНН. */}
+            <div className="mt-1 font-mono text-xs tabular-nums text-ink-3" data-lead-subtitle>
+              ИНН {lead.inn || "—"}
             </div>
           </div>
         </div>
@@ -173,7 +166,6 @@ export default async function LeadPage({
           initialItems={feed.items}
           initialHasMore={feed.hasMore}
           currentUser={{ id: session.userId, name: session.name }}
-          isAdmin={isAdmin}
           className="lead-chatter"
         />
       </div>

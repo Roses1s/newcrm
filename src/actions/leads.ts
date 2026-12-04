@@ -15,6 +15,7 @@ import { getLeadFeed, NOTE_INCLUDE, parseFeedCursor, toNoteItem } from "@/lib/le
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { EDO_OPERATORS, LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
 import { isForeignKeyViolation } from "@/lib/prisma-errors";
+import { isFeedField } from "@/lib/feed-fields";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
 import type { CreateLeadInput, FeedItem, LeadDTO, UpdateLeadInput } from "@/lib/types";
 
@@ -309,25 +310,19 @@ export async function deleteFeedItem(
   if (!lead || !canAccess(session, lead.assignedManagerId)) {
     return { ok: false, error: "Запись не найдена" };
   }
-  const isAdmin = session.role === "ADMIN";
-
+  // Удалить можно любую запись ленты (свою, чужую, админа, событие) —
+  // любому пользователю с доступом к лиду.
   if (kind === "note") {
     const note = await prisma.comment.findFirst({
       where: { id, leadId },
-      select: { authorId: true, attachments: { select: { id: true } } },
+      select: { attachments: { select: { id: true } } },
     });
     if (!note) return { ok: false, error: "Запись не найдена" };
-    if (!isAdmin && note.authorId !== session.userId) {
-      return { ok: false, error: "Удалять можно только свои записи" };
-    }
     await prisma.comment.delete({ where: { id } });
     await removeAttachmentFiles(note.attachments.map((a) => a.id));
   } else if (kind === "event") {
-    const ev = await prisma.leadEvent.findFirst({ where: { id, leadId }, select: { authorId: true } });
+    const ev = await prisma.leadEvent.findFirst({ where: { id, leadId }, select: { id: true } });
     if (!ev) return { ok: false, error: "Запись не найдена" };
-    if (!isAdmin && ev.authorId !== session.userId) {
-      return { ok: false, error: "Удалять можно только свои записи" };
-    }
     await prisma.leadEvent.delete({ where: { id } });
   } else {
     return { ok: false, error: "Запись не найдена" };
@@ -462,9 +457,9 @@ export async function updateLead(
     data.priority = p;
   }
 
-  // Переназначение менеджера (только Admin): этап подбирается в его воронке.
+  // Передача другому менеджеру (любой пользователь с доступом к лиду —
+  // админ или ответственный): этап и теги подбираются у нового менеджера.
   const newManagerId =
-    session.role === "ADMIN" &&
     typeof input.assignedManagerId === "string" &&
     input.assignedManagerId &&
     input.assignedManagerId !== existing.assignedManagerId
@@ -496,8 +491,9 @@ export async function updateLead(
       data: { ...data, ...(newManagerId ? { assignedManagerId: newManagerId } : {}) },
       include: LEAD_INCLUDE,
     });
-    // История: какие поля изменились.
-    const changes = diffLeads(toSnapshot(existing), toSnapshot(lead));
+    // История: только смена этапа и ответственного (правки информации
+    // о клиенте в чаттер не пишутся — см. src/lib/feed-fields.ts).
+    const changes = diffLeads(toSnapshot(existing), toSnapshot(lead)).filter((c) => isFeedField(c.field));
     await logLeadEvent(tx, { leadId: lead.id, authorId: session.userId, changes });
     return lead;
   });

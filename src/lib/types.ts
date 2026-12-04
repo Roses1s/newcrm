@@ -123,7 +123,7 @@ export interface UpdateLeadInput {
   email?: string | null;
   edoOperator?: string | null;
   accountant?: string | null;
-  /** Только для Admin — переназначение менеджера (этап подбирается автоматически). */
+  /** Передача другому менеджеру (админ или ответственный; этап и теги подбираются у нового). */
   assignedManagerId?: string;
 }
 

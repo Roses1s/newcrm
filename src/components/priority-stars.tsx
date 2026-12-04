@@ -1,14 +1,15 @@
 "use client";
 
-import { Star } from "lucide-react";
 import { MAX_PRIORITY } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 const LABELS = ["Без приоритета", "Низкий приоритет", "Средний приоритет", "Высокий приоритет"];
 
 /**
- * Приоритет лида звёздами (0–3). Клик по звезде задаёт приоритет,
- * повторный клик по той же звезде — сбрасывает до 0.
+ * Приоритет лида звёздами (0–3), как в макете: залитые «★», включённые —
+ * жёлтые, выключенные — бледно-серые. При наведении подсвечиваются звёзды
+ * до наведённой (стили — `.stars` в globals.css). Клик по звезде задаёт
+ * приоритет, повторный клик по той же звезде — сбрасывает до 0.
  * Клики не всплывают (карточка на доске не открывается).
  */
 export function PriorityStars({
@@ -24,12 +25,11 @@ export function PriorityStars({
   disabled?: boolean;
   className?: string;
 }) {
-  const icon = size === "md" ? "h-5 w-5" : "h-4 w-4";
   const readOnly = !onChange || disabled;
 
   return (
     <div
-      className={cn("inline-flex items-center", className)}
+      className={cn("stars", size === "sm" && "stars--sm", !readOnly && "stars--editable", className)}
       role="group"
       aria-label={`Приоритет: ${LABELS[value] ?? value}`}
       data-priority={value}
@@ -51,22 +51,12 @@ export function PriorityStars({
               onChange?.(n === value ? 0 : n);
             }}
             onKeyDown={(e) => e.stopPropagation()}
-            className={cn(
-              "rounded p-0.5 transition-colors",
-              readOnly ? "cursor-default" : "hover:scale-110",
-            )}
+            className={cn("stars__star", filled && "is-on")}
             title={n === value ? "Сбросить приоритет" : LABELS[n]}
             aria-label={n === value ? "Сбросить приоритет" : LABELS[n]}
             aria-pressed={filled}
           >
-            <Star
-              className={cn(
-                icon,
-                filled
-                  ? "fill-amber-400 text-amber-400"
-                  : "fill-transparent text-muted-foreground/60",
-              )}
-            />
+            <span aria-hidden="true">★</span>
           </button>
         );
       })}

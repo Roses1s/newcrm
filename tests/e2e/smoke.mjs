@@ -380,13 +380,11 @@ console.log('\n▶ Страница лида');
   console.log('\n▶ Чаттер: история изменений и файлы');
   const full = (await db.query('select * from "Lead" where id=$1', [l.id])).rows[0];
   // Редактирование по месту: передаётся только изменённое поле.
+  const evBefore = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count);
   r2 = await action('updateLead', [{ id: l.id, phone: '+7 999 111-22-33', nextCallDate: '2027-01-10' }], { cookie: MGR1p, path: '/leads/' + l.id });
-  const ev2 = (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [l.id])).rows[0];
-  const fields = (ev2?.changes ?? []).map((c) => c.field);
-  check('изменение полей → одна запись с изменениями', r2.data?.ok === true && r2.data.lead.nextCallDate === '2027-01-10'
-    && fields.length === 2 && fields.includes('Телефон') && fields.includes('Дата следующего звонка'), JSON.stringify(ev2));
-  check('значения в истории в человеческом виде', ev2?.changes?.find((c) => c.field === 'Дата следующего звонка')?.to === '10.01.2027'
-    && ev2.changes.find((c) => c.field === 'Телефон')?.from === full.phone);
+  check('правка полей клиента сохранена, но в историю не пишется (0.12.2)', r2.data?.ok === true && r2.data.lead.nextCallDate === '2027-01-10'
+    && r2.data.lead.phone === '+7 999 111-22-33'
+    && Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count) === evBefore, JSON.stringify(r2.data?.lead?.phone));
   const evCount = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count);
   r2 = await action('updateLead', [{ id: l.id, phone: '+7 999 111-22-33' }], { cookie: MGR1p, path: '/leads/' + l.id });
   check('сохранение без изменений не пишет историю', r2.data?.ok === true && Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [l.id])).rows[0].count) === evCount);
@@ -403,15 +401,19 @@ console.log('\n▶ Страница лида');
   r2 = await action('updateLead', [{ id: l.id, nextCallDate: '2027-02-30' }], { cookie: MGR1p, path: '/leads/' + l.id });
   check('некорректная дата звонка — ошибка', r2.data?.ok === false && String(r2.data.error).includes('Дата следующего звонка'), JSON.stringify(r2.data));
   pl = await page('/leads/' + l.id, MGR1p);
-  check('дата звонка на странице лида', pl.html.includes('>Дата звонка<') && /type="date"[^>]*value="2027-01-10"/.test(pl.html));
-  check('история в чаттере (поле, новое значение)', pl.html.includes('+7 999 111-22-33') && pl.html.includes('Телефон') && pl.html.includes('data-kind="event"'));
+  check('«Дата следующего звонка» на странице лида', pl.html.includes('>Дата следующего звонка<') && !pl.html.includes('>Дата звонка<') && /type="date"[^>]*value="2027-01-10"/.test(pl.html));
+  {
+    const f0 = pl.html.indexOf('lead-chatter-feed');
+    const feedHtml = pl.html.slice(f0, pl.html.indexOf('<script', f0));
+    check('правки полей клиента в чаттере не видны (0.12.2)', pl.html.includes('data-kind="event"') && !feedHtml.includes('(Телефон)') && !feedHtml.includes('+7 999 111-22-33'));
+  }
   check('разделитель по дням', /\d{1,2} [а-я]+ \d{4} г\./.test(pl.html));
   {
     const i0 = pl.html.indexOf('data-lead-info');
     const info = i0 >= 0 ? pl.html.slice(i0, pl.html.indexOf('Заявки клиента', i0)) : '';
     const rows = [...info.matchAll(/data-row="([^"]+)"/g)].map((m) => m[1]);
     check('карточка «Клиент»: строки по порядку, как в макете (0.12.1)',
-      rows.join('|') === 'Компания|ИНН|Контакт|Телефон|E-mail|Приоритет|Теги|Продавец|Оператор ЭДО|Бухгалтер|Дата звонка', rows.join('|'));
+      rows.join('|') === 'Компания|ИНН|Контакт|Телефон|E-mail|Приоритет|Теги|Продавец|Оператор ЭДО|Бухгалтер|Дата следующего звонка', rows.join('|'));
     check('кнопки «Письмо» нет', !pl.html.includes('>Письмо<'));
     check('в блоке нет Тип груза / Сумма / Маршрут / Бюджет / Создан / Изменён',
       info.length > 0 && !['Тип груза', 'Сумма сделки', 'Маршрут', 'Бюджет', '>Создан<', 'Изменён', 'Компания / ФИО'].some((x) => info.includes(x)));
@@ -419,10 +421,43 @@ console.log('\n▶ Страница лида');
       && /<select[^>]*aria-label="Оператор ЭДО"/.test(info) && /<input[^>]*aria-label="Бухгалтер"/.test(info));
     check('реквизиты из сида на странице', /aria-label="ИНН"[^>]*value="7701234567"/.test(info) && info.includes('value="info@translogistic.ru"')
       && info.includes('value="Смирнова О. П."') && /<option value="kontur" selected="">Контур.Диадок/.test(info), info.match(/aria-label="ИНН"[^>]*/)?.[0]);
-    check('у менеджера «Продавец» — только для чтения', !/<select[^>]*aria-label="Продавец"/.test(info));
+    {
+      const sel = info.match(/<select[^>]*aria-label="Продавец"[^]*?<\/select>/)?.[0] ?? '';
+      check('у менеджера «Продавец» — выпадающий список всех менеджеров (0.12.2)', sel.includes('Петров') || (sel.match(/<option/g) || []).length >= 2, sel.slice(0, 200));
+    }
     check('«Ответственный» убран из шапки', !pl.html.includes('Ответственный: '));
     check('звёзды приоритета — в карточке «Клиент»', info.includes('data-lead-priority') && info.includes('aria-label="Приоритет: Высокий приоритет"'));
     check('кнопки «Изменить» (форма) больше нет', !pl.html.includes('>Изменить<'));
+    {
+      // 0.12.2: звёзды как в макете — залитые «★», без иконок lucide.
+      const st = info.slice(info.indexOf('data-lead-priority'));
+      const stars = st.slice(0, st.indexOf('</div>'));
+      check('звёзды как в макете: «★», класс stars / is-on (0.12.2)', /class="stars[ "]/.test(stars) && (stars.match(/stars__star is-on/g) || []).length === 3
+        && (stars.match(/★/g) || []).length === 3 && !stars.includes('lucide-star'), stars.slice(0, 300));
+      // 0.12.2: «Заявки клиента» — только таблица.
+      const ord = pl.html.slice(pl.html.indexOf('Заявки клиента'));
+      check('«Заявки клиента»: без поиска, «Новая заявка» и фильтров статусов (0.12.2)', ord.length > 0 && !ord.includes('aria-label="Поиск заявок"')
+        && !ord.includes('Новая заявка') && !ord.includes('>В работе<span') && !pl.html.includes('Поиск: №, клиент'), '');
+      check('«Создать заявку» у полосы этапов осталась', pl.html.includes('Создать заявку'));
+      // 0.12.2: корзина у каждой записи чаттера.
+      const feedIds = (pl.html.match(/data-feed-id=/g) || []).length;
+      const bins = (pl.html.match(/aria-label="Удалить запись"/g) || []).length;
+      check('корзина у каждой записи чаттера (0.12.2)', feedIds > 0 && bins === feedIds, `${bins}/${feedIds}`);
+    }
+    {
+      // 0.12.2: старые записи о правках полей клиента скрыты; в смешанной — видно только «Этап».
+      await db.query(`insert into "LeadEvent"(id, "leadId", "authorId", changes, "createdAt") values
+        ('zoldev1', $1, $2, '[{"field":"Телефон","from":"+7 000","to":"+7 111 СКРЫТО"}]', now()),
+        ('zoldev2', $1, $2, '[{"field":"Приоритет","from":"★☆☆","to":"★★☆"},{"field":"Этап","from":"СтарыйЭтапX","to":"НовыйЭтапY"}]', now()),
+        ('zoldev3', $1, $2, '[{"field":"Тип груза","from":"а","to":"ЛегасиСкрыто"}]', now())`, [l.id, l.assignedManagerId]);
+      const ph = await page('/leads/' + l.id, MGR1p);
+      check('старые правки полей клиента в ленте скрыты, в базе остались', !ph.html.includes('data-feed-id="zoldev1"') && !ph.html.includes('+7 111 СКРЫТО')
+        && !ph.html.includes('data-feed-id="zoldev3"') && !ph.html.includes('ЛегасиСкрыто')
+        && Number((await db.query(`select count(*) from "LeadEvent" where id in ('zoldev1','zoldev3')`)).rows[0].count) === 2);
+      const mixed = ph.html.slice(ph.html.indexOf('data-feed-id="zoldev2"'), ph.html.indexOf('</article>', ph.html.indexOf('data-feed-id="zoldev2"')));
+      check('смешанная запись: этап виден, приоритет скрыт', mixed.includes('НовыйЭтапY') && !mixed.includes('Приоритет'), mixed.slice(0, 200));
+      await db.query(`delete from "LeadEvent" where id like 'zoldev%'`);
+    }
   }
   // вернуть исходные данные
   await action('updateLead', [{ id: l.id, phone: full.phone, contactName: full.contactName, nextCallDate: null }], { cookie: MGR1p, path: '/leads/' + l.id });
@@ -437,8 +472,8 @@ console.log('\n▶ Страница лида');
     check('ИНН с буквами — ошибка', q.data?.ok === false, JSON.stringify(q.data));
     q = await action('updateLead', [{ id: l.id, inn: ' 7701 234 568 ' }], P);
     let ev = await lastEv();
-    check('ИНН сохранён (пробелы убраны), в истории', q.data?.ok === true && q.data.lead.inn === '7701234568' && !q.data.warning
-      && ev?.changes?.[0]?.field === 'ИНН' && ev.changes[0].from === '7701234567' && ev.changes[0].to === '7701234568', JSON.stringify({ d: q.data?.lead?.inn, ev }));
+    check('ИНН сохранён (пробелы убраны), в историю не пишется', q.data?.ok === true && q.data.lead.inn === '7701234568' && !q.data.warning
+      && !(ev?.changes ?? []).some((c) => c.field === 'ИНН'), JSON.stringify({ d: q.data?.lead?.inn, ev }));
     q = await action('updateLead', [{ id: l.id, inn: '7812345678' }], P);
     check('дубль ИНН — предупреждение, но сохранено', q.data?.ok === true && q.data.lead.inn === '7812345678' && String(q.data.warning).includes('«ООО «ФудМаркет»»'), JSON.stringify(q.data));
     q = await action('updateLead', [{ id: l.id, email: 'не почта' }], P);
@@ -449,7 +484,7 @@ console.log('\n▶ Страница лида');
     check('неизвестный оператор ЭДО — ошибка', q.data?.ok === false, JSON.stringify(q.data));
     q = await action('updateLead', [{ id: l.id, edoOperator: 'sbis' }], P);
     ev = await lastEv();
-    check('оператор ЭДО: в истории названия', q.data?.ok === true && ev?.changes?.[0]?.field === 'Оператор ЭДО' && ev.changes[0].from === 'Контур.Диадок' && ev.changes[0].to === 'СБИС / Saby', JSON.stringify(ev));
+    check('оператор ЭДО сохранён, в историю не пишется', q.data?.ok === true && q.data.lead.edoOperator === 'sbis' && !(ev?.changes ?? []).some((c) => c.field === 'Оператор ЭДО'), JSON.stringify(ev));
     q = await action('updateLead', [{ id: l.id, accountant: '  Иванова   А. А. ' }], P);
     check('бухгалтер сохранён (лишние пробелы убраны)', q.data?.ok === true && q.data.lead.accountant === 'Иванова А. А.', JSON.stringify(q.data?.lead?.accountant));
     q = await action('updateLead', [{ id: l.id, accountant: 'x'.repeat(121) }], P);
@@ -480,7 +515,10 @@ console.log('\n▶ Страница лида');
   {
     pl = await page('/leads/' + l.id, MGR1p);
     const sub = pl.html.slice(pl.html.indexOf('data-lead-subtitle'), pl.html.indexOf('data-lead-actions'));
-    check('под названием — телефон и контакт', sub.includes(full.phone) && sub.includes(full.contactName), sub.length);
+    const subEl = sub.slice(0, sub.indexOf('</div>'));
+    const subText = subEl.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '').replace(/^[^>]*>/, '');
+    check('под названием — только ИНН моноширинным (0.12.2)', /^ИНН \d{10,12}$/.test(subText) && /class="[^"]*font-mono[^"]*"[^>]*data-lead-subtitle/.test(pl.html)
+      && !subEl.includes('+7') && !subEl.includes('Новый Контакт'), subText.slice(0, 120));
     check('«Позвонить» — ссылка tel:', /href="tel:\+?\d+"[^>]*data-call/.test(pl.html) && pl.html.includes('Позвонить'));
     check('«✓ Сохранено» в шапке', pl.html.includes('data-save-state') && pl.html.includes('Сохранено'));
     check('меню «⋯» вместо кнопки «Удалить»', pl.html.includes('data-lead-menu') && pl.html.includes('aria-label="Действия"') && !/<button[^>]*>(<svg[^]*?<\/svg>)?Удалить<\/button>/.test(pl.html));
@@ -515,7 +553,7 @@ console.log('\n▶ Страница лида');
     let t = await action('toggleLeadTag', [l.id, urgent.id, true], { cookie: MGR1p, path: '/leads/' + l.id });
     check('поставить тег', t.data?.ok === true && t.data.tags.map((x) => x.name).join() === 'Постоянный,Опт,Срочно', JSON.stringify(t.data));
     let ev = await lastEvent(l.id);
-    check('тег в истории: «Постоянный, Опт → Постоянный, Опт, Срочно (Теги)»', ev?.changes?.[0]?.field === 'Теги' && ev.changes[0].from === 'Постоянный, Опт' && ev.changes[0].to === 'Постоянный, Опт, Срочно', JSON.stringify(ev));
+    check('тег в историю не пишется (0.12.2)', (await evCnt(l.id)) === n0 && !(ev?.changes ?? []).some((c) => c.field === 'Теги'), JSON.stringify(ev));
     n0 = await evCnt(l.id);
     t = await action('toggleLeadTag', [l.id, urgent.id, true], { cookie: MGR1p, path: '/leads/' + l.id });
     check('повторно — без дубля и без записи', t.data?.ok === true && t.data.tags.length === 3 && (await evCnt(l.id)) === n0, JSON.stringify(t.data));
@@ -563,6 +601,29 @@ console.log('\n▶ Страница лида');
     t = await action('updateLead', [{ id: l.id, assignedManagerId: l.assignedManagerId }], { cookie: ADMIN, path: '/leads/' + l.id });
     const back = await tagsOfLead(l.id);
     check('обратная передача — теги снова из набора первого менеджера', t.data?.ok === true && back.every((x) => x.ownerId === l.assignedManagerId) && back.length === before.length, JSON.stringify(back));
+
+    // 0.12.2: менеджер сам передаёт свой лид другому менеджеру.
+    console.log('\n▶ Передача лида менеджером (0.12.2)');
+    const ownerOf = async () => (await db.query('select l."assignedManagerId" m, s."ownerId" so from "Lead" l join "Stage" s on s.id=l."stageId" where l.id=$1', [l.id])).rows[0];
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: m2 }], { cookie: MGR2p, path: '/leads/' + l.id });
+    check('чужой менеджер не передаёт лид', t.data?.ok === false && (await ownerOf()).m === l.assignedManagerId, JSON.stringify(t.data));
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: 'нет-такого' }], { cookie: MGR1p, path: '/leads/' + l.id });
+    check('передача несуществующему менеджеру — ошибка', t.data?.ok === false && (await ownerOf()).m === l.assignedManagerId, JSON.stringify(t.data));
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: m2 }], { cookie: MGR1p, path: '/leads/' + l.id });
+    let own = await ownerOf();
+    check('менеджер передаёт свой лид — этап и теги у нового', t.data?.ok === true && own.m === m2 && own.so === m2
+      && (await tagsOfLead(l.id)).every((x) => x.ownerId === m2), JSON.stringify({ own, d: t.data?.ok, e: t.data?.error }));
+    const evTr = await lastEvent(l.id);
+    check('передача — запись «Ответственный» в истории', (evTr?.changes ?? []).some((c) => c.field === 'Ответственный'), JSON.stringify(evTr));
+    let ptr = await page('/leads/' + l.id, MGR1p);
+    check('после передачи бывший менеджер лид не открывает', !ptr.html.includes('data-lead-info'));
+    ptr = await page('/leads/' + l.id, MGR2p);
+    check('новый менеджер видит лид и запись о передаче', ptr.html.includes('data-lead-info') && ptr.html.slice(ptr.html.indexOf('lead-chatter-feed')).includes('Ответственный'));
+    ptr = await page('/leads?transferred=' + encodeURIComponent(full.company) + '&to=' + encodeURIComponent('Петров'), MGR1p);
+    check('доска: уведомление «Лид передан»', ptr.html.includes('data-transfer-notice') && ptr.html.includes('Лид передан'));
+    t = await action('updateLead', [{ id: l.id, assignedManagerId: l.assignedManagerId }], { cookie: MGR2p, path: '/leads/' + l.id });
+    own = await ownerOf();
+    check('новый владелец передаёт лид обратно', t.data?.ok === true && own.m === l.assignedManagerId && own.so === l.assignedManagerId, JSON.stringify(t.data?.error));
     // вернуть как было: позицию и этап лида, лишние теги
     await db.query('delete from "Tag" where name=$1', ['Новый тег']);
     await action('setLeadStage', [l.id, full.stageId], { cookie: MGR1p, path: '/leads/' + l.id });
@@ -749,10 +810,12 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
 
   console.log('\n▶ Приоритет (звёзды)');
   const tl = (await db.query(`select id, priority from "Lead" where company='ООО «ТрансЛогистик»'`)).rows[0];
+  const evPBefore = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [tl.id])).rows[0].count);
   r = await action('setLeadPriority', [tl.id, 2], { cookie: MGR1s });
   const evP = (await db.query(`select changes from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [tl.id])).rows[0];
   check('смена приоритета', r.data?.ok === true && (await db.query('select priority from "Lead" where id=$1', [tl.id])).rows[0].priority === 2, JSON.stringify(r.data));
-  check('приоритет в истории: ★★★ → ★★☆ (Приоритет)', evP?.changes?.[0]?.field === 'Приоритет' && evP.changes[0].from === '★★★' && evP.changes[0].to === '★★☆', JSON.stringify(evP));
+  check('приоритет в историю не пишется (0.12.2)', Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [tl.id])).rows[0].count) === evPBefore
+    && !(evP?.changes ?? []).some((c) => c.field === 'Приоритет'), JSON.stringify(evP));
   for (const bad of [4, -1, 1.5, '2']) {
     r = await action('setLeadPriority', [tl.id, bad], { cookie: MGR1s });
     check(`некорректный приоритет ${JSON.stringify(bad)} — ошибка`, r.data?.ok === false, JSON.stringify(r.data));
@@ -773,20 +836,23 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
   r = await action('addComment', [tl.id, 'Запись админа'], { cookie: ADMs, path: '/leads/' + tl.id });
   const noteA = r.data?.item?.id;
   r = await action('deleteFeedItem', [tl.id, 'note', noteA], { cookie: MGR1s, path: '/leads/' + tl.id });
-  check('менеджер не удаляет чужую запись', r.data?.ok === false && String(r.data.error).includes('только свои'), JSON.stringify(r.data));
+  check('менеджер удаляет запись админа (0.12.2)', r.data?.ok === true && Number((await db.query('select count(*) from "Comment" where id=$1', [noteA])).rows[0].count) === 0, JSON.stringify(r.data));
   r = await action('deleteFeedItem', [tl.id, 'note', noteM], { cookie: MGR2s, path: '/leads/' + tl.id });
   check('чужой менеджер не удаляет записи лида', r.data?.ok === false, JSON.stringify(r.data));
   r = await action('deleteFeedItem', [tl.id, 'note', noteM], { cookie: MGR1s, path: '/leads/' + tl.id });
   check('автор удаляет свою запись', r.data?.ok === true && Number((await db.query('select count(*) from "Comment" where id=$1', [noteM])).rows[0].count) === 0, JSON.stringify(r.data));
-  r = await action('deleteFeedItem', [tl.id, 'note', noteA], { cookie: ADMs, path: '/leads/' + tl.id });
+  r = await action('addComment', [tl.id, 'Запись менеджера для админа'], { cookie: MGR1s, path: '/leads/' + tl.id });
+  r = await action('deleteFeedItem', [tl.id, 'note', r.data?.item?.id], { cookie: ADMs, path: '/leads/' + tl.id });
   check('админ удаляет любую запись', r.data?.ok === true, JSON.stringify(r.data));
   const evMine = (await db.query(`select id from "LeadEvent" where "leadId"=$1 and "authorId"=$2 order by "createdAt" desc limit 1`, [tl.id, m1])).rows[0];
   r = await action('deleteFeedItem', [tl.id, 'event', evMine.id], { cookie: MGR1s, path: '/leads/' + tl.id });
   check('удаление записи истории («… (Этап)»)', r.data?.ok === true && Number((await db.query('select count(*) from "LeadEvent" where id=$1', [evMine.id])).rows[0].count) === 0, JSON.stringify(r.data));
+  await db.query(`insert into "LeadEvent"(id, "leadId", "authorId", "authorName", changes, "createdAt") values ('zsysev1', $1, null, 'Система', '[{"field":"Этап","from":"Новый","to":"Перезвонить"}]', now())`, [tl.id]);
   const evOther = (await db.query(`select id from "LeadEvent" where "leadId"=$1 and ("authorId" is null or "authorId"<>$2) limit 1`, [tl.id, m1])).rows[0];
+  check('есть чужая/системная запись истории для проверки', !!evOther);
   if (evOther) {
     r = await action('deleteFeedItem', [tl.id, 'event', evOther.id], { cookie: MGR1s, path: '/leads/' + tl.id });
-    check('чужую запись истории менеджер не удаляет', r.data?.ok === false, JSON.stringify(r.data));
+    check('менеджер удаляет и чужую/системную запись истории (0.12.2)', r.data?.ok === true && Number((await db.query('select count(*) from "LeadEvent" where id=$1', [evOther.id])).rows[0].count) === 0, JSON.stringify(r.data));
   }
   r = await action('deleteFeedItem', [tl.id, 'hack', noteA], { cookie: ADMs, path: '/leads/' + tl.id });
   check('неизвестный тип записи — ошибка', r.data?.ok === false, JSON.stringify(r.data));
@@ -877,7 +943,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.12.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.1'));
+check('меню развёрнуто по умолчанию + версия 0.12.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.2'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
@@ -1036,8 +1102,19 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
     select 'zfeed' || lpad(g::text, 3, '0'), 'Пачка-' || g, $1, $2,
            timestamp '2026-01-01' + (case when g <= 30 then 0 else g end) * interval '1 minute'
     from generate_series(1, 60) g`, [fl.id, fl.m]);
+  // 0.12.2: вперемешку — 20 скрытых записей о правках полей клиента и 5 видимых «Этап».
+  await db.query(`insert into "LeadEvent"(id, "leadId", "authorId", changes, "createdAt")
+    select 'zhid' || lpad(g::text, 3, '0'), $1, $2, '[{"field":"Телефон","from":"1","to":"2"}]'::jsonb,
+           timestamp '2026-01-01' + (g * 3) * interval '1 minute'
+    from generate_series(1, 20) g`, [fl.id, fl.m]);
+  await db.query(`insert into "LeadEvent"(id, "leadId", "authorId", changes, "createdAt")
+    select 'zvis' || lpad(g::text, 3, '0'), $1, $2, '[{"field":"Этап","from":"А","to":"Б"}]'::jsonb,
+           timestamp '2026-01-01' + (g * 7) * interval '1 minute'
+    from generate_series(1, 5) g`, [fl.id, fl.m]);
+  const VISIBLE_EV = `(text is not null or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(changes::jsonb)='array' then changes::jsonb else '[]'::jsonb end) c
+      where c->>'field' in ('Этап','Ответственный') or c->>'field' like 'Статус заявки%'))`;
   const totalNotes = Number((await db.query('select count(*) from "Comment" where "leadId"=$1', [fl.id])).rows[0].count);
-  const totalEvents = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [fl.id])).rows[0].count);
+  const totalEvents = Number((await db.query(`select count(*) from "LeadEvent" where "leadId"=$1 and ${VISIBLE_EV}`, [fl.id])).rows[0].count);
   const total = totalNotes + totalEvents;
   p = await page('/leads/' + fl.id, MGR2f);
   const shown = (p.html.match(/data-feed-id=/g) || []).length;
@@ -1047,7 +1124,7 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
   const ids = new Set();
   const first = await db.query(`select id, "createdAt" from (
       select id, "createdAt" from "Comment" where "leadId"=$1
-      union all select id, "createdAt" from "LeadEvent" where "leadId"=$1) x
+      union all select id, "createdAt" from "LeadEvent" where "leadId"=$1 and ${VISIBLE_EV}) x
     order by "createdAt" desc, id desc limit 50`, [fl.id]);
   first.rows.forEach((x) => ids.add(x.id));
   let cur = first.rows[first.rows.length - 1];
@@ -1063,11 +1140,13 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
     pages++;
   }
   check('«Показать ещё» догружает все записи без пропусков и повторов', okAll && ids.size === total && dup === 0 && !more, `${ids.size}/${total}, повторов ${dup}`);
+  check('скрытые записи (правки полей) не попадают ни на одну страницу, видимые — все', ![...ids].some((x) => x.startsWith('zhid')) && [...ids].filter((x) => x.startsWith('zvis')).length === 5);
   r = await action('loadMoreFeed', [fl.id, cursor], { cookie: MGR1f, path: '/leads/' + fl.id });
   check('чужой менеджер не листает ленту', r.data?.ok === false && r.data.error === 'Нет доступа к этому лиду', JSON.stringify(r.data));
   r = await action('loadMoreFeed', [fl.id, { createdAt: 'не дата', id: 'x' }], { cookie: MGR2f, path: '/leads/' + fl.id });
   check('некорректный курсор — ошибка', r.data?.ok === false, JSON.stringify(r.data));
   await db.query(`delete from "Comment" where id like 'zfeed%'`);
+  await db.query(`delete from "LeadEvent" where id like 'zhid%' or id like 'zvis%'`);
 
   const cols = (await db.query(`select column_name from information_schema.columns where table_name='Lead'`)).rows.map((x) => x.column_name);
   check('устаревших колонок лида нет', !['stage', 'dealAmount', 'route', 'cargoType', 'budget'].some((c) => cols.includes(c)), cols.join(','));
