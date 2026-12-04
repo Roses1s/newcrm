@@ -175,6 +175,8 @@ export interface OrderDTO {
   vehicleType: string | null;
   clientRate: number | null;
   carrierRate: number | null;
+  clientVat: VatRate;
+  carrierVat: VatRate;
   carrierName: string | null;
   driverName: string | null;
   driverPhone: string | null;
@@ -183,6 +185,9 @@ export interface OrderDTO {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Налог в ставке заявки (с 0.13.1). */
+export type VatRate = "VAT22" | "VAT10" | "VAT7" | "VAT5" | "VAT0" | "NONE";
 
 /** Поля формы заявки (создание и редактирование). */
 export interface OrderInput {
@@ -197,6 +202,9 @@ export interface OrderInput {
   vehicleType: string | null;
   clientRate: number | null;
   carrierRate: number | null;
+  /** Не передан — остаётся прежним (при создании — НДС 22%). */
+  clientVat?: VatRate;
+  carrierVat?: VatRate;
   carrierName: string | null;
   driverName: string | null;
   driverPhone: string | null;

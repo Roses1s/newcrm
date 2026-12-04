@@ -21,6 +21,16 @@ enum Role {
 }
 
 /// Статусы заявки на перевозку
+// Налог в ставке заявки (с 0.13.1): НДС 22/10/7/5/0 % или без НДС.
+enum VatRate {
+  VAT22
+  VAT10
+  VAT7
+  VAT5
+  VAT0
+  NONE
+}
+
 // Статусы заявки (с 0.13; старые статусы при обновлении стали «Новая»,
 // см. prisma/prepare-db.ts).
 enum OrderStatus {
@@ -263,8 +273,10 @@ model Order {
 
   // Финансы (маржа = clientRate − carrierRate). Точный денежный тип:
   // рубли и копейки без ошибок округления.
-  clientRate  Decimal? @db.Decimal(12, 2) // Ставка клиента, ₽
-  carrierRate Decimal? @db.Decimal(12, 2) // Ставка перевозчика, ₽
+  clientRate  Decimal? @db.Decimal(12, 2) // Ставка клиента, ₽ (с налогом)
+  carrierRate Decimal? @db.Decimal(12, 2) // Ставка перевозчика, ₽ (с налогом)
+  clientVat   VatRate  @default(VAT22)    // Налог в ставке клиента (с 0.13.1)
+  carrierVat  VatRate  @default(VAT22)    // Налог в ставке перевозчика (с 0.13.1)
 
   // Исполнитель
   carrierName  String? // Перевозчик

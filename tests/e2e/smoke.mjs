@@ -322,10 +322,38 @@ console.log('\n▶ Заявки и клиенты');
     check('страница заявки открывается: шапка, статусы, поля, чаттер', op.status === 200 && op.html.includes('data-order-page') && op.html.includes(`№<!-- -->${num}`)
       && ['Новая', 'Проверена и подписана заявка', 'Машина загрузилась', 'Машина выгрузилась'].every((x) => strip.includes(x))
       && /aria-pressed="true"[^>]*data-status="LOADED"/.test(strip)
-      && ['Маршрут', 'Груз и транспорт', 'Финансы', 'Исполнитель'].every((x) => op.html.includes(`data-order-section="${x}"`))
+      && ['Маршрут', 'Груз и транспорт', 'Исполнитель', 'Позиции заказа'].every((x) => op.html.includes(`data-order-section="${x}"`)) && !op.html.includes('data-order-section="Финансы"')
       && /<input[^>]*aria-label="Куда"[^>]*value="Тула, Заводская 2"/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
     check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
     check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
+    // Позиции заказа (0.13.1): цена, налог, «налог исключён», маржа; комментарий — во вкладке «Прочая информация».
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 132000, carrierRate: 104000 }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('новая заявка — НДС 22% у обеих сторон', o.data?.order?.clientVat === 'VAT22' && o.data.order.carrierVat === 'VAT22', JSON.stringify(o.data?.order));
+    op = await page(`/orders/${num}`, MGR1o);
+    const items = op.html.slice(op.html.indexOf('data-order-items'), op.html.indexOf('data-order-other'));
+    check('позиции заказа: продукт, цены, «налог исключён», маржа + 28 000 ₽',
+      items.includes('Транспортно-экспедиционное обслуживание') && items.includes('Заказчик') && items.includes('Перевозчик')
+      && /value="132000"/.test(items) && /value="104000"/.test(items)
+      && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
+      && /data-order-margin[^>]*>\+ 28\u00a0000 ₽/.test(items) && ['НДС 22%', 'НДС 10%', 'НДС 7%', 'НДС 5%', 'НДС 0%', 'Без НДС'].every((x) => items.includes(`>${x}</option>`)),
+      items.slice(0, 300));
+    const other = op.html.slice(op.html.indexOf('data-order-other'));
+    check('«Прочая информация» — комментарий (вкладка скрыта)', /id="order-panel-other"[^>]*hidden=""/.test(op.html) && /aria-label="Комментарий"/.test(other.slice(0, other.indexOf('<script'))));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 132000, carrierRate: 104000, clientVat: 'VAT5', carrierVat: 'NONE' }], { cookie: MGR1o, path: `/orders/${num}` });
+    let vats = (await db.query('select "clientVat"::text c, "carrierVat"::text k from "Order" where id=$1', [created.id])).rows[0];
+    check('налог меняется и хранится в БД', o.data?.ok === true && vats.c === 'VAT5' && vats.k === 'NONE', JSON.stringify(vats));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 132000, carrierRate: 104000 }], { cookie: MGR1o, path: `/orders/${num}` });
+    vats = (await db.query('select "clientVat"::text c, "carrierVat"::text k from "Order" where id=$1', [created.id])).rows[0];
+    check('без поля налога — налог не меняется', o.data?.ok === true && vats.c === 'VAT5' && vats.k === 'NONE', JSON.stringify(vats));
+    op = await page(`/orders/${num}`, MGR1o);
+    check('«налог исключён» по выбранному налогу (5% и без НДС)', /data-order-net="client"[^>]*>125\u00a0714 ₽/.test(op.html) && /data-order-net="carrier"[^>]*>104\u00a0000 ₽/.test(op.html));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientVat: 'VAT18' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('неизвестный налог — ошибка', o.data?.error === 'Некорректный налог («Заказчик»)', JSON.stringify(o.data));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 1000, carrierRate: 1500 }], { cookie: MGR1o, path: `/orders/${num}` });
+    op = await page(`/orders/${num}`, MGR1o);
+    check('отрицательная маржа — «− 500 ₽»', /data-order-margin[^>]*>− 500 ₽/.test(op.html));
+    await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван' }], { cookie: MGR1o, path: `/orders/${num}` });
+    op = await page(`/orders/${num}`, MGR1o);
     check('на странице заявки — ссылка на лида и «Назад: Заявки»', op.html.includes(`href="/leads/${greb.id}"`) && op.html.includes('<span class="truncate">Заявки</span>'));
     op = await page(`/orders/${num}?from=lead`, MGR1o);
     check('?from=lead — назад к лиду', op.html.includes(`<span class="truncate">${GREB}</span>`) && !op.html.includes('<span class="truncate">Заявки</span>'));
@@ -1043,7 +1071,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.13.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.13.0'));
+check('меню развёрнуто по умолчанию + версия 0.13.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.13.1'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

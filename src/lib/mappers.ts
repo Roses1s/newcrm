@@ -4,6 +4,7 @@ import type {
   OrderStatus,
   TagDTO,
   UserSummary,
+  VatRate,
 } from "@/lib/types";
 
 /** Общий include для загрузки лида со связями (доска, действия). */
@@ -122,6 +123,8 @@ export type OrderWithRelations = {
   /** DECIMAL из БД (Prisma.Decimal). */
   clientRate: { toString(): string } | number | null;
   carrierRate: { toString(): string } | number | null;
+  clientVat: string;
+  carrierVat: string;
   carrierName: string | null;
   driverName: string | null;
   driverPhone: string | null;
@@ -161,6 +164,8 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     vehicleType: o.vehicleType,
     clientRate: moneyOrNull(o.clientRate),
     carrierRate: moneyOrNull(o.carrierRate),
+    clientVat: o.clientVat as VatRate,
+    carrierVat: o.carrierVat as VatRate,
     carrierName: o.carrierName,
     driverName: o.driverName,
     driverPhone: o.driverPhone,

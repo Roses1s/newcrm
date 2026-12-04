@@ -275,6 +275,7 @@ async function main() {
       vehicleType: "Тент 20 т",
       clientRate: 92000,
       carrierRate: 74000,
+      carrierVat: "NONE",
       carrierName: "ООО «Магистраль»",
       driverName: "Игорь Смирнов",
       driverPhone: "+7 (903) 222-33-44",

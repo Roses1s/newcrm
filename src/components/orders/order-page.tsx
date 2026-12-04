@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -16,15 +16,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
 import { deleteOrder, setOrderStatus, updateOrder } from "@/actions/orders";
-import { ORDER_STATUSES, VEHICLE_TYPES } from "@/lib/constants";
+import { ORDER_STATUSES, VAT_RATES, VEHICLE_TYPES, withoutVat } from "@/lib/constants";
 import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { cn, formatMoney, orderMargin } from "@/lib/utils";
-import type { OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
+import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
 
-/** Поля заявки, редактируемые на странице. */
-type Field = Exclude<keyof OrderInput, "status">;
+/** Поля заявки, редактируемые на странице (текстом). */
+type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat">;
+type VatField = "clientVat" | "carrierVat";
 
 const NUMBER_FIELDS: Field[] = ["weightTons", "volumeM3", "clientRate", "carrierRate"];
 const DATE_FIELDS: Field[] = ["loadingDate", "unloadingDate"];
@@ -42,6 +43,8 @@ function toInput(o: OrderDTO): OrderInput {
     vehicleType: o.vehicleType,
     clientRate: o.clientRate,
     carrierRate: o.carrierRate,
+    clientVat: o.clientVat,
+    carrierVat: o.carrierVat,
     carrierName: o.carrierName,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
@@ -221,7 +224,7 @@ export function OrderHeaderActions({
 export function OrderInfoCards({ order }: { order: OrderDTO }) {
   const router = useRouter();
   const [saved, setSaved] = useState(order);
-  const [error, setError] = useState<{ field: Field; text: string } | null>(null);
+  const [error, setError] = useState<FieldError>(null);
   const [pending, startTransition] = useTransition();
 
   // Данные страницы обновились (router.refresh) — подтягиваем.
@@ -250,10 +253,22 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
       }
       input[field] = value || null;
     }
+    submit(field, input as unknown as OrderInput);
+  }
+
+  function saveVat(field: VatField, value: VatRate) {
+    if (saved[field] === value) return;
+    const prev = saved;
+    setSaved({ ...saved, [field]: value }); // сразу пересчитываем «без налога»
+    submit(field, { ...toInput(saved), [field]: value }, prev);
+  }
+
+  function submit(field: Field | VatField, input: OrderInput, rollback?: OrderDTO) {
     setError(null);
     startTransition(async () => {
-      const res = await trackSave(() => safe(updateOrder)(saved.id, input as unknown as OrderInput));
+      const res = await trackSave(() => safe(updateOrder)(saved.id, input));
       if (!res.ok || !("order" in res) || !res.order) {
+        if (rollback) setSaved(rollback);
         setError({ field, text: ("error" in res && res.error) || "Не удалось сохранить" });
         return;
       }
@@ -263,7 +278,6 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
   }
 
   const common = { order: saved, onSave: save, error };
-  const margin = orderMargin(saved);
 
   return (
     <div className="flex flex-col gap-4" data-order-info>
@@ -281,22 +295,6 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
         <TextRow {...common} field="vehicleType" label="Тип ТС" placeholder="Тент 20 т" suggestions={VEHICLE_TYPES} />
       </Section>
 
-      <Section title="Финансы">
-        <TextRow {...common} field="clientRate" label="Ставка клиента, ₽" inputMode="decimal" mono placeholder="0" />
-        <TextRow {...common} field="carrierRate" label="Ставка перевозчика, ₽" inputMode="decimal" mono placeholder="0" />
-        <Row label="Маржа" field="margin">
-          <span
-            className={cn(
-              "px-2 font-mono text-[0.8125rem] font-semibold tabular-nums",
-              margin == null ? "text-ink-4" : margin < 0 ? "text-destructive" : "text-money",
-            )}
-            data-order-margin
-          >
-            {margin == null ? "—" : `${formatMoney(margin)} ₽`}
-          </span>
-        </Row>
-      </Section>
-
       <Section title="Исполнитель">
         <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
@@ -304,9 +302,7 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
         <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
       </Section>
 
-      <Section title="Комментарий">
-        <TextRow {...common} field="comment" label="Комментарий" multiline placeholder="Особые условия, контакты на складе…" />
-      </Section>
+      <OrderItemsBlock {...common} onVat={saveVat} />
     </div>
   );
 }
@@ -379,7 +375,7 @@ function TextRow({
   field: Field;
   label: string;
   onSave: (field: Field, value: string) => void;
-  error: { field: Field; text: string } | null;
+  error: FieldError;
   type?: "text" | "tel" | "date";
   mono?: boolean;
   inputMode?: "decimal" | "tel" | "text";
@@ -387,23 +383,65 @@ function TextRow({
   suggestions?: string[];
   multiline?: boolean;
 }) {
+  const listId = suggestions?.length ? `order-${field}-list` : undefined;
+  const invalid = error?.field === field;
+  const handlers = {
+    ...useCommitInput(order, field, onSave, error, multiline),
+    "aria-label": label,
+    "aria-invalid": invalid || undefined,
+    placeholder,
+  };
+  const cls = cn(
+    INPUT,
+    mono && "font-mono text-xs tracking-[0.01em]",
+    type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
+    invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
+  );
+
+  return (
+    <Row label={label} field={field} top={multiline}>
+      {multiline ? (
+        <textarea {...handlers} rows={3} maxLength={2000} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
+      ) : (
+        <input {...handlers} type={type} inputMode={inputMode} list={listId} maxLength={300} className={cls} />
+      )}
+      {listId && (
+        <datalist id={listId}>
+          {suggestions!.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      )}
+      {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
+    </Row>
+  );
+}
+
+type FieldError = { field: Field | VatField; text: string } | null;
+
+/**
+ * Поле ввода с сохранением при выходе из поля: Enter — сохранить
+ * (в многострочном — Shift+Enter перенос), Esc — отменить правку.
+ */
+function useCommitInput(
+  order: OrderDTO,
+  field: Field,
+  onSave: (field: Field, value: string) => void,
+  error: FieldError,
+  multiline?: boolean,
+) {
   const value = shown(order, field);
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);
   const skipBlur = useRef(false);
-  const listId = suggestions?.length ? `order-${field}-list` : undefined;
-  const invalid = error?.field === field;
 
   // Новое значение с сервера (или откат после ошибки) — если поле не в фокусе.
   useEffect(() => {
     if (!focused.current) setDraft(value);
   }, [value, error]);
 
-  const handlers = {
+  return {
     value: draft,
-    "aria-label": label,
-    "aria-invalid": invalid || undefined,
-    placeholder,
     autoComplete: "off",
     onFocus: () => {
       focused.current = true;
@@ -429,28 +467,184 @@ function TextRow({
       onSave(field, draft);
     },
   };
-  const cls = cn(
-    INPUT,
-    mono && "font-mono text-xs tracking-[0.01em]",
-    type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
-    invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
-  );
+}
+
+// ---------------------------------------------------------------------------
+// Позиции заказа / Прочая информация (0.13.1)
+// ---------------------------------------------------------------------------
+
+/** Название единственной позиции заявки. */
+export const ORDER_PRODUCT = "Транспортно-экспедиционное обслуживание";
+
+type Tab = "items" | "other";
+
+function OrderItemsBlock({
+  order,
+  onSave,
+  onVat,
+  error,
+}: {
+  order: OrderDTO;
+  onSave: (field: Field, value: string) => void;
+  onVat: (field: VatField, value: VatRate) => void;
+  error: FieldError;
+}) {
+  const [tab, setTab] = useState<Tab>("items");
+  const margin = orderMargin(order);
+  const itemsError = error && ["clientRate", "carrierRate", "clientVat", "carrierVat"].includes(error.field) ? error : null;
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "items", label: "Позиции заказа" },
+    { id: "other", label: "Прочая информация" },
+  ];
 
   return (
-    <Row label={label} field={field} top={multiline}>
-      {multiline ? (
-        <textarea {...handlers} rows={3} maxLength={2000} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
-      ) : (
-        <input {...handlers} type={type} inputMode={inputMode} list={listId} maxLength={300} className={cls} />
-      )}
-      {listId && (
-        <datalist id={listId}>
-          {suggestions!.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      )}
-      {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
-    </Row>
+    <Card className="overflow-hidden" data-order-section="Позиции заказа">
+      <div role="tablist" aria-label="Позиции и прочая информация" className="flex gap-1 border-b px-3">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`order-tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`order-panel-${t.id}`}
+            data-order-tab={t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "relative -mb-px border-b-2 px-2.5 pb-2.5 pt-3 text-[0.8125rem] font-semibold transition-colors",
+              tab === t.id
+                ? "border-primary text-foreground"
+                : "border-transparent text-ink-3 hover:text-muted-foreground",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div id="order-panel-items" role="tabpanel" aria-labelledby="order-tab-items" hidden={tab !== "items"} data-order-items>
+        <div className="p-3">
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full min-w-[46rem] border-collapse text-[0.8125rem]">
+              <thead className="bg-surface-2 text-[0.65625rem] font-semibold uppercase tracking-[0.06em] text-ink-3">
+                <tr>
+                  <th rowSpan={2} className="border-b border-r px-3.5 py-2 text-left font-semibold">
+                    Продукт
+                  </th>
+                  <th colSpan={3} className="border-b border-r px-3.5 py-2.5 text-left font-semibold">
+                    Заказчик
+                  </th>
+                  <th colSpan={3} className="border-b px-3.5 py-2.5 text-left font-semibold">
+                    Перевозчик
+                  </th>
+                </tr>
+                <tr>
+                  <th className="border-b px-3.5 py-2.5 text-left font-semibold">Цена</th>
+                  <th className="border-b px-3.5 py-2.5 text-left font-semibold">Налог</th>
+                  <th className="border-b border-r px-3.5 py-2.5 text-right font-semibold">Налог исключён</th>
+                  <th className="border-b px-3.5 py-2.5 text-left font-semibold">Цена</th>
+                  <th className="border-b px-3.5 py-2.5 text-left font-semibold">Налог</th>
+                  <th className="border-b px-3.5 py-2.5 text-right font-semibold">Налог исключён</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="align-middle">
+                  <td className="border-r px-3.5 py-3 font-semibold leading-snug">{ORDER_PRODUCT}</td>
+                  <PriceCells order={order} side="client" onSave={onSave} onVat={onVat} error={error} />
+                  <PriceCells order={order} side="carrier" onSave={onSave} onVat={onVat} error={error} last />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 px-2 pt-3">
+            {itemsError && <p className="mr-auto text-xs font-medium text-destructive">{itemsError.text}</p>}
+            <span className="text-[0.8125rem] text-ink-3">Маржа</span>
+            <span
+              data-order-margin
+              className={cn(
+                "font-mono text-base font-bold tabular-nums",
+                margin == null ? "text-ink-4" : margin < 0 ? "text-destructive" : "text-money",
+              )}
+            >
+              {margin == null ? "—" : `${margin < 0 ? "−" : "+"} ${formatMoney(Math.abs(margin))} ₽`}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div id="order-panel-other" role="tabpanel" aria-labelledby="order-tab-other" hidden={tab !== "other"} data-order-other>
+        <div className="flex flex-col px-5 py-2">
+          <TextRow order={order} onSave={onSave} error={error} field="comment" label="Комментарий" multiline placeholder="Особые условия, контакты на складе…" />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Цена, налог и сумма без налога для заказчика или перевозчика. */
+function PriceCells({
+  order,
+  side,
+  onSave,
+  onVat,
+  error,
+  last,
+}: {
+  order: OrderDTO;
+  side: "client" | "carrier";
+  onSave: (field: Field, value: string) => void;
+  onVat: (field: VatField, value: VatRate) => void;
+  error: FieldError;
+  last?: boolean;
+}) {
+  const priceField: Field = side === "client" ? "clientRate" : "carrierRate";
+  const vatField: VatField = side === "client" ? "clientVat" : "carrierVat";
+  const who = side === "client" ? "заказчика" : "перевозчика";
+  const price = useCommitInput(order, priceField, onSave, error);
+  const net = withoutVat(order[priceField] as number | null, order[vatField]);
+  const invalid = error?.field === priceField;
+
+  return (
+    <>
+      <td className="px-3.5 py-3">
+        <input
+          {...price}
+          aria-label={`Цена ${who}`}
+          aria-invalid={invalid || undefined}
+          inputMode="decimal"
+          placeholder="0"
+          maxLength={20}
+          data-order-price={side}
+          className={cn(
+            "h-[2.125rem] w-[8.5rem] rounded-lg border bg-surface-2 px-2.5 font-mono text-[0.8125rem] font-semibold tabular-nums transition-[border-color,box-shadow] placeholder:font-normal placeholder:text-ink-4 hover:border-ink-4 focus:border-primary focus:bg-card focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
+            invalid && "border-destructive/60 bg-destructive-soft",
+          )}
+        />
+      </td>
+      <td className="px-3.5 py-3">
+        <div className="relative w-fit">
+          <select
+            value={order[vatField]}
+            onChange={(e) => onVat(vatField, e.target.value as VatRate)}
+            aria-label={`Налог ${who}`}
+            data-order-vat={side}
+            className="h-[2.125rem] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2.5 pr-8 text-[0.8125rem] font-semibold transition-[border-color,box-shadow] hover:border-ink-4 focus:border-primary focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none"
+          >
+            {VAT_RATES.map((v) => (
+              <option key={v.value} value={v.value}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        </div>
+      </td>
+      <td
+        className={cn("whitespace-nowrap px-3.5 py-3 text-right font-mono text-xs tabular-nums text-muted-foreground", !last && "border-r")}
+        data-order-net={side}
+      >
+        {net == null ? "—" : `${formatMoney(Math.round(net))} ₽`}
+      </td>
+    </>
   );
 }

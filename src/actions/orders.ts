@@ -5,10 +5,10 @@ import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
 import { prisma } from "@/lib/db";
 import { isForeignKeyViolation, isNotFound } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
-import { isOrderStatus } from "@/lib/constants";
+import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import type { OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
+import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
 
 type OrderResult = { ok: true; order: OrderDTO } | { ok: false; error: string };
 type SimpleResult = { ok: true } | { ok: false; error: string };
@@ -38,6 +38,8 @@ type OrderData = {
   vehicleType: string | null;
   clientRate: number | null;
   carrierRate: number | null;
+  clientVat?: VatRate;
+  carrierVat?: VatRate;
   carrierName: string | null;
   driverName: string | null;
   driverPhone: string | null;
@@ -64,6 +66,15 @@ function num(value: unknown, label: string, max: number, decimals = 3): number |
   if (n > max) throw new InputError(`«${label}» — слишком большое значение`);
   const k = 10 ** decimals;
   return Math.round(n * k) / k;
+}
+
+/** Налог: не передан — undefined (поле в БД не меняется). */
+function vat(value: unknown, label: string): VatRate | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !(VAT_VALUES as string[]).includes(value)) {
+    throw new InputError(`Некорректный налог («${label}»)`);
+  }
+  return value as VatRate;
 }
 
 function date(value: unknown, label: string): Date | null {
@@ -107,6 +118,8 @@ function parseOrderInput(input: OrderInput): OrderData {
     vehicleType: text(input.vehicleType, "Тип ТС"),
     clientRate: num(input.clientRate, "Ставка клиента", MAX_MONEY, 2),
     carrierRate: num(input.carrierRate, "Ставка перевозчика", MAX_MONEY, 2),
+    clientVat: vat(input.clientVat, "Заказчик"),
+    carrierVat: vat(input.carrierVat, "Перевозчик"),
     carrierName: text(input.carrierName, "Перевозчик"),
     driverName: text(input.driverName, "Водитель"),
     driverPhone: text(input.driverPhone, "Телефон водителя", 50),

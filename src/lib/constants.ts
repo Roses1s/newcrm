@@ -1,4 +1,4 @@
-import type { OrderStatus } from "@/lib/types";
+import type { OrderStatus, VatRate } from "@/lib/types";
 
 /**
  * Цвета этапа по ключу (ключи — STAGE_COLOR_KEYS в prisma/stages-core.ts).
@@ -88,6 +88,33 @@ export interface OrderStatusMeta {
 /** Статусы заявки по порядку жизненного цикла. */
 // Пастельные статусы макета (0.13): новая — серый, проверена — info,
 // загрузилась — акцент, выгрузилась — money.
+// --- Налог в ставке заявки (с 0.13.1) ---------------------------------------
+
+export interface VatMeta {
+  value: VatRate;
+  label: string;
+  /** Ставка, доля: 0.22 = 22 %. */
+  rate: number;
+}
+
+export const VAT_RATES: VatMeta[] = [
+  { value: "VAT22", label: "НДС 22%", rate: 0.22 },
+  { value: "VAT10", label: "НДС 10%", rate: 0.1 },
+  { value: "VAT7", label: "НДС 7%", rate: 0.07 },
+  { value: "VAT5", label: "НДС 5%", rate: 0.05 },
+  { value: "VAT0", label: "НДС 0%", rate: 0 },
+  { value: "NONE", label: "Без НДС", rate: 0 },
+];
+
+export const VAT_VALUES = VAT_RATES.map((v) => v.value);
+
+/** Сумма без налога: цена включает налог → цена / (1 + ставка), до копеек. */
+export function withoutVat(price: number | null, vat: VatRate): number | null {
+  if (price == null) return null;
+  const rate = VAT_RATES.find((v) => v.value === vat)?.rate ?? 0;
+  return Math.round((price / (1 + rate)) * 100) / 100;
+}
+
 export const ORDER_STATUSES: OrderStatusMeta[] = [
   { value: "NEW", label: "Новая", badge: "bg-secondary text-muted-foreground", active: true },
   { value: "VERIFIED", label: "Проверена и подписана заявка", badge: "bg-info-soft text-info", active: true },
