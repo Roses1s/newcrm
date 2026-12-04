@@ -1,4 +1,4 @@
-import { PrismaClient, Role, OrderStatus } from "@prisma/client";
+import { PrismaClient, Role, OrderStatus, VatRate } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { ensureManagerStages } from "./stages-core";
 
@@ -275,7 +275,7 @@ async function main() {
       vehicleType: "Тент 20 т",
       clientRate: 92000,
       carrierRate: 74000,
-      carrierVat: "NONE",
+      carrierVat: VatRate.NONE,
       carrierName: "ООО «Магистраль»",
       driverName: "Игорь Смирнов",
       driverPhone: "+7 (903) 222-33-44",
