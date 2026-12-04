@@ -253,7 +253,7 @@ async function main() {
       cargo: "Палеты, 33 места",
       weightTons: 18,
       volumeM3: 82,
-      vehicleType: "Тент 20 т",
+      vehicleType: "Тент",
       clientRate: 145000,
       carrierRate: 118000,
       carrierName: "ИП Петров А. А.",
@@ -272,7 +272,7 @@ async function main() {
       cargo: "Бытовая техника",
       weightTons: 12,
       volumeM3: 70,
-      vehicleType: "Тент 20 т",
+      vehicleType: "Тент",
       clientRate: 92000,
       carrierRate: 74000,
       carrierVat: VatRate.NONE,
@@ -282,6 +282,8 @@ async function main() {
       driverName: "Игорь Смирнов",
       driverPhone: "+7 (903) 222-33-44",
       vehiclePlate: "М456КР 750",
+      hasTrailer: true,
+      trailerPlate: "ВЕ 4512 50",
     },
     {
       company: "ООО «ФудМаркет»",
@@ -312,7 +314,16 @@ async function main() {
     },
   ];
   for (const { company, ...data } of orders) {
-    await prisma.order.create({ data: { ...data, leadId: await leadId(company) } });
+    // Город — первая часть адреса до запятой (как при создании заявки).
+    const city = (address: string) => address.split(",")[0].trim() || null;
+    await prisma.order.create({
+      data: {
+        ...data,
+        loadingCity: city(data.loadingAddress),
+        unloadingCity: city(data.unloadingAddress),
+        leadId: await leadId(company),
+      },
+    });
   }
 
   const totalLeads = await prisma.lead.count();

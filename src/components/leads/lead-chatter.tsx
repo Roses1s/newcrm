@@ -23,6 +23,7 @@ import { addComment, deleteFeedItem, loadMoreFeed } from "@/actions/leads";
 import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
+import { ImageViewer, type ViewerImage } from "@/components/image-viewer";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -210,6 +211,19 @@ export function LeadChatter({
         (!q || matches(it, q)),
     );
   }, [items, query, onlyFiles]);
+
+  // Картинки ленты в порядке показа — для просмотра со стрелками ← →.
+  const images = useMemo<ViewerImage[]>(
+    () =>
+      visible.flatMap((it) =>
+        it.kind === "note"
+          ? it.attachments.filter(isImage).map((a) => ({ id: a.id, url: `/api/attachments/${a.id}`, fileName: a.fileName }))
+          : [],
+      ),
+    [visible],
+  );
+  const [viewing, setViewing] = useState<string | null>(null);
+  const viewIndex = viewing ? images.findIndex((im) => im.id === viewing) : -1;
 
   // Группы по дням.
   const groups = useMemo(() => {
@@ -548,6 +562,7 @@ export function LeadChatter({
                   item={it}
                   now={now}
                   onDelete={removeItem}
+                  onOpenImage={setViewing}
                 />
               ))}
             </div>
@@ -569,6 +584,15 @@ export function LeadChatter({
           </div>
         )}
       </div>
+
+      {viewIndex >= 0 && (
+        <ImageViewer
+          images={images}
+          index={viewIndex}
+          onIndex={(i) => setViewing(images[i]?.id ?? null)}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </Card>
   );
 }
@@ -577,10 +601,12 @@ function FeedEntry({
   item,
   now,
   onDelete,
+  onOpenImage,
 }: {
   item: FeedItem;
   now: number;
   onDelete: (item: FeedItem) => Promise<string | null>;
+  onOpenImage: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -658,7 +684,7 @@ function FeedEntry({
             {item.attachments.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {item.attachments.map((a) => (
-                  <AttachmentTile key={a.id} a={a} />
+                  <AttachmentTile key={a.id} a={a} onOpen={onOpenImage} />
                 ))}
               </div>
             )}
@@ -681,16 +707,22 @@ function FeedEntry({
   );
 }
 
-function AttachmentTile({ a }: { a: AttachmentDTO }) {
+function AttachmentTile({ a, onOpen }: { a: AttachmentDTO; onOpen: (id: string) => void }) {
   const url = `/api/attachments/${a.id}`;
   if (isImage(a)) {
+    // Картинка открывается в просмотрщике поверх страницы (0.14.1);
+    // Ctrl/⌘/средняя кнопка — по-прежнему в новой вкладке.
     return (
       <a
         href={url}
-        target="_blank"
-        rel="noopener noreferrer"
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpen(a.id);
+        }}
         title={`${a.fileName} · ${formatSize(a.size)}`}
-        className="block overflow-hidden rounded-xl border bg-secondary"
+        className="block cursor-zoom-in overflow-hidden rounded-xl border bg-secondary"
+        data-image-tile
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={url} alt={a.fileName} loading="lazy" className="h-28 max-w-[14rem] object-cover" />

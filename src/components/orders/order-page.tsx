@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, MoreHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -15,9 +15,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
-import { deleteOrder, setOrderStatus, updateOrder } from "@/actions/orders";
-import { ORDER_STATUSES, OVERHEAD_RATE, VAT_RATES, VEHICLE_TYPES } from "@/lib/constants";
-import { orderMoney, withoutVat } from "@/lib/order-money";
+import { deleteOrder, setOrderNumber, setOrderStatus, updateOrder } from "@/actions/orders";
+import { ORDER_STATUSES, VAT_RATES, VEHICLE_TYPES } from "@/lib/constants";
+import { orderMargin, withoutVat } from "@/lib/order-money";
+import { TagChip } from "@/components/tag-chip";
 import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
@@ -25,7 +26,7 @@ import { cn, formatMoney } from "@/lib/utils";
 import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). */
-type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat" | "number">;
+type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat" | "number" | "hasTrailer">;
 type VatField = "clientVat" | "carrierVat";
 
 const NUMBER_FIELDS: Field[] = ["weightTons", "volumeM3", "clientRate", "carrierRate"];
@@ -49,6 +50,10 @@ function toInput(o: OrderDTO): OrderInput {
     carrierName: o.carrierName,
     carrierInn: o.carrierInn,
     carrierContact: o.carrierContact,
+    hasTrailer: o.hasTrailer,
+    trailerPlate: o.trailerPlate,
+    loadingCity: o.loadingCity,
+    unloadingCity: o.unloadingCity,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,
@@ -59,7 +64,7 @@ function toInput(o: OrderDTO): OrderInput {
 /** Значение поля для показа в поле ввода. */
 function shown(o: OrderDTO, field: Field): string {
   const v = o[field];
-  if (v == null) return "";
+  if (v == null || typeof v === "boolean") return "";
   return typeof v === "number" ? String(v).replace(".", ",") : v;
 }
 
@@ -221,10 +226,121 @@ export function OrderHeaderActions({
 }
 
 // ---------------------------------------------------------------------------
+// Номер заявки в шапке (0.14.1): клик — изменить
+// ---------------------------------------------------------------------------
+
+export function OrderNumberTitle({
+  orderId,
+  number,
+  fromLead,
+}: {
+  orderId: string;
+  number: number;
+  fromLead: boolean;
+}) {
+  const router = useRouter();
+  const [current, setCurrent] = useState(number);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(number));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => setCurrent(number), [number]);
+  useEffect(() => {
+    if (editing) inputRef.current?.select();
+  }, [editing]);
+
+  function cancel() {
+    setEditing(false);
+    setDraft(String(current));
+    setError(null);
+  }
+
+  function commit() {
+    const clean = draft.trim().replace(/^№\s*/, "");
+    if (clean === String(current)) return cancel();
+    if (!/^\d{1,9}$/.test(clean) || Number(clean) < 1) {
+      setError("Номер — целое число от 1");
+      return;
+    }
+    const next = Number(clean);
+    startTransition(async () => {
+      const res = await trackSave(() => safe(setOrderNumber)(orderId, next));
+      if (!res.ok) {
+        setError(("error" in res && res.error) || "Не удалось сменить номер");
+        inputRef.current?.focus();
+        return;
+      }
+      setCurrent(next);
+      setEditing(false);
+      setError(null);
+      // Адрес страницы — по номеру.
+      router.replace(`/orders/${next}${fromLead ? "?from=lead" : ""}`);
+    });
+  }
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(String(current));
+          setEditing(true);
+        }}
+        title="Изменить номер заявки"
+        data-order-number
+        className="rounded-lg px-1 font-mono transition-colors hover:bg-surface-hover hover:text-primary"
+      >
+        №{current}
+      </button>
+    );
+  }
+  return (
+    <span className="relative inline-flex flex-col align-top">
+      <span className="inline-flex items-center gap-1">
+        <span className="font-mono text-ink-3">№</span>
+        <input
+          ref={inputRef}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError(null);
+          }}
+          onBlur={() => {
+            if (!pending && !error) commit();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              cancel();
+            }
+          }}
+          inputMode="numeric"
+          maxLength={10}
+          aria-label="Номер заявки"
+          aria-invalid={!!error || undefined}
+          disabled={pending}
+          className={cn(
+            "h-9 w-[8.5rem] rounded-lg border bg-card px-2 font-mono text-xl font-bold focus:border-primary focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
+            error && "border-destructive/60",
+          )}
+        />
+        {pending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+      </span>
+      {error && <span className="mt-1 text-xs font-medium tracking-normal text-destructive">{error}</span>}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Карточки с полями
 // ---------------------------------------------------------------------------
 
-export function OrderInfoCards({ order }: { order: OrderDTO }) {
+export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities?: string[] }) {
   const router = useRouter();
   const [saved, setSaved] = useState(order);
   const [error, setError] = useState<FieldError>(null);
@@ -266,7 +382,15 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
     submit(field, { ...toInput(saved), [field]: value }, prev);
   }
 
-  function submit(field: Field | VatField, input: OrderInput, rollback?: OrderDTO) {
+  function saveTrailer(has: boolean) {
+    if (saved.hasTrailer === has) return;
+    const prev = saved;
+    const patch = { hasTrailer: has, trailerPlate: has ? saved.trailerPlate : null };
+    setSaved({ ...saved, ...patch });
+    submit("hasTrailer", { ...toInput(saved), ...patch }, prev);
+  }
+
+  function submit(field: ErrorKey, input: OrderInput, rollback?: OrderDTO) {
     setError(null);
     startTransition(async () => {
       const res = await trackSave(() => safe(updateOrder)(saved.id, input));
@@ -285,8 +409,10 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
   return (
     <div className="flex flex-col gap-4" data-order-info>
       <Section title="Маршрут" sub="Откуда, куда и когда" pending={pending}>
-        <TextRow {...common} field="loadingAddress" label="Откуда" placeholder="Город, адрес загрузки" />
-        <TextRow {...common} field="unloadingAddress" label="Куда" placeholder="Город, адрес выгрузки" />
+        <PillRow {...common} field="loadingCity" label="Город загрузки" add="Город" suggestions={cities} />
+        <TextRow {...common} field="loadingAddress" label="Адрес загрузки" placeholder="Улица, дом, склад" />
+        <PillRow {...common} field="unloadingCity" label="Город выгрузки" add="Город" suggestions={cities} />
+        <TextRow {...common} field="unloadingAddress" label="Адрес выгрузки" placeholder="Улица, дом, склад" />
         <TextRow {...common} field="loadingDate" label="Дата загрузки" type="date" />
         <TextRow {...common} field="unloadingDate" label="Дата выгрузки" type="date" />
       </Section>
@@ -295,13 +421,27 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
         <TextRow {...common} field="cargo" label="Груз" placeholder="Что везём" />
         <TextRow {...common} field="weightTons" label="Вес, т" inputMode="decimal" mono placeholder="0" />
         <TextRow {...common} field="volumeM3" label="Объём, м³" inputMode="decimal" mono placeholder="0" />
-        <TextRow {...common} field="vehicleType" label="Тип ТС" placeholder="Тент 20 т" suggestions={VEHICLE_TYPES} />
+        <PillRow {...common} field="vehicleType" label="Тип кузова" add="Тип кузова" suggestions={VEHICLE_TYPES} />
       </Section>
 
       <Section title="Исполнитель">
         <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
         <TextRow {...common} field="carrierInn" label="ИНН перевозчика" inputMode="decimal" mono placeholder="10 или 12 цифр" />
         <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
+        <Row label="Прицеп" field="hasTrailer">
+          <label className="inline-flex w-fit cursor-pointer items-center gap-2 px-2 text-[0.8125rem] font-semibold">
+            <input
+              type="checkbox"
+              checked={saved.hasTrailer}
+              onChange={(e) => saveTrailer(e.target.checked)}
+              data-order-trailer
+              className="h-4 w-4 cursor-pointer rounded accent-[hsl(var(--primary))]"
+            />
+            Есть прицеп
+          </label>
+          {error?.field === "hasTrailer" && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
+        </Row>
+        <TextRow {...common} field="trailerPlate" label="Номер прицепа" mono placeholder={saved.hasTrailer ? "АА 1234 77" : "Отметьте «Есть прицеп»"} disabled={!saved.hasTrailer} />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
         <TextRow {...common} field="driverPhone" label="Телефон водителя" type="tel" inputMode="tel" mono placeholder="+7 900 000-00-00" />
         <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
@@ -375,12 +515,14 @@ function TextRow({
   placeholder,
   suggestions,
   multiline,
+  disabled,
 }: {
   order: OrderDTO;
   field: Field;
   label: string;
   onSave: (field: Field, value: string) => void;
   error: FieldError;
+  disabled?: boolean;
   type?: "text" | "tel" | "date";
   mono?: boolean;
   inputMode?: "decimal" | "tel" | "text";
@@ -395,12 +537,14 @@ function TextRow({
     "aria-label": label,
     "aria-invalid": invalid || undefined,
     placeholder,
+    disabled,
   };
   const cls = cn(
     INPUT,
     mono && "font-mono text-xs tracking-[0.01em]",
     type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
     invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
+    disabled && "cursor-not-allowed opacity-60 hover:border-transparent hover:bg-transparent",
   );
 
   return (
@@ -422,7 +566,116 @@ function TextRow({
   );
 }
 
-type FieldError = { field: Field | VatField; text: string } | null;
+type ErrorKey = Field | VatField | "hasTrailer";
+type FieldError = { field: ErrorKey; text: string } | null;
+
+/**
+ * Значение пилюлей (0.14.1): город, тип кузова. Зелёная пилюля с «×»;
+ * клик по пилюле — изменить, пусто — поле «+ Город» с подсказками.
+ */
+function PillRow({
+  order,
+  field,
+  label,
+  add,
+  suggestions,
+  onSave,
+  error,
+}: {
+  order: OrderDTO;
+  field: Field;
+  label: string;
+  /** Подпись поля ввода, когда значения нет: «+ Город». */
+  add: string;
+  suggestions: string[];
+  onSave: (field: Field, value: string) => void;
+  error: FieldError;
+}) {
+  const saved = shown(order, field);
+  const [value, setValue] = useState(saved); // оптимистично
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const invalid = error?.field === field;
+  const listId = `order-${field}-pills`;
+
+  useEffect(() => setValue(saved), [saved, error]);
+  useEffect(() => {
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  function commit(next: string) {
+    const clean = next.trim();
+    setEditing(false);
+    setDraft("");
+    if (clean === value) return;
+    setValue(clean);
+    onSave(field, clean);
+  }
+
+  const showInput = editing || !value;
+  return (
+    <Row label={label} field={field}>
+      <div className="flex min-h-[2.125rem] items-center px-2" data-pill-field={field}>
+        {showInput ? (
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={() => setEditing(true)}
+            onBlur={() => {
+              if (editing) commit(draft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit(draft);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setEditing(false);
+                setDraft("");
+                e.currentTarget.blur();
+              }
+            }}
+            list={listId}
+            maxLength={100}
+            aria-label={label}
+            placeholder={`+ ${add}`}
+            className="h-7 w-full max-w-[16rem] rounded-full border border-dashed border-line-strong bg-transparent px-3 text-[0.78125rem] font-semibold placeholder:font-medium placeholder:text-ink-3 hover:border-[hsl(var(--money))] focus:border-solid focus:border-[hsl(var(--money))] focus:outline-none"
+          />
+        ) : (
+          <TagChip tag={{ name: value, color: "emerald" }} size="md" className="relative gap-1 py-1 pl-3 pr-2 text-[0.8125rem] font-semibold">
+            <button
+              type="button"
+              className="absolute inset-0 rounded-full"
+              onClick={() => {
+                setDraft(value);
+                setEditing(true);
+              }}
+              aria-label={`Изменить: ${label}`}
+              title="Изменить"
+            />
+            <button
+              type="button"
+              className="tag-chip-remove relative"
+              onClick={() => commit("")}
+              aria-label={`Убрать: ${value}`}
+              title="Убрать"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </TagChip>
+        )}
+        <datalist id={listId}>
+          {suggestions.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      </div>
+      {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
+    </Row>
+  );
+}
 
 /**
  * Поле ввода с сохранением при выходе из поля: Enter — сохранить
@@ -495,8 +748,7 @@ function OrderItemsBlock({
   error: FieldError;
 }) {
   const [tab, setTab] = useState<Tab>("items");
-  const money = orderMoney(order);
-  const margin = money?.margin ?? null;
+  const margin = orderMargin(order);
   const itemsError = error && ["clientRate", "carrierRate", "clientVat", "carrierVat"].includes(error.field) ? error : null;
   const tabs: { id: Tab; label: string }[] = [
     { id: "items", label: "Позиции заказа" },
@@ -563,28 +815,6 @@ function OrderItemsBlock({
             </table>
           </div>
           {itemsError && <p className="px-2 pt-3 text-xs font-medium text-destructive">{itemsError.text}</p>}
-          {money && (
-            <dl className="ml-auto grid w-full max-w-[26rem] grid-cols-[1fr_auto] gap-x-6 gap-y-1 px-2 pt-3 text-[0.78125rem]" data-order-calc>
-              {[
-                ["Заказчик платит (с налогом)", money.clientTotal],
-                ["Налог с продажи, начислено", money.clientVatAmount],
-                ["Выручка без налога", money.clientNet],
-                ["Перевозчик (с налогом)", -money.carrierTotal],
-                ["Налог по закупкам, к вычету", money.carrierVatAmount],
-                ["Расходы без налога", money.carrierNet],
-                ["Прибыль без налога", money.profit],
-                [`Издержки компании ${Math.round(OVERHEAD_RATE * 100)}%`, -money.overhead],
-              ].map(([label, value]) => (
-                <div key={label as string} className="contents">
-                  <dt className="text-ink-3">{label}</dt>
-                  <dd className="text-right font-mono text-xs tabular-nums text-muted-foreground">
-                    {(value as number) < 0 ? "−" : ""}
-                    {formatMoney(Math.abs(value as number))} ₽
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 px-2 pt-2">
             <span className="text-[0.8125rem] text-ink-3">Маржа</span>
             <span

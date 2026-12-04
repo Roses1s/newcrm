@@ -9,6 +9,9 @@ export const FEED_FIELDS: readonly string[] = ["Этап", "Ответствен
 /** Префикс поля «Статус заявки №N». */
 export const ORDER_STATUS_FIELD_PREFIX = "Статус заявки";
 
+/** Поле записи о смене номера заявки (0.14.1, только чаттер заявки). */
+export const ORDER_NUMBER_FIELD = "Номер заявки";
+
 export function isFeedField(field: string): boolean {
-  return FEED_FIELDS.includes(field) || field.startsWith(ORDER_STATUS_FIELD_PREFIX);
+  return FEED_FIELDS.includes(field) || field.startsWith(ORDER_STATUS_FIELD_PREFIX) || field === ORDER_NUMBER_FIELD;
 }

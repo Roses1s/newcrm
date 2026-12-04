@@ -262,6 +262,8 @@ model Order {
   // Маршрут и сроки
   loadingAddress   String    // Откуда (адрес загрузки)
   unloadingAddress String    // Куда (адрес выгрузки)
+  loadingCity      String? // Город загрузки (с 0.14.1; пилюля)
+  unloadingCity    String? // Город выгрузки
   loadingDate      DateTime? @db.Date
   unloadingDate    DateTime? @db.Date
 
@@ -269,7 +271,7 @@ model Order {
   cargo       String? // Наименование груза
   weightTons  Float?  // Вес, т
   volumeM3    Float?  // Объём, м³
-  vehicleType String? // Тип ТС (тент, реф, ...)
+  vehicleType String? // Тип кузова (тент, реф, ...)
 
   // Финансы (маржа = clientRate − carrierRate). Точный денежный тип:
   // рубли и копейки без ошибок округления.
@@ -282,6 +284,8 @@ model Order {
   carrierName    String? // Перевозчик
   carrierInn     String? // ИНН перевозчика (с 0.14)
   carrierContact String? // Контакт перевозчика: имя, телефон (с 0.14)
+  hasTrailer     Boolean @default(false) // Есть прицеп (с 0.14.1)
+  trailerPlate   String? // Номер прицепа
   driverName   String? // Водитель
   driverPhone  String? // Телефон водителя
   vehiclePlate String? // Госномер

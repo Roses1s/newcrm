@@ -14,6 +14,9 @@
 // Версия 0.13: новые статусы заявки (Новая, Проверена и подписана заявка,
 // Машина загрузилась, Машина выгрузилась). Все существующие заявки получают
 // статус «Новая» (так решил заказчик), старый тип перечисления удаляется.
+//
+// Версия 0.14.1: город загрузки / выгрузки — отдельные поля; у существующих
+// заявок заполняются из адреса (часть до первой запятой).
 
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_STAGES } from "./stages-core";
@@ -162,6 +165,21 @@ async function main() {
         await tx.$executeRawUnsafe(`ALTER TABLE "Order" ALTER COLUMN "status" SET DEFAULT 'NEW'`);
         await tx.$executeRawUnsafe(`DROP TYPE "OrderStatus_old"`);
         log.push(`новые статусы заявок; заявок переведено в «Новая» — ${n[0].n}`);
+      }
+
+      // 5. Города заявки (0.14.1): из адреса «Москва, ул. …» → «Москва».
+      if (await tableExists(tx, "Order")) {
+        for (const [city, address] of [
+          ["loadingCity", "loadingAddress"],
+          ["unloadingCity", "unloadingAddress"],
+        ]) {
+          if (await columnInfo(tx, "Order", city)) continue;
+          await tx.$executeRawUnsafe(`ALTER TABLE "Order" ADD COLUMN "${city}" TEXT`);
+          const n = await tx.$executeRawUnsafe(
+            `UPDATE "Order" SET "${city}" = NULLIF(LEFT(BTRIM(SPLIT_PART("${address}", ',', 1)), 100), '')`,
+          );
+          log.push(`Order.${city} заполнен из адреса — ${n}`);
+        }
       }
     },
     { timeout: 120_000 },

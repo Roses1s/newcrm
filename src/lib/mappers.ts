@@ -128,6 +128,10 @@ export type OrderWithRelations = {
   carrierName: string | null;
   carrierInn: string | null;
   carrierContact: string | null;
+  hasTrailer: boolean;
+  trailerPlate: string | null;
+  loadingCity: string | null;
+  unloadingCity: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -171,6 +175,10 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     carrierName: o.carrierName,
     carrierInn: o.carrierInn,
     carrierContact: o.carrierContact,
+    hasTrailer: o.hasTrailer,
+    trailerPlate: o.trailerPlate,
+    loadingCity: o.loadingCity,
+    unloadingCity: o.unloadingCity,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,

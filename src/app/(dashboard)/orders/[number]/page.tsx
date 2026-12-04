@@ -7,7 +7,12 @@ import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mapper
 import { getLeadFeed } from "@/lib/lead-feed";
 import { formatDate } from "@/lib/utils";
 import { LeadChatter } from "@/components/leads/lead-chatter";
-import { OrderHeaderActions, OrderInfoCards, OrderStatusStrip } from "@/components/orders/order-page";
+import {
+  OrderHeaderActions,
+  OrderInfoCards,
+  OrderNumberTitle,
+  OrderStatusStrip,
+} from "@/components/orders/order-page";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +53,17 @@ export default async function OrderPage({
   }
 
   const order = toOrderDTO(raw);
-  const feed = await getLeadFeed(order.client.id, null, order.id);
+  const [feed, loadingCities, unloadingCities] = await Promise.all([
+    getLeadFeed(order.client.id, null, order.id),
+    // Подсказки для пилюль городов — города из всех заявок.
+    prisma.order.findMany({ where: { loadingCity: { not: null } }, select: { loadingCity: true }, distinct: ["loadingCity"], take: 300 }),
+    prisma.order.findMany({ where: { unloadingCity: { not: null } }, select: { unloadingCity: true }, distinct: ["unloadingCity"], take: 300 }),
+  ]);
+  const cities = [
+    ...new Set([...loadingCities.map((r) => r.loadingCity), ...unloadingCities.map((r) => r.unloadingCity)]),
+  ]
+    .filter((c): c is string => !!c)
+    .sort((a, b) => a.localeCompare(b, "ru"));
 
   return (
     <div className="lead-page flex flex-col gap-4" data-order-page>
@@ -67,7 +82,7 @@ export default async function OrderPage({
           </div>
           <div className="min-w-0">
             <h1 className="text-2xl font-bold leading-tight tracking-[-0.03em]">
-              Заявка <span className="font-mono">№{order.number}</span>
+              Заявка <OrderNumberTitle orderId={order.id} number={order.number} fromLead={fromLead} />
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3" data-order-subtitle>
               <Link href={`/leads/${order.client.id}`} className="font-semibold text-foreground hover:text-primary" data-order-client>
@@ -87,7 +102,7 @@ export default async function OrderPage({
           <div className="lead-stagebar pb-4">
             <OrderStatusStrip orderId={order.id} status={order.status} />
           </div>
-          <OrderInfoCards order={order} />
+          <OrderInfoCards order={order} cities={cities} />
         </div>
 
         <LeadChatter

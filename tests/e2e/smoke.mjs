@@ -46,7 +46,7 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
     ACTIONS[m[2]] = m[1];
   }
 }
-const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'deleteOrder',
+const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
   'toggleLeadTag', 'createLeadTag', 'deleteTag'];
 const missing = need.filter((n) => !ACTIONS[n]);
@@ -259,12 +259,12 @@ console.log('\n▶ Заявки и клиенты');
   const input = {
     status: 'NEW', loadingAddress: 'Москва, Складская 1', unloadingAddress: 'Тула, Заводская 2',
     loadingDate: '2026-12-10', unloadingDate: '2026-12-11', cargo: 'Палеты', weightTons: 10,
-    volumeM3: null, vehicleType: 'Тент 20 т', clientRate: 80000, carrierRate: 65000,
+    volumeM3: null, vehicleType: 'Тент', clientRate: 80000, carrierRate: 65000,
     carrierName: 'ИП Петров', driverName: 'Сергей', driverPhone: '+7 900 111-22-33',
     vehiclePlate: 'А001АА 77', comment: 'Тест',
   };
   let o = await action('createOrder', [greb.id, { ...input, loadingAddress: '  ' }], { cookie: MGR1o, path: '/orders' });
-  check('без адреса загрузки — ошибка', o.data?.error === 'Укажите адрес загрузки («Откуда»)', JSON.stringify(o.data));
+  check('без адреса загрузки — ошибка', o.data?.error === 'Укажите адрес загрузки', JSON.stringify(o.data));
   o = await action('createOrder', [greb.id, { ...input, unloadingDate: '2026-12-01' }], { cookie: MGR1o, path: '/orders' });
   check('выгрузка раньше загрузки — ошибка', o.data?.error === 'Дата выгрузки не может быть раньше даты загрузки', JSON.stringify(o.data));
   o = await action('createOrder', [greb.id, { ...input, loadingDate: '2026-02-30' }], { cookie: MGR1o, path: '/orders' });
@@ -324,7 +324,7 @@ console.log('\n▶ Заявки и клиенты');
       && ['Новая', 'Проверена и подписана заявка', 'Машина загрузилась', 'Машина выгрузилась'].every((x) => strip.includes(x))
       && /aria-pressed="true"[^>]*data-status="LOADED"/.test(strip)
       && ['Маршрут', 'Груз и транспорт', 'Исполнитель', 'Позиции заказа'].every((x) => op.html.includes(`data-order-section="${x}"`)) && !op.html.includes('data-order-section="Финансы"')
-      && /<input[^>]*aria-label="Куда"[^>]*value="Тула, Заводская 2"/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
+      && /<input[^>]*aria-label="Адрес выгрузки"[^>]*value="Тула, Заводская 2"/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
     check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
     check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
     // Позиции заказа (0.13.1): цена, налог, «налог исключён», маржа; комментарий — во вкладке «Прочая информация».
@@ -338,9 +338,7 @@ console.log('\n▶ Заявки и клиенты');
       && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
       && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && ['НДС 22%', 'НДС 10%', 'НДС 7%', 'НДС 5%', 'НДС 0%', 'Без НДС'].every((x) => items.includes(`>${x}</option>`)),
       items.slice(0, 300));
-    const calc = items.slice(items.indexOf('data-order-calc')).replace(/<!-- -->/g, '');
-    check('расчёт как в примере: налог 23 803,28; выручка 108 196,72; вычет 18 754,10; расходы 85 245,90; прибыль 22 950,82; издержки 25% 5 737,71',
-      ['23\u00a0803,28 ₽', '108\u00a0196,72 ₽', '−104\u00a0000 ₽', '18\u00a0754,10 ₽', '85\u00a0245,90 ₽', '22\u00a0950,82 ₽', 'Издержки компании 25%', '−5\u00a0737,71 ₽'].every((x) => calc.includes(x)), calc.slice(0, 400));
+    check('расшифровки маржи нет (0.14.1) — только итог «Маржа»', !op.html.includes('data-order-calc') && !items.includes('Издержки компании') && !items.includes('Налоговый вычет'));
     const other = op.html.slice(op.html.indexOf('data-order-other'));
     check('«Прочая информация» — комментарий (вкладка скрыта)', /id="order-panel-other"[^>]*hidden=""/.test(op.html) && /aria-label="Комментарий"/.test(other.slice(0, other.indexOf('<script'))));
     o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 132000, carrierRate: 104000, clientVat: 'VAT5', carrierVat: 'NONE' }], { cookie: MGR1o, path: `/orders/${num}` });
@@ -356,7 +354,7 @@ console.log('\n▶ Заявки и клиенты');
     o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 1000, carrierRate: 1500 }], { cookie: MGR1o, path: `/orders/${num}` });
     op = await page(`/orders/${num}`, MGR1o);
     // 1000 (НДС 5%) − 1500 (без НДС) = −547,62; при убытке издержки не начисляются.
-    check('отрицательная маржа — «− 547,62 ₽», без издержек', /data-order-margin[^>]*>− 547,62 ₽/.test(op.html) && op.html.replace(/<!-- -->/g, '').includes('Издержки компании 25%</dt><dd class="text-right font-mono text-xs tabular-nums text-muted-foreground">0 ₽'));
+    check('отрицательная маржа — «− 547,62 ₽», без издержек', /data-order-margin[^>]*>− 547,62 ₽/.test(op.html));
     await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван' }], { cookie: MGR1o, path: `/orders/${num}` });
     op = await page(`/orders/${num}`, MGR1o);
     check('на странице заявки — ссылка на лида и «Назад: Заявки»', op.html.includes(`href="/leads/${greb.id}"`) && op.html.includes('<span class="truncate">Заявки</span>'));
@@ -407,6 +405,70 @@ console.log('\n▶ Заявки и клиенты');
     o = await action('deleteFeedItem', [greb.id, 'note', noteO, created.id], { cookie: MGR1o, path: `/orders/${num}` });
     check('удаление записи чаттера заявки', o.data?.ok === true && Number((await db.query('select count(*) from "Comment" where id=$1', [noteO])).rows[0].count) === 0, JSON.stringify(o.data));
     globalThis.__orderFile = fileO;
+
+    console.log('\n▶ Номер, города, тип кузова, прицеп, просмотр картинок (0.14.1)');
+    // Города — из адреса при создании (первая часть до запятой).
+    let cities = (await db.query('select "loadingCity" l, "unloadingCity" u, "hasTrailer" h, "trailerPlate" t from "Order" where id=$1', [created.id])).rows[0];
+    check('город загрузки/выгрузки взят из адреса', cities.l === 'Москва' && cities.u === 'Тула' && cities.h === false && cities.t === null, JSON.stringify(cities));
+    const seededCities = Number((await db.query(`select count(*) from "Order" where "loadingCity" is null or "unloadingCity" is null`)).rows[0].count);
+    check('у всех заявок есть города', seededCities === 0, seededCities);
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван', loadingCity: 'Подольск', unloadingCity: '', vehicleType: 'Рефрижератор' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('город и тип кузова меняются (пустой город — null)', o.data?.ok === true && o.data.order.loadingCity === 'Подольск' && o.data.order.unloadingCity === null && o.data.order.vehicleType === 'Рефрижератор', JSON.stringify(o.data?.order));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', loadingCity: 'Г'.repeat(101) }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('город длиннее 100 символов — ошибка', o.data?.ok === false, JSON.stringify(o.data));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван', loadingCity: 'Подольск', unloadingCity: 'Тула', vehicleType: 'Рефрижератор', hasTrailer: true, trailerPlate: ' ВЕ 1234 50 ' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('прицеп: отметка и номер', o.data?.ok === true && o.data.order.hasTrailer === true && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
+    op = await page(`/orders/${num}`, MGR1o);
+    let html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
+    check('страница: зелёные пилюли города и кузова, адрес отдельно',
+      /data-pill-field="loadingCity"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(html) && /data-pill-field="unloadingCity"[\s\S]{0,400}Тула/.test(html)
+      && /data-pill-field="vehicleType"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Рефрижератор/.test(html)
+      && html.includes('Тип кузова') && !html.includes('Тип ТС') && /aria-label="Адрес загрузки"[^>]*value="Москва, Складская 1"/.test(html), html.slice(html.indexOf('data-pill-field'), html.indexOf('data-pill-field') + 600));
+    check('страница: «Есть прицеп» отмечен, номер прицепа активен',
+      /<input(?=[^>]*data-order-trailer)(?=[^>]*checked="")[^>]*>/.test(html) && /aria-label="Номер прицепа"[^>]*value="ВЕ 1234 50"/.test(html) && !/aria-label="Номер прицепа"[^>]*disabled/.test(html));
+    // Поиск в шапке фильтрует на клиенте — проверяем, что поля в него входят.
+    const filt = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/lib/order-filters.ts'), 'utf8');
+    check('поиск заявок учитывает города и номер прицепа', ['o.loadingCity', 'o.unloadingCity', 'o.trailerPlate'].every((x) => filt.includes(x)));
+    o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван', loadingCity: 'Москва', unloadingCity: 'Тула', hasTrailer: false, trailerPlate: 'ВЕ 1234 50' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('снятие «Есть прицеп» очищает номер', o.data?.ok === true && o.data.order.hasTrailer === false && o.data.order.trailerPlate === null, JSON.stringify(o.data?.order));
+    op = await page(`/orders/${num}`, MGR1o);
+    html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
+    check('без прицепа — номер прицепа неактивен', /aria-label="Номер прицепа"[^>]*disabled=""/.test(html) && /<input(?=[^>]*data-order-trailer)(?![^>]*checked="")[^>]*>/.test(html));
+
+    // Номер заявки меняется кликом по номеру в шапке.
+    check('номер в шапке — кнопка изменения', /data-order-number[^>]*>№<!-- -->/.test(html) || /title="Изменить номер заявки"/.test(html));
+    const taken = (await db.query('select number from "Order" where id<>$1 order by number limit 1', [created.id])).rows[0].number;
+    o = await action('setOrderNumber', [created.id, taken], { cookie: MGR1o, path: `/orders/${num}` });
+    check('занятый номер — ошибка', o.data?.ok === false && o.data.error === `Заявка №${taken} уже есть — укажите другой номер`, JSON.stringify(o.data));
+    o = await action('setOrderNumber', [created.id, 0], { cookie: MGR1o, path: `/orders/${num}` });
+    check('номер 0 — ошибка', o.data?.ok === false, JSON.stringify(o.data));
+    o = await action('setOrderNumber', [created.id, 105], { cookie: MGR2o, path: `/orders/${num}` });
+    check('чужой менеджер не меняет номер', o.data?.ok === false, JSON.stringify(o.data));
+    o = await action('setOrderNumber', [created.id, num], { cookie: MGR1o, path: `/orders/${num}` });
+    check('тот же номер — без изменений и без записи', o.data?.ok === true && Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Номер заявки%'`, [created.id])).rows[0].count) === 0, JSON.stringify(o.data));
+    o = await action('setOrderNumber', [created.id, 105], { cookie: MGR1o, path: `/orders/${num}` });
+    check('номер изменён на 105', o.data?.ok === true && o.data.order.number === 105, JSON.stringify(o.data));
+    op = await page('/orders/105', MGR1o);
+    check('заявка открывается по новому номеру, в чаттере «Номер заявки: 5 → 105»', op.status === 200 && op.html.includes('№<!-- -->105') && op.html.includes('(<!-- -->Номер заявки<!-- -->)') && op.html.includes(`>${num}</span>`), op.status);
+    check('старый номер — 404', (await page(`/orders/${num}`, MGR1o)).status === 404);
+    p1 = await page('/leads/' + greb.id, MGR1o);
+    check('смена номера не попадает в чаттер лида', !p1.html.includes('Номер заявки') && p1.html.includes('href="/orders/105?from=lead"'));
+    o = await action('setOrderNumber', [created.id, num], { cookie: ADMIN, path: '/orders/105' });
+    check('админ возвращает прежний номер', o.data?.ok === true && o.data.order.number === num, JSON.stringify(o.data));
+
+    // Картинка в чаттере открывается в просмотрщике, а не в новой вкладке.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    const fdi = new FormData();
+    fdi.append('file', new Blob([png], { type: 'image/png' }), 'фото.png');
+    fdi.append('orderId', created.id);
+    const upi = await (await fetch(`${BASE}/api/leads/${greb.id}/attachments`, { method: 'POST', body: fdi, headers: { Cookie: MGR1o } })).json();
+    o = await action('addComment', [greb.id, 'Фото груза', [upi.attachment?.id], created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    op = await page(`/orders/${num}`, MGR1o);
+    html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
+    const tile = html.slice(html.lastIndexOf('<a', html.indexOf('data-image-tile')), html.indexOf('data-image-tile') + 40);
+    check('картинка в чаттере — плитка просмотрщика без target=_blank', o.data?.ok === true && html.includes('data-image-tile') && !tile.includes('target="_blank"') && tile.includes(`/api/attachments/${upi.attachment?.id}`), tile);
+    check('просмотрщик закрыт до клика', !html.includes('data-image-viewer'));
+    await action('deleteFeedItem', [greb.id, 'note', o.data?.item?.id, created.id], { cookie: MGR1o, path: `/orders/${num}` });
   }
 
   p1 = await page('/clients', ADMIN);
@@ -1120,7 +1182,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.14.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.0'));
+check('меню развёрнуто по умолчанию + версия 0.14.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.1'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

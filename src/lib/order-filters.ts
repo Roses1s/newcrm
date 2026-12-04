@@ -47,7 +47,9 @@ export function createOrderMatcher(
       o.client.company,
       o.client.contactName,
       o.client.phone,
+      o.loadingCity,
       o.loadingAddress,
+      o.unloadingCity,
       o.unloadingAddress,
       o.cargo,
       o.vehicleType,
@@ -57,6 +59,7 @@ export function createOrderMatcher(
       o.driverName,
       o.driverPhone,
       o.vehiclePlate,
+      o.trailerPlate,
       o.manager.name,
       o.comment,
     ]

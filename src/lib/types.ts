@@ -180,6 +180,10 @@ export interface OrderDTO {
   carrierName: string | null;
   carrierInn: string | null;
   carrierContact: string | null;
+  hasTrailer: boolean;
+  trailerPlate: string | null;
+  loadingCity: string | null;
+  unloadingCity: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -212,6 +216,11 @@ export interface OrderInput {
   carrierName: string | null;
   carrierInn?: string | null;
   carrierContact?: string | null;
+  /** 0.14.1. Не передано — не меняется (город при создании — из адреса). */
+  hasTrailer?: boolean;
+  trailerPlate?: string | null;
+  loadingCity?: string | null;
+  unloadingCity?: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
