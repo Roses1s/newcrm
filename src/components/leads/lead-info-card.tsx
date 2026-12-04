@@ -109,9 +109,9 @@ export function LeadInfoCard({
   return (
     <Card className="p-5">
       <div className="mb-4 flex items-center gap-2">
-        <h2 className="text-[15px] font-bold tracking-[-0.01em]">Информация о клиенте</h2>
+        <h2 className="text-[0.9375rem] font-bold tracking-[-0.01em]">Информация о клиенте</h2>
         {pending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-        <span className="ml-auto hidden text-[11.5px] text-ink-3 sm:inline">Нажмите на значение, чтобы изменить</span>
+        <span className="ml-auto hidden text-[0.71875rem] text-ink-3 sm:inline">Нажмите на значение, чтобы изменить</span>
       </div>
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2" data-lead-info>
         <InlineField {...common} field="company" icon={Building2} label="Компания" value={values.company} />
@@ -200,12 +200,12 @@ function StaticField({
 }) {
   return (
     <div className="flex min-w-0 items-start gap-2.5">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-secondary text-ink-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[0.625rem] bg-secondary text-ink-3">
         <Icon className="h-4 w-4" />
       </span>
       <div className="min-w-0">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
-        <div className="break-words py-0.5 text-[13.5px] font-medium">{value || "—"}</div>
+        <div className="text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
+        <div className="break-words py-0.5 text-[0.84375rem] font-medium">{value || "—"}</div>
       </div>
     </div>
   );
@@ -279,15 +279,15 @@ function InlineField({
   }
 
   const inputCls =
-    "h-8 w-full rounded-lg border border-primary bg-card px-2 text-[13.5px] font-medium shadow-[0_0_0_3px_hsl(var(--primary)/0.15)] focus:outline-none";
+    "h-8 w-full rounded-lg border border-primary bg-card px-2 text-[0.84375rem] font-medium shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none";
 
   return (
     <div className="flex min-w-0 items-start gap-2.5" data-field={field}>
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-secondary text-ink-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[0.625rem] bg-secondary text-ink-3">
         <Icon className="h-4 w-4" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
+        <div className="text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">{label}</div>
         {isEditing ? (
           options ? (
             <select
@@ -330,7 +330,7 @@ function InlineField({
               type="button"
               onClick={() => onEdit(field)}
               disabled={pending}
-              className="-mx-1 min-w-0 cursor-text break-words rounded-md px-1 py-0.5 text-left text-[13.5px] font-medium hover:bg-surface-hover"
+              className="-mx-1 min-w-0 cursor-text break-words rounded-md px-1 py-0.5 text-left text-[0.84375rem] font-medium hover:bg-surface-hover"
               title="Нажмите, чтобы изменить"
             >
               {(display ?? value) || <span className="text-ink-4">—</span>}

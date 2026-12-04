@@ -80,7 +80,7 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
         role="group"
         aria-label="Этап воронки"
         data-stage-strip
-        className="flex items-center gap-[3px] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
+        className="flex items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
       >
         {items.map((s, i) => {
           const active = s.id === stageId;
@@ -94,7 +94,7 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
               aria-pressed={active}
               title={active ? `Текущий этап: ${s.name}` : `Перенести на этап «${s.name}»`}
               className={cn(
-                "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-[13px] text-xs font-semibold transition-colors disabled:cursor-wait",
+                "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-[0.8125rem] text-xs font-semibold transition-colors disabled:cursor-wait",
                 active
                   ? "bg-primary-soft text-primary-ink"
                   : passed
@@ -102,7 +102,7 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
                     : "text-ink-3 hover:bg-surface-hover hover:text-muted-foreground",
               )}
             >
-              <span className={cn("h-[7px] w-[7px] shrink-0 rounded-full", stageDot(s.color))} aria-hidden />
+              <span className={cn("h-[0.4375rem] w-[0.4375rem] shrink-0 rounded-full", stageDot(s.color))} aria-hidden />
               {s.name}
               {active && pending && <Loader2 className="h-3 w-3 animate-spin" />}
             </button>
@@ -146,7 +146,7 @@ export function LeadHeaderActions({ lead }: { lead: LeadDTO }) {
       </div>
 
       {confirmDelete && lead.ordersCount > 0 && (
-        <div className="flex items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[0.8125rem] text-destructive">
           <span>
             У лида есть заявки ({lead.ordersCount}) — удалить его нельзя. Сначала удалите заявки.
           </span>
@@ -156,7 +156,7 @@ export function LeadHeaderActions({ lead }: { lead: LeadDTO }) {
         </div>
       )}
       {confirmDelete && lead.ordersCount === 0 && (
-        <div className="flex items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[13px] text-destructive">
+        <div className="flex items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[0.8125rem] text-destructive">
           <span>Удалить лида безвозвратно?</span>
           <Button variant="outline" size="sm" onClick={() => setConfirmDelete(false)}>
             Отмена

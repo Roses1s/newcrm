@@ -14,10 +14,10 @@ export function getInitials(name: string): string {
 }
 
 const SIZES = {
-  sm: "h-6 w-6 text-[9px]",
-  md: "h-[30px] w-[30px] text-[10.5px]",
+  sm: "h-6 w-6 text-[0.5625rem]",
+  md: "h-[1.875rem] w-[1.875rem] text-[0.65625rem]",
   lg: "h-9 w-9 text-xs",
-  xl: "h-14 w-14 text-[17px]",
+  xl: "h-14 w-14 text-[1.0625rem]",
 } as const;
 
 export function UserAvatar({
@@ -39,7 +39,7 @@ export function UserAvatar({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-[4px] font-extrabold leading-none text-white",
+        "inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-[0.25rem] font-extrabold leading-none text-white",
         muted ? "bg-ink-3" : "bg-[linear-gradient(135deg,#7563ea,#9e83f7)]",
         SIZES[size],
         className,

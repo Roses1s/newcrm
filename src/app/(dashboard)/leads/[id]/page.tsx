@@ -93,14 +93,14 @@ export default async function LeadPage({
       {/* Шапка */}
       <Link
         href={back.href}
-        className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-primary"
+        className="inline-flex w-fit items-center gap-1 text-[0.78125rem] font-medium text-ink-3 transition-colors hover:text-primary"
       >
         <ArrowLeft className="h-4 w-4" />
         {back.label}
       </Link>
       <div className="-mt-1 flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-4">
-          <div className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary">
+          <div className="grid h-[3.25rem] w-[3.25rem] shrink-0 place-items-center rounded-[0.875rem] bg-primary-soft text-primary">
             <Building2 className="h-6 w-6" strokeWidth={1.8} />
           </div>
           <div className="min-w-0">
@@ -114,7 +114,7 @@ export default async function LeadPage({
             {lead.nextCallDate && (
               <span
                 className={cn(
-                  "inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold",
+                  "inline-flex h-[1.625rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold",
                   callState === "overdue" && "bg-destructive-soft text-destructive",
                   callState === "today" && "bg-warn-soft text-warn",
                   callState === "planned" && "bg-info-soft text-info",
@@ -151,8 +151,8 @@ export default async function LeadPage({
           </div>
 
           <section className="flex flex-col gap-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-[-0.01em]">
-              <ClipboardList className="h-[18px] w-[18px] text-primary" />
+            <h2 className="flex items-center gap-2 text-[0.9375rem] font-bold tracking-[-0.01em]">
+              <ClipboardList className="h-[1.125rem] w-[1.125rem] text-primary" />
               Заявки клиента
             </h2>
             <OrdersView
@@ -172,7 +172,7 @@ export default async function LeadPage({
           initialHasMore={feed.hasMore}
           currentUser={{ id: session.userId, name: session.name }}
           isAdmin={isAdmin}
-          className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[600px]"
+          className="lg:col-span-2 lg:h-[calc(100vh-9rem)] max-lg:max-h-[37.5rem]"
         />
       </div>
     </div>
@@ -182,7 +182,7 @@ export default async function LeadPage({
 function Stat({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
     <Card className="relative overflow-hidden px-4 py-3 shadow-xs">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">{label}</div>
+      <div className="text-[0.625rem] font-semibold uppercase tracking-[0.08em] text-ink-3">{label}</div>
       <div className={`mt-1 truncate text-lg font-bold tracking-[-0.02em] tabular-nums ${className ?? ""}`}>{value}</div>
     </Card>
   );
@@ -191,7 +191,7 @@ function Stat({ label, value, className }: { label: string; value: string; class
 function NoAccess({ back }: { back: { href: string; label: string } }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-primary-soft text-primary">
+      <div className="flex h-16 w-16 items-center justify-center rounded-[1.125rem] bg-primary-soft text-primary">
         <Lock className="h-8 w-8" />
       </div>
       <div>

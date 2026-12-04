@@ -36,7 +36,7 @@ export function ProfileMenu({ user, collapsed = false }: { user: SessionUser; co
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-xl text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 data-[state=open]:bg-secondary",
+          "flex w-full items-center gap-2.5 rounded-xl text-left transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-[0.1875rem] focus-visible:ring-ring/30 data-[state=open]:bg-secondary",
           collapsed ? "justify-center p-1.5" : "px-2 py-2",
         )}
         aria-label="Меню профиля"
@@ -46,8 +46,8 @@ export function ProfileMenu({ user, collapsed = false }: { user: SessionUser; co
         {!collapsed && (
           <>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[13px] font-semibold leading-tight">{user.name}</span>
-              <span className="truncate text-[11.5px] text-ink-3">{roleLabel}</span>
+              <span className="truncate text-[0.8125rem] font-semibold leading-tight">{user.name}</span>
+              <span className="truncate text-[0.71875rem] text-ink-3">{roleLabel}</span>
             </span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink-3" />
           </>
@@ -65,7 +65,7 @@ export function ProfileMenu({ user, collapsed = false }: { user: SessionUser; co
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-3">
+        <DropdownMenuLabel className="flex items-center gap-2 text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">
           <Palette className="h-3.5 w-3.5" />
           Акцент
         </DropdownMenuLabel>

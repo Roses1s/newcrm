@@ -312,7 +312,7 @@ export function LeadChatter({
     <Card className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
       {/* Вкладки и инструменты */}
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
-        <span className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-[12.5px] font-semibold text-primary-ink">
+        <span className="inline-flex h-8 items-center rounded-full bg-primary-soft px-3.5 text-[0.78125rem] font-semibold text-primary-ink">
           Лог примечания
         </span>
         <div className="ml-auto flex items-center gap-1 text-ink-3">
@@ -342,7 +342,7 @@ export function LeadChatter({
             aria-label="Файлы"
           >
             <Paperclip className="h-4 w-4" />
-            <sup className="text-[10px]">{attachmentsCount}</sup>
+            <sup className="text-[0.625rem]">{attachmentsCount}</sup>
           </button>
         </div>
       </div>
@@ -362,7 +362,7 @@ export function LeadChatter({
             }}
             placeholder="Поиск по истории…"
             aria-label="Поиск по истории"
-            className="h-10 w-full rounded-full border bg-card pl-10 pr-3 text-[13px] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/15"
+            className="h-10 w-full rounded-full border bg-card pl-10 pr-3 text-[0.8125rem] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[0.1875rem] focus-visible:ring-primary/15"
           />
         </div>
       )}
@@ -379,7 +379,7 @@ export function LeadChatter({
           <AuthorAvatar author={{ id: currentUser.id, name: currentUser.name }} />
           <div className="min-w-0 flex-1">
             <div
-              className="rounded-[14px] border bg-surface-2 transition-[border-color,box-shadow] focus-within:border-primary focus-within:bg-card focus-within:ring-[3px] focus-within:ring-primary/15"
+              className="rounded-[0.875rem] border bg-surface-2 transition-[border-color,box-shadow] focus-within:border-primary focus-within:bg-card focus-within:ring-[0.1875rem] focus-within:ring-primary/15"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -407,7 +407,7 @@ export function LeadChatter({
                 placeholder="Запишите внутреннюю записку…"
                 aria-label="Новая запись"
                 disabled={pending}
-                className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] placeholder:text-ink-3 focus-visible:outline-none disabled:opacity-60"
+                className="block w-full resize-none bg-transparent px-3.5 pt-3 text-[0.84375rem] placeholder:text-ink-3 focus-visible:outline-none disabled:opacity-60"
               />
 
               {uploads.length > 0 && (
@@ -510,7 +510,7 @@ export function LeadChatter({
       </form>
 
       {/* Лента */}
-      <div className="min-h-[200px] flex-1 overflow-y-auto px-4 pb-4">
+      <div className="min-h-[12.5rem] flex-1 overflow-y-auto px-4 pb-4">
         {items.length === 0 && (
           <p className="py-10 text-center text-sm text-muted-foreground">
             История пуста. Запишите итог звонка или договорённости.
@@ -522,7 +522,7 @@ export function LeadChatter({
 
         {groups.map((g) => (
           <section key={g.day}>
-            <div className="my-4 flex items-center gap-3 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-3">
+            <div className="my-4 flex items-center gap-3 text-[0.65625rem] font-semibold uppercase tracking-[0.07em] text-ink-3">
               <span className="h-px flex-1 bg-border" />
               {g.day}
               <span className="h-px flex-1 bg-border" />
@@ -590,7 +590,7 @@ function FeedEntry({
       <AuthorAvatar author={item.author} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-1 pr-7 text-sm">
-          <span className="text-[13px] font-semibold">{item.author.name}</span>
+          <span className="text-[0.8125rem] font-semibold">{item.author.name}</span>
           <span
             className="text-xs text-muted-foreground"
             title={formatDate(item.createdAt)}
@@ -641,7 +641,7 @@ function FeedEntry({
         {item.kind === "note" ? (
           <>
             {item.text && (
-              <p className="mt-1 whitespace-pre-wrap break-words rounded-[4px_14px_14px_14px] bg-surface-2 px-3 py-2 text-[13.5px] ring-1 ring-border">{item.text}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words rounded-[0.25rem_0.875rem_0.875rem_0.875rem] bg-surface-2 px-3 py-2 text-[0.84375rem] ring-1 ring-border">{item.text}</p>
             )}
             {item.attachments.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -657,7 +657,7 @@ function FeedEntry({
             {item.changes.map((c, i) => (
               <li key={i} className="break-words">
                 <span>{c.from ?? "—"}</span>
-                <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 align-[-2px] text-muted-foreground" />
+                <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 align-[-0.125rem] text-muted-foreground" />
                 <span className="font-semibold text-primary-ink">{c.to ?? "—"}</span>{" "}
                 <span className="italic text-muted-foreground">({c.field})</span>
               </li>
@@ -686,7 +686,7 @@ function AttachmentTile({ a }: { a: AttachmentDTO }) {
     );
   }
   return (
-    <div className="flex max-w-full items-center gap-2 rounded-xl border bg-surface-2 py-1.5 pl-2 pr-1 text-[13px]">
+    <div className="flex max-w-full items-center gap-2 rounded-xl border bg-surface-2 py-1.5 pl-2 pr-1 text-[0.8125rem]">
       <FileText className="h-5 w-5 shrink-0 text-primary" />
       <a
         href={url}

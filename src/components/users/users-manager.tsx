@@ -61,7 +61,7 @@ export function UsersManager({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.025em]">Пользователи</h1>
+          <h1 className="text-[1.375rem] font-bold tracking-[-0.025em]">Пользователи</h1>
           <p className="text-sm text-muted-foreground">
             Сотрудники с доступом к CRM: роли, пароли, доступ
           </p>
@@ -81,7 +81,7 @@ export function UsersManager({
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
+            <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
               <tr>
                 <th className="px-4 py-3 font-medium">Сотрудник</th>
                 <th className="px-4 py-3 font-medium">Роль</th>

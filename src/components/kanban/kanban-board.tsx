@@ -354,9 +354,9 @@ export function KanbanBoard({
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="text-[19px] font-bold tracking-[-0.02em]">Воронка лидов</h1>
+          <h1 className="text-[1.1875rem] font-bold tracking-[-0.02em]">Воронка лидов</h1>
           {boardManager && (
-            <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-primary-soft pl-3 pr-1 text-[13px] text-primary-ink">
+            <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-primary-soft pl-3 pr-1 text-[0.8125rem] text-primary-ink">
               <span className="truncate">
                 Доска: <span className="font-medium">{boardManager.name}</span>
                 {!boardManager.isActive && (
@@ -397,7 +397,7 @@ export function KanbanBoard({
             </span>
           )}
           {filtered && (
-            <span className="text-[13px] text-muted-foreground">
+            <span className="text-[0.8125rem] text-muted-foreground">
               Найдено: <span className="font-medium text-foreground">{shownCount}</span> из{" "}
               {totalCount}
               <button
@@ -446,7 +446,7 @@ export function KanbanBoard({
               {editable && (
                 <div className="w-64 shrink-0 pt-1">
                   {adding ? (
-                    <div className="flex items-center gap-2 rounded-[10px] bg-card px-2 py-1.5 shadow-xs">
+                    <div className="flex items-center gap-2 rounded-[0.625rem] bg-card px-2 py-1.5 shadow-xs">
                       <RenameInput
                         initial=""
                         placeholder="Название этапа"
@@ -458,7 +458,7 @@ export function KanbanBoard({
                     <button
                       type="button"
                       onClick={() => setAdding(true)}
-                      className="flex h-9 w-full items-center gap-2 rounded-[10px] border border-dashed border-transparent px-2.5 text-[12.5px] text-ink-3 transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-primary"
+                      className="flex h-9 w-full items-center gap-2 rounded-[0.625rem] border border-dashed border-transparent px-2.5 text-[0.78125rem] text-ink-3 transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-primary"
                     >
                       <Plus className="h-4 w-4" />
                       Добавить этап

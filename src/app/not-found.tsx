@@ -4,7 +4,7 @@ import { SearchX } from "lucide-react";
 export default function NotFound() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-primary-soft text-primary">
+      <div className="flex h-16 w-16 items-center justify-center rounded-[1.125rem] bg-primary-soft text-primary">
         <SearchX className="h-8 w-8" />
       </div>
       <div>

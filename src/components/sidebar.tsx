@@ -20,7 +20,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.11.0";
+const APP_VERSION = "0.11.1";
 
 type NavItem = {
   href: string;
@@ -86,7 +86,7 @@ function NavLinks({
             {collapsed ? (
               <div className="mx-auto my-2.5 h-px w-6 bg-border" aria-hidden />
             ) : (
-              <div className="px-3 pb-1.5 pt-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+              <div className="px-3 pb-1.5 pt-3 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-3">
                 {group.label}
               </div>
             )}
@@ -102,7 +102,7 @@ function NavLinks({
                     aria-label={collapsed ? item.label : undefined}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-10 items-center gap-3 rounded-[10px] text-[13px] transition-colors",
+                      "group relative flex h-10 items-center gap-3 rounded-[0.625rem] text-[0.8125rem] transition-colors",
                       collapsed ? "justify-center px-0" : "px-3",
                       active
                         ? "bg-primary-soft font-semibold text-primary-ink"
@@ -110,7 +110,7 @@ function NavLinks({
                     )}
                   >
                     <Icon
-                      className={cn("h-[18px] w-[18px] shrink-0", active ? "text-primary" : "text-ink-3 group-hover:text-foreground")}
+                      className={cn("h-[1.125rem] w-[1.125rem] shrink-0", active ? "text-primary" : "text-ink-3 group-hover:text-foreground")}
                       strokeWidth={1.9}
                     />
                     {collapsed ? (
@@ -142,8 +142,8 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
       <Logo className={cn("shrink-0 text-foreground", collapsed ? "h-10 w-10" : "h-11 w-11")} />
       {!collapsed && (
         <div className="min-w-0">
-          <div className="truncate text-[14.5px] font-bold leading-tight tracking-[-0.01em]">CRM Детроид</div>
-          <div className="truncate text-[11.5px] text-ink-3">Логистика</div>
+          <div className="truncate text-[0.90625rem] font-bold leading-tight tracking-[-0.01em]">CRM Детроид</div>
+          <div className="truncate text-[0.71875rem] text-ink-3">Логистика</div>
         </div>
       )}
     </Link>
@@ -170,7 +170,7 @@ export function Sidebar({
     <aside
       className={cn(
         "sticky top-0 hidden h-screen shrink-0 flex-col border-r bg-card py-4 text-card-foreground transition-[width] duration-200 md:flex",
-        collapsed ? "w-[72px] px-2.5" : "w-[248px] px-3",
+        collapsed ? "w-[4.5rem] px-2.5" : "w-[15.5rem] px-3",
       )}
       data-collapsed={collapsed ? "true" : "false"}
     >
@@ -181,7 +181,7 @@ export function Sidebar({
         <ProfileMenu user={user} collapsed={collapsed} />
         <div
           className={cn(
-            "flex items-center pt-1 text-[11px] text-ink-3",
+            "flex items-center pt-1 text-[0.6875rem] text-ink-3",
             collapsed ? "justify-center" : "justify-between pl-2",
           )}
         >
@@ -238,7 +238,7 @@ export function MobileNav({
   return (
     <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Меню">
       <div className="absolute inset-0 bg-[rgba(23,15,60,0.38)] backdrop-blur-[2px]" onClick={onClose} />
-      <aside className="absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] flex-col border-r bg-card px-3 py-4 text-card-foreground shadow-lg">
+      <aside className="absolute inset-y-0 left-0 flex w-[16.25rem] max-w-[85vw] flex-col border-r bg-card px-3 py-4 text-card-foreground shadow-lg">
         <div className="flex items-start justify-between">
           <Brand />
           <button
@@ -253,7 +253,7 @@ export function MobileNav({
         <NavLinks role={user.role} onNavigate={onClose} />
         <div className="mt-2 border-t pt-3">
           <ProfileMenu user={user} />
-          <div className="px-2 pt-2 text-[11px] text-ink-3">Версия {APP_VERSION}</div>
+          <div className="px-2 pt-2 text-[0.6875rem] text-ink-3">Версия {APP_VERSION}</div>
         </div>
       </aside>
     </div>

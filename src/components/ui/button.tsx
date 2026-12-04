@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 // Кнопки-«пилюли» макета: основная — градиент акцента с цветной тенью.
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-[13px] font-semibold transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 active:translate-y-px [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-[0.8125rem] font-semibold transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 focus-visible:outline-none focus-visible:ring-[0.1875rem] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 active:translate-y-px [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -21,8 +21,8 @@ const buttonVariants = cva(
         link: "rounded-md text-primary-ink underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-[18px]",
-        sm: "h-8 px-3.5 text-[12.5px]",
+        default: "h-10 px-[1.125rem]",
+        sm: "h-8 px-3.5 text-[0.78125rem]",
         lg: "h-11 px-7 text-sm",
         icon: "h-9 w-9",
       },

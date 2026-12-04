@@ -178,7 +178,7 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
         <ul
           id="board-search-suggestions"
           role="listbox"
-          className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border bg-popover p-1 text-[13px] text-popover-foreground shadow-lg"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border bg-popover p-1 text-[0.8125rem] text-popover-foreground shadow-lg"
         >
           {suggestions.slice(0, 8).map((m, i) => (
             <li key={m.id} role="option" aria-selected={i === highlight}>

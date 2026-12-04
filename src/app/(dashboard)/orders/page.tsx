@@ -36,7 +36,7 @@ export default async function OrdersPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.025em]">Заявки</h1>
+          <h1 className="text-[1.375rem] font-bold tracking-[-0.025em]">Заявки</h1>
           <p className="text-sm text-muted-foreground">
             {isAdmin
               ? "Заявки на перевозку всех менеджеров"

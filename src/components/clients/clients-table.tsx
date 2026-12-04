@@ -112,14 +112,14 @@ export function ClientsTable({
                 type="button"
                 onClick={() => setScope(s.value)}
                 className={cn(
-                  "inline-flex h-[34px] items-center rounded-full border bg-card px-3.5 text-[12.5px] font-semibold transition-colors",
+                  "inline-flex h-[2.125rem] items-center rounded-full border bg-card px-3.5 text-[0.78125rem] font-semibold transition-colors",
                   active
                     ? "border-transparent bg-primary-soft text-primary-ink"
                     : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
                 )}
               >
                 {s.label}
-                <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[10.5px] font-medium", active ? "bg-card/70" : "bg-secondary")}>{s.count}</span>
+                <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[0.65625rem] font-medium", active ? "bg-card/70" : "bg-secondary")}>{s.count}</span>
               </button>
             );
           })}
@@ -152,7 +152,7 @@ export function ClientsTable({
       </div>
 
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong bg-card/60 py-16 text-center">
+        <div className="flex flex-col items-center justify-center gap-2 rounded-[0.875rem] border border-dashed border-line-strong bg-card/60 py-16 text-center">
           <Users className="h-8 w-8 text-primary/70" />
           <p className="text-sm font-medium">
             {clients.length === 0 ? "Клиентов пока нет" : "Ничего не найдено"}
@@ -164,9 +164,9 @@ export function ClientsTable({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border bg-card shadow-sm">
-          <table className="w-full min-w-[900px] text-[13px] tabular-nums">
-            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
+        <div className="overflow-x-auto rounded-[0.875rem] border bg-card shadow-sm">
+          <table className="w-full min-w-[56.25rem] text-[0.8125rem] tabular-nums">
+            <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
               <tr>
                 <th className="px-3.5 py-3 font-semibold">Клиент</th>
                 <th className="px-3.5 py-3 font-semibold">Телефон</th>
@@ -204,7 +204,7 @@ export function ClientsTable({
                         : "cursor-pointer hover:bg-surface-hover focus:bg-surface-hover focus:outline-none",
                     )}
                   >
-                    <td className="max-w-[260px] px-3.5 py-3">
+                    <td className="max-w-[16.25rem] px-3.5 py-3">
                       <div className="flex items-center gap-1.5">
                         {locked && <Lock className="h-3.5 w-3.5 shrink-0" aria-label={LOCK_TITLE} />}
                         <span className={cn("truncate", !locked && "font-medium")}>{c.company}</span>

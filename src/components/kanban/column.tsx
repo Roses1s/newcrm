@@ -60,7 +60,7 @@ export function Column({
           {...dragProvided.draggableProps}
           data-stage-column={column.name}
           className={cn(
-            "flex w-[292px] shrink-0 flex-col gap-2.5 rounded-[14px]",
+            "flex w-[18.25rem] shrink-0 flex-col gap-2.5 rounded-[0.875rem]",
             dragSnapshot.isDragging && "bg-background/90 shadow-lg ring-2 ring-primary/40",
           )}
         >
@@ -69,9 +69,9 @@ export function Column({
             className={cn("flex flex-col gap-2.5 px-0.5 pt-1", editable && !editing && "cursor-grab")}
             title={editable ? "Перетащите, чтобы изменить порядок этапов" : undefined}
           >
-            <div className="flex h-[26px] items-center justify-between gap-2">
+            <div className="flex h-[1.625rem] items-center justify-between gap-2">
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                <span className={`h-[9px] w-[9px] shrink-0 rounded-full ${stageDot(column.color)}`} />
+                <span className={`h-[0.5625rem] w-[0.5625rem] shrink-0 rounded-full ${stageDot(column.color)}`} />
                 {editing ? (
                   <RenameInput
                     initial={column.name}
@@ -83,7 +83,7 @@ export function Column({
                   />
                 ) : (
                   <span
-                    className="truncate text-[13px] font-[650] tracking-[-0.01em]"
+                    className="truncate text-[0.8125rem] font-[650] tracking-[-0.01em]"
                     onDoubleClick={() => editable && setEditing(true)}
                     title={editable ? "Двойной клик — переименовать" : column.name}
                   >
@@ -92,7 +92,7 @@ export function Column({
                 )}
               </div>
               <span
-                className="inline-flex h-[21px] min-w-[22px] shrink-0 items-center justify-center rounded-[7px] bg-secondary px-1.5 font-mono text-[10.5px] text-muted-foreground"
+                className="inline-flex h-[1.3125rem] min-w-[1.375rem] shrink-0 items-center justify-center rounded-[0.4375rem] bg-secondary px-1.5 font-mono text-[0.65625rem] text-muted-foreground"
                 title={filtered ? "Найдено / всего в колонке" : "Лидов в колонке"}
               >
                 {filtered ? `${leads.length} / ${totalCount}` : leads.length}
@@ -100,7 +100,7 @@ export function Column({
               {editable && !editing && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-secondary hover:text-primary"
+                    className="grid h-[1.625rem] w-[1.625rem] shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-secondary hover:text-primary"
                     aria-label={`Действия с этапом «${column.name}»`}
                     title="Действия с этапом"
                   >
@@ -163,7 +163,7 @@ export function Column({
                 ))}
                 {provided.placeholder}
                 {leads.length === 0 && !snapshot.isDraggingOver && (
-                  <div className="rounded-[13px] border border-dashed border-line-strong py-7 text-center text-xs text-ink-3">
+                  <div className="rounded-[0.8125rem] border border-dashed border-line-strong py-7 text-center text-xs text-ink-3">
                     {filtered && totalCount > 0 ? "Ничего не найдено" : "Нет лидов"}
                   </div>
                 )}
@@ -244,7 +244,7 @@ export function RenameInput({
         }
       }}
       onBlur={() => void save(true)}
-      className="h-7 min-w-0 flex-1 rounded-lg border border-primary bg-card px-2 text-[13px] font-semibold shadow-[0_0_0_3px_hsl(var(--primary-soft))] focus:outline-none"
+      className="h-7 min-w-0 flex-1 rounded-lg border border-primary bg-card px-2 text-[0.8125rem] font-semibold shadow-[0_0_0_0.1875rem_hsl(var(--primary-soft))] focus:outline-none"
     />
   );
 }

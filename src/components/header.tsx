@@ -36,7 +36,7 @@ export function Header({ user }: { user: SessionUser }) {
         {section && (
           <div
             className={cn(
-              "min-w-0 items-center gap-1.5 text-[12.5px]",
+              "min-w-0 items-center gap-1.5 text-[0.78125rem]",
               showSearch ? "hidden lg:flex" : "flex",
             )}
           >

@@ -724,7 +724,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.11.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.0'));
+check('меню развёрнуто по умолчанию + версия 0.11.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.11.1'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
@@ -735,6 +735,13 @@ p = await page('/leads', ADMIN + '; crm-accent=emerald');
 check('акцент берётся из cookie (без мигания)', p.html.includes('data-accent="emerald"'));
 p = await page('/leads', ADMIN + '; crm-accent=evil"x');
 check('неизвестный акцент → лаванда', p.html.includes('data-accent="lavender"') && !p.html.includes('evil'));
+{
+  // Компактный масштаб 0.11.1: корневой шрифт 90%, размеров в px в классах нет.
+  const cssHref = (p.html.match(/href="(\/_next\/static\/css\/[^"]+\.css)"/) || [])[1];
+  const css = cssHref ? await (await fetch(BASE + cssHref)).text() : '';
+  check('компактный масштаб: html { font-size: 90% }', /html\{font-size:90%\}/.test(css.replace(/\s+/g, '')), cssHref);
+  check('в разметке нет произвольных размеров в px (кроме 1px)', !/\[(?:[^\]"]*[^0-9.])?(?:[2-9]|\d{2,})(?:\.\d+)?px/.test(p.html.replace(/backdrop-blur-\[\d+px\]/g, '')));
+}
 const loginHtml = (await page('/login')).html;
 check('на странице входа нет «логистическая компания»', !loginHtml.includes('логистическая компания') && !loginHtml.includes('Детройд'));
 p = await page('/leads?manager=' + m3, ADMIN);

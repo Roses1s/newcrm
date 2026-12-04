@@ -212,14 +212,14 @@ export function OrdersView({
               type="button"
               onClick={() => setFilters({ ...filters, status: b.value })}
               className={cn(
-                "inline-flex h-[34px] items-center rounded-full border bg-card px-3.5 text-[12.5px] font-semibold transition-colors",
+                "inline-flex h-[2.125rem] items-center rounded-full border bg-card px-3.5 text-[0.78125rem] font-semibold transition-colors",
                 isActive
                   ? "border-transparent bg-primary-soft text-primary-ink"
                   : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
               )}
             >
               {b.label}
-              <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[10.5px] font-medium", isActive ? "bg-card/70" : "bg-secondary")}>{count}</span>
+              <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[0.65625rem] font-medium", isActive ? "bg-card/70" : "bg-secondary")}>{count}</span>
             </button>
           );
         })}
@@ -252,7 +252,7 @@ export function OrdersView({
 
       {/* Таблица */}
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong bg-card/60 py-16 text-center">
+        <div className="flex flex-col items-center justify-center gap-2 rounded-[0.875rem] border border-dashed border-line-strong bg-card/60 py-16 text-center">
           <ClipboardList className="h-8 w-8 text-primary/70" />
           <p className="text-sm font-medium">
             {orders.length === 0 ? "Заявок пока нет" : "Ничего не найдено"}
@@ -264,9 +264,9 @@ export function OrdersView({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border bg-card shadow-sm">
-          <table className="w-full min-w-[900px] text-[13px] tabular-nums">
-            <thead className="border-b bg-surface-2 text-left text-[10.5px] uppercase tracking-[0.07em] text-ink-3">
+        <div className="overflow-x-auto rounded-[0.875rem] border bg-card shadow-sm">
+          <table className="w-full min-w-[56.25rem] text-[0.8125rem] tabular-nums">
+            <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
               <tr>
                 <th className="px-3.5 py-3 font-semibold">№</th>
                 <th className="px-3.5 py-3 font-semibold">Статус</th>
@@ -301,17 +301,17 @@ export function OrdersView({
                       <OrderStatusBadge status={o.status} />
                     </td>
                     {showClient && (
-                      <td className="max-w-[200px] px-3.5 py-3">
+                      <td className="max-w-[12.5rem] px-3.5 py-3">
                         <div className="truncate font-medium">{o.client.company}</div>
                         <div className="truncate text-xs text-muted-foreground">{o.client.phone}</div>
                       </td>
                     )}
-                    <td className="max-w-[260px] px-3.5 py-3">
+                    <td className="max-w-[16.25rem] px-3.5 py-3">
                       <div className="truncate">{o.loadingAddress}</div>
                       <div className="truncate text-xs text-muted-foreground">→ {o.unloadingAddress}</div>
                     </td>
                     <td className="whitespace-nowrap px-3.5 py-3">{formatDay(o.loadingDate)}</td>
-                    <td className="max-w-[180px] px-3.5 py-3">
+                    <td className="max-w-[11.25rem] px-3.5 py-3">
                       <div className="truncate">{o.cargo ?? "—"}</div>
                       <div className="truncate text-xs text-muted-foreground">
                         {[

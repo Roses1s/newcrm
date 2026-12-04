@@ -13,12 +13,12 @@ export function OrderStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
+        "inline-flex h-[1.625rem] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
         meta.badge,
         className,
       )}
     >
-      <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-current" aria-hidden />
+      <span className="h-[0.3125rem] w-[0.3125rem] shrink-0 rounded-full bg-current" aria-hidden />
       {meta.label}
     </span>
   );

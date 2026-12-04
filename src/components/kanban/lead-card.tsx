@@ -41,29 +41,29 @@ export function LeadCard({
           onClick={() => onOpen(lead)}
           data-lead-card={lead.id}
           className={cn(
-            "flex cursor-pointer flex-col gap-[9px] rounded-[13px] border bg-card px-3.5 pb-3 pt-[13px] text-card-foreground shadow-xs transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-px hover:border-primary/25 hover:shadow-md",
+            "flex cursor-pointer flex-col gap-[0.5625rem] rounded-[0.8125rem] border bg-card px-3.5 pb-3 pt-[0.8125rem] text-card-foreground shadow-xs transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-px hover:border-primary/25 hover:shadow-md",
             snapshot.isDragging && "border-primary/40 shadow-lg ring-2 ring-primary/30",
           )}
         >
           <div>
-            <div className="flex items-start gap-1.5 text-[13.5px] font-[650] leading-[1.35] tracking-[-0.01em]">
+            <div className="flex items-start gap-1.5 text-[0.84375rem] font-[650] leading-[1.35] tracking-[-0.01em]">
               {lead.priority >= 3 && (
                 <Flame className="mt-px h-3.5 w-3.5 shrink-0 text-orange-500" strokeWidth={2.2} aria-hidden />
               )}
               <span className="line-clamp-2 break-words">{lead.company}</span>
             </div>
-            <div className="mt-0.5 truncate text-[11.5px] text-ink-3">
+            <div className="mt-0.5 truncate text-[0.71875rem] text-ink-3">
               {lead.contactName || "Контакт не указан"}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex h-[22px] max-w-full items-center truncate rounded-full bg-primary-soft px-2 text-[11px] font-semibold text-primary-ink">
+            <span className="inline-flex h-[1.375rem] max-w-full items-center truncate rounded-full bg-primary-soft px-2 text-[0.6875rem] font-semibold text-primary-ink">
               {lead.assignedManager.name}
             </span>
             {lead.ordersCount > 0 && (
               <span
-                className="inline-flex h-[22px] items-center gap-1 rounded-full bg-money-soft px-2 text-[11px] font-semibold text-money"
+                className="inline-flex h-[1.375rem] items-center gap-1 rounded-full bg-money-soft px-2 text-[0.6875rem] font-semibold text-money"
                 title="Заявки по лиду"
               >
                 <ClipboardList className="h-3 w-3" />
@@ -74,13 +74,13 @@ export function LeadCard({
 
           <PriorityStars value={lead.priority} onChange={(p) => onPriority(lead, p)} className="-ml-0.5 self-start" />
 
-          <div className="flex items-center gap-1.5 border-t pt-[9px]">
-            <Phone className="h-[13px] w-[13px] text-ink-3" strokeWidth={2} aria-hidden />
+          <div className="flex items-center gap-1.5 border-t pt-[0.5625rem]">
+            <Phone className="h-[0.8125rem] w-[0.8125rem] text-ink-3" strokeWidth={2} aria-hidden />
             <span
               title={call.title}
               aria-label={call.title}
               className={cn(
-                "inline-flex h-6 items-center rounded-lg border px-2 font-mono text-[10.5px] tabular-nums",
+                "inline-flex h-6 items-center rounded-lg border px-2 font-mono text-[0.65625rem] tabular-nums",
                 call.cls,
               )}
             >
