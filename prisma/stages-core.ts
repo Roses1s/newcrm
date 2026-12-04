@@ -19,14 +19,19 @@ export const STAGE_COLOR_KEYS = [
   "pink",
 ] as const;
 
-/** Стандартные этапы — создаются каждому менеджеру. */
+/** Название пятого стандартного этапа (0.14.2: «Уехали» + «Ждем заявку»). */
+export const WAITING_STAGE_NAME = "Уехали, ждем заявку";
+
+/**
+ * Стандартные этапы — создаются каждому пользователю при первом заходе
+ * (когда у него ещё нет ни одного этапа).
+ */
 export const DEFAULT_STAGES: { name: string; color: string }[] = [
   { name: "Новый", color: "slate" },
   { name: "Перезвонить", color: "amber" },
   { name: "Вышел на ЛПР", color: "blue" },
   { name: "Потенциальный", color: "violet" },
-  { name: "Уехали", color: "rose" },
-  { name: "Ждем заявку", color: "emerald" },
+  { name: WAITING_STAGE_NAME, color: "emerald" },
 ];
 
 export interface StageRow {

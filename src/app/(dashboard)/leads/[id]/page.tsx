@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Building2, ClipboardList, Lock } from "lucide-react";
+import { ArrowLeft, ClipboardList, Lock } from "lucide-react";
+import { CompanyLogoEditor } from "@/components/leads/company-logo";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
@@ -109,9 +110,7 @@ export default async function LeadPage({
       </Link>
       <div className="-mt-1 flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3.5">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-[0.875rem] bg-primary-soft text-primary">
-            <Building2 className="h-6 w-6" strokeWidth={1.8} />
-          </div>
+          <CompanyLogoEditor leadId={lead.id} url={lead.logoUrl} />
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.03em]">{lead.company}</h1>
             {/* Под названием — только ИНН. */}

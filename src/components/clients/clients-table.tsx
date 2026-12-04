@@ -7,6 +7,7 @@ import { useBoardSearch } from "@/components/board-search";
 import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
+import { CompanyLogo } from "@/components/leads/company-logo";
 
 type Scope = "all" | "mine" | "withOrders";
 
@@ -184,6 +185,7 @@ export function ClientsTable({
                     <td className="max-w-[16.25rem] px-3.5 py-3">
                       <div className="flex items-center gap-1.5">
                         {locked && <Lock className="h-3.5 w-3.5 shrink-0" aria-label={LOCK_TITLE} />}
+                        <CompanyLogo url={c.logoUrl} className="h-6 w-6" />
                         <span className={cn("truncate", !locked && "font-medium")}>{c.company}</span>
                       </div>
                       {c.contactName && (

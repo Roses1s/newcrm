@@ -9,9 +9,10 @@ const NEW = 0;
 const CALLBACK = 1;
 const LPR = 2;
 const POTENTIAL = 3;
+// «Уехали, ждем заявку» (0.14.2 — один этап вместо двух).
 const LEFT = 4;
-const WAITING = 5;
-const STAGE_COUNT = 6;
+const WAITING = 4;
+const STAGE_COUNT = 5;
 
 async function main() {
   console.log("🌱 Запуск seed-скрипта CRM «Детроид»...");

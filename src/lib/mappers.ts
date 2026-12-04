@@ -50,12 +50,18 @@ export type LeadWithRelations = {
   email?: string | null;
   edoOperator?: string | null;
   accountant?: string | null;
+  logoKey?: string | null;
   assignedManager: UserSummary;
   tags?: { tag: TagDTO }[];
   _count?: { orders: number };
   createdAt: Date | string;
   updatedAt: Date | string;
 };
+
+/** Адрес аватара компании; ключ файла в адресе — новый файл не берётся из кэша. */
+export function leadLogoUrl(id: string, key: string | null | undefined): string | null {
+  return key ? `/api/leads/${id}/logo?v=${key}` : null;
+}
 
 /** Автор, который мог быть удалён: показываем сохранённое имя с пометкой. */
 export function authorOrDeleted(
@@ -90,6 +96,7 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     email: l.email ?? null,
     edoOperator: l.edoOperator ?? null,
     accountant: l.accountant ?? null,
+    logoUrl: leadLogoUrl(l.id, l.logoKey),
     assignedManager: l.assignedManager,
     tags: (l.tags ?? []).map((t) => t.tag),
     ordersCount: l._count?.orders ?? 0,

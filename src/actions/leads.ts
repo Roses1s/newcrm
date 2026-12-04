@@ -12,7 +12,7 @@ import {
   toSnapshot,
 } from "@/lib/lead-events";
 import { getLeadFeed, NOTE_INCLUDE, parseFeedCursor, toNoteItem } from "@/lib/lead-feed";
-import { removeAttachmentFiles } from "@/lib/uploads";
+import { removeAttachmentFiles, removeLogoFile } from "@/lib/uploads";
 import { EDO_OPERATORS, LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } from "@/lib/constants";
 import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { isFeedField } from "@/lib/feed-fields";
@@ -546,7 +546,7 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
 
   const existing = await prisma.lead.findUnique({
     where: { id: typeof id === "string" ? id : "" },
-    select: { assignedManagerId: true, _count: { select: { orders: true } } },
+    select: { assignedManagerId: true, logoKey: true, _count: { select: { orders: true } } },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
   if (!canAccess(session, existing.assignedManagerId)) {
@@ -571,6 +571,7 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
     throw e;
   }
   await removeAttachmentFiles(files.map((f) => f.id));
+  await removeLogoFile(existing.logoKey);
   revalidateLead();
   return { ok: true };
 }

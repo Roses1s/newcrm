@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
-import { ORDER_NUMBER_FIELD } from "@/lib/feed-fields";
 import { prisma } from "@/lib/db";
 import { isForeignKeyViolation, isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
@@ -397,15 +396,8 @@ export async function setOrderNumber(id: string, number: number): Promise<OrderR
   if (own.number === n) return { ok: true, order: await loadDTO(own.id) };
 
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.order.update({ where: { id: own.id }, data: { number: n } });
-      await logLeadEvent(tx, {
-        leadId: own.leadId,
-        orderId: own.id,
-        authorId: session.userId,
-        changes: [{ field: ORDER_NUMBER_FIELD, from: String(own.number), to: String(n) }],
-      });
-    });
+    // В чаттер смена номера не пишется (0.14.2).
+    await prisma.order.update({ where: { id: own.id }, data: { number: n } });
   } catch (e) {
     if (isUniqueViolation(e)) return { ok: false, error: `Заявка №${n} уже есть — укажите другой номер` };
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };

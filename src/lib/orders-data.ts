@@ -2,7 +2,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
-import { ORDER_INCLUDE, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
 import { orderMargin } from "@/lib/order-money";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
@@ -90,6 +90,7 @@ export async function getClients(
     select: {
       id: true,
       company: true,
+      logoKey: true,
       contactName: true,
       phone: true,
       stage: { select: { id: true, name: true, color: true } },
@@ -103,6 +104,7 @@ export async function getClients(
   })) as unknown as {
     id: string;
     company: string;
+    logoKey: string | null;
     contactName: string | null;
     phone: string;
     stage: LeadStageInfo;
@@ -118,6 +120,7 @@ export async function getClients(
       return {
         id: l.id,
         company: l.company,
+        logoUrl: leadLogoUrl(l.id, l.logoKey),
         stage: l.stage,
         manager: l.assignedManager,
         canOpen: false,
@@ -154,6 +157,7 @@ export async function getClients(
     return {
       id: l.id,
       company: l.company,
+      logoUrl: leadLogoUrl(l.id, l.logoKey),
       stage: l.stage,
       manager: l.assignedManager,
       canOpen: true,

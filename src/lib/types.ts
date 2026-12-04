@@ -68,6 +68,8 @@ export interface LeadDTO {
   email: string | null;
   edoOperator: string | null;
   accountant: string | null;
+  /** Аватар компании (0.14.2) — адрес картинки или null. */
+  logoUrl: string | null;
   assignedManager: UserSummary;
   /** Теги лида (из набора ответственного менеджера). */
   tags: TagDTO[];
@@ -244,6 +246,8 @@ export interface LeadOption {
 export interface ClientRow {
   id: string;
   company: string;
+  /** Аватар компании (виден всем — как и название). */
+  logoUrl: string | null;
   stage: LeadStageInfo;
   manager: { id: string; name: string };
   /** Свой клиент (или пользователь — Admin): можно открыть карточку. */

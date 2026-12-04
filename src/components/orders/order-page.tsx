@@ -410,9 +410,7 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
     <div className="flex flex-col gap-4" data-order-info>
       <Section title="Маршрут" sub="Откуда, куда и когда" pending={pending}>
         <PillRow {...common} field="loadingCity" label="Город загрузки" add="Город" suggestions={cities} />
-        <TextRow {...common} field="loadingAddress" label="Адрес загрузки" placeholder="Улица, дом, склад" />
         <PillRow {...common} field="unloadingCity" label="Город выгрузки" add="Город" suggestions={cities} />
-        <TextRow {...common} field="unloadingAddress" label="Адрес выгрузки" placeholder="Улица, дом, склад" />
         <TextRow {...common} field="loadingDate" label="Дата загрузки" type="date" />
         <TextRow {...common} field="unloadingDate" label="Дата выгрузки" type="date" />
       </Section>
@@ -428,6 +426,9 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
         <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
         <TextRow {...common} field="carrierInn" label="ИНН перевозчика" inputMode="decimal" mono placeholder="10 или 12 цифр" />
         <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
+        <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
+        <TextRow {...common} field="driverPhone" label="Телефон водителя" type="tel" inputMode="tel" mono placeholder="+7 900 000-00-00" />
+        <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
         <Row label="Прицеп" field="hasTrailer">
           <label className="inline-flex w-fit cursor-pointer items-center gap-2 px-2 text-[0.8125rem] font-semibold">
             <input
@@ -441,10 +442,10 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
           </label>
           {error?.field === "hasTrailer" && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
         </Row>
-        <TextRow {...common} field="trailerPlate" label="Номер прицепа" mono placeholder={saved.hasTrailer ? "АА 1234 77" : "Отметьте «Есть прицеп»"} disabled={!saved.hasTrailer} />
-        <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
-        <TextRow {...common} field="driverPhone" label="Телефон водителя" type="tel" inputMode="tel" mono placeholder="+7 900 000-00-00" />
-        <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
+        {/* Строка номера появляется только с отметкой «Есть прицеп» (0.14.2). */}
+        {saved.hasTrailer && (
+          <TextRow {...common} field="trailerPlate" label="Номер прицепа" mono placeholder="АА 1234 77" />
+        )}
       </Section>
 
       <OrderItemsBlock {...common} onVat={saveVat} />

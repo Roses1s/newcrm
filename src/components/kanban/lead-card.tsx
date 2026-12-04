@@ -6,6 +6,7 @@ import type { LeadDTO } from "@/lib/types";
 import { UserAvatar } from "@/components/user-avatar";
 import { PriorityStars } from "@/components/priority-stars";
 import { TagChip } from "@/components/tag-chip";
+import { CompanyLogo } from "@/components/leads/company-logo";
 import { cn, formatDay, todayKey } from "@/lib/utils";
 
 // Карточка лида на доске (оформление — как lead-card в макете).
@@ -51,6 +52,7 @@ export function LeadCard({
               {lead.priority >= 3 && (
                 <Flame className="mt-px h-3.5 w-3.5 shrink-0 text-orange-500" strokeWidth={2.2} aria-hidden />
               )}
+              <CompanyLogo url={lead.logoUrl} className="h-5 w-5" />
               <span className="line-clamp-2 break-words">{lead.company}</span>
             </div>
             <div className="mt-0.5 truncate text-[0.71875rem] text-ink-3">

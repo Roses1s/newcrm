@@ -24,12 +24,31 @@ export async function trackSave<R extends { ok: boolean }>(run: () => Promise<R>
   return res;
 }
 
-export function useSaveState(): SaveState {
-  const [state, setState] = useState<SaveState>("idle");
+/** Сколько показывать «✓ Сохранено» после сохранения (затем плавно скрывается). */
+export const SAVED_VISIBLE_MS = 2500;
+const FADE_MS = 400;
+
+/**
+ * Состояние индикатора (0.14.2): до первого сохранения — ничего («idle»);
+ * «Сохранение…» → «✓ Сохранено» на пару секунд → затухание («fading») → idle.
+ * Ошибка «Не сохранено» остаётся до следующего сохранения.
+ */
+export function useSaveState(): SaveState | "fading" {
+  const [state, setState] = useState<SaveState | "fading">("idle");
   useEffect(() => {
     const on = (e: Event) => setState((e as CustomEvent<SaveState>).detail);
     window.addEventListener(EVENT, on);
     return () => window.removeEventListener(EVENT, on);
   }, []);
+  useEffect(() => {
+    if (state === "saved") {
+      const t = setTimeout(() => setState((s) => (s === "saved" ? "fading" : s)), SAVED_VISIBLE_MS);
+      return () => clearTimeout(t);
+    }
+    if (state === "fading") {
+      const t = setTimeout(() => setState((s) => (s === "fading" ? "idle" : s)), FADE_MS);
+      return () => clearTimeout(t);
+    }
+  }, [state]);
   return state;
 }

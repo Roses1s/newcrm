@@ -110,6 +110,9 @@ model Lead {
   email        String? // E-mail клиента
   edoOperator  String? // Оператор ЭДО: ключ из EDO_OPERATORS (src/lib/constants.ts)
   accountant   String? // Бухгалтер клиента (ФИО)
+  /// Аватар компании (0.14.2): ключ файла в UPLOAD_DIR/logos и его тип
+  logoKey      String?
+  logoMime     String?
 
   assignedManagerId String
   // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)

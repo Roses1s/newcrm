@@ -5,7 +5,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { FEED_FIELDS, ORDER_NUMBER_FIELD, ORDER_STATUS_FIELD_PREFIX, isFeedField } from "@/lib/feed-fields";
+import { FEED_FIELDS, ORDER_STATUS_FIELD_PREFIX, isFeedField } from "@/lib/feed-fields";
 import { authorOrDeleted } from "@/lib/mappers";
 import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedItem, FieldChange } from "@/lib/types";
@@ -83,9 +83,10 @@ async function visibleEventIds(
     ? Prisma.sql`AND ("createdAt" < ${new Date(before.createdAt)} OR ("createdAt" = ${new Date(before.createdAt)} AND id < ${before.id}))`
     : Prisma.empty;
   const scope = orderId ? Prisma.sql`AND "orderId" = ${orderId}` : Prisma.sql`AND "orderId" IS NULL`;
-  // «Статус заявки №N» — только в чаттере заявки.
+  // «Статус заявки №N» — только в чаттере заявки. Смена номера заявки
+  // в чаттере не показывается (0.14.2), в том числе старые записи 0.14.1.
   const statusField = orderId
-    ? Prisma.sql`OR c->>'field' LIKE ${prefix} OR c->>'field' = ${ORDER_NUMBER_FIELD}`
+    ? Prisma.sql`OR c->>'field' LIKE ${prefix}`
     : Prisma.empty;
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM "LeadEvent"

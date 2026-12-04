@@ -324,7 +324,7 @@ console.log('\n▶ Заявки и клиенты');
       && ['Новая', 'Проверена и подписана заявка', 'Машина загрузилась', 'Машина выгрузилась'].every((x) => strip.includes(x))
       && /aria-pressed="true"[^>]*data-status="LOADED"/.test(strip)
       && ['Маршрут', 'Груз и транспорт', 'Исполнитель', 'Позиции заказа'].every((x) => op.html.includes(`data-order-section="${x}"`)) && !op.html.includes('data-order-section="Финансы"')
-      && /<input[^>]*aria-label="Адрес выгрузки"[^>]*value="Тула, Заводская 2"/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
+      && /data-pill-field="unloadingCity"[\s\S]{0,600}Тула/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
     check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
     check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
     // Позиции заказа (0.13.1): цена, налог, «налог исключён», маржа; комментарий — во вкладке «Прочая информация».
@@ -420,12 +420,16 @@ console.log('\n▶ Заявки и клиенты');
     check('прицеп: отметка и номер', o.data?.ok === true && o.data.order.hasTrailer === true && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     let html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
-    check('страница: зелёные пилюли города и кузова, адрес отдельно',
+    check('страница: зелёные пилюли города и кузова, строк адреса без пилюль нет (0.14.2)',
       /data-pill-field="loadingCity"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(html) && /data-pill-field="unloadingCity"[\s\S]{0,400}Тула/.test(html)
       && /data-pill-field="vehicleType"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Рефрижератор/.test(html)
-      && html.includes('Тип кузова') && !html.includes('Тип ТС') && /aria-label="Адрес загрузки"[^>]*value="Москва, Складская 1"/.test(html), html.slice(html.indexOf('data-pill-field'), html.indexOf('data-pill-field') + 600));
-    check('страница: «Есть прицеп» отмечен, номер прицепа активен',
-      /<input(?=[^>]*data-order-trailer)(?=[^>]*checked="")[^>]*>/.test(html) && /aria-label="Номер прицепа"[^>]*value="ВЕ 1234 50"/.test(html) && !/aria-label="Номер прицепа"[^>]*disabled/.test(html));
+      && html.includes('Тип кузова') && !html.includes('Тип ТС')
+      && !html.includes('aria-label="Адрес загрузки"') && !html.includes('aria-label="Адрес выгрузки"'), html.slice(html.indexOf('data-pill-field'), html.indexOf('data-pill-field') + 600));
+    const executor = html.slice(html.indexOf('data-order-section="Исполнитель"'));
+    check('страница: «Есть прицеп» отмечен, номер прицепа — под госномером',
+      /<input(?=[^>]*data-order-trailer)(?=[^>]*checked="")[^>]*>/.test(html) && /aria-label="Номер прицепа"[^>]*value="ВЕ 1234 50"/.test(html)
+      && executor.indexOf('aria-label="Госномер"') > 0 && executor.indexOf('data-order-trailer') > executor.indexOf('aria-label="Госномер"')
+      && executor.indexOf('aria-label="Номер прицепа"') > executor.indexOf('data-order-trailer'));
     // Поиск в шапке фильтрует на клиенте — проверяем, что поля в него входят.
     const filt = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/lib/order-filters.ts'), 'utf8');
     check('поиск заявок учитывает города и номер прицепа', ['o.loadingCity', 'o.unloadingCity', 'o.trailerPlate'].every((x) => filt.includes(x)));
@@ -433,7 +437,7 @@ console.log('\n▶ Заявки и клиенты');
     check('снятие «Есть прицеп» очищает номер', o.data?.ok === true && o.data.order.hasTrailer === false && o.data.order.trailerPlate === null, JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
-    check('без прицепа — номер прицепа неактивен', /aria-label="Номер прицепа"[^>]*disabled=""/.test(html) && /<input(?=[^>]*data-order-trailer)(?![^>]*checked="")[^>]*>/.test(html));
+    check('без прицепа — строки «Номер прицепа» нет', !html.includes('aria-label="Номер прицепа"') && /<input(?=[^>]*data-order-trailer)(?![^>]*checked="")[^>]*>/.test(html));
 
     // Номер заявки меняется кликом по номеру в шапке.
     check('номер в шапке — кнопка изменения', /data-order-number[^>]*>№<!-- -->/.test(html) || /title="Изменить номер заявки"/.test(html));
@@ -449,7 +453,13 @@ console.log('\n▶ Заявки и клиенты');
     o = await action('setOrderNumber', [created.id, 105], { cookie: MGR1o, path: `/orders/${num}` });
     check('номер изменён на 105', o.data?.ok === true && o.data.order.number === 105, JSON.stringify(o.data));
     op = await page('/orders/105', MGR1o);
-    check('заявка открывается по новому номеру, в чаттере «Номер заявки: 5 → 105»', op.status === 200 && op.html.includes('№<!-- -->105') && op.html.includes('(<!-- -->Номер заявки<!-- -->)') && op.html.includes(`>${num}</span>`), op.status);
+    check('заявка открывается по новому номеру, смена номера в чаттер не пишется (0.14.2)', op.status === 200 && op.html.includes('№<!-- -->105') && !op.html.includes('Номер заявки<')
+      && Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Номер заявки%'`, [created.id])).rows[0].count) === 0, op.status);
+    // Старые записи 0.14.1 о смене номера в чаттере не показываются.
+    await db.query(`insert into "LeadEvent" (id, "leadId", "orderId", "authorId", changes, "createdAt") values ('legacy-num-ev', $1, $2, $3, $4::jsonb, now())`,
+      [greb.id, created.id, m1, JSON.stringify([{ field: 'Номер заявки', from: '5', to: '105' }])]);
+    op = await page('/orders/105', MGR1o);
+    check('старая запись «Номер заявки» в чаттере скрыта', op.status === 200 && !op.html.includes('Номер заявки<') && !op.html.includes('data-feed-id="legacy-num-ev"'));
     check('старый номер — 404', (await page(`/orders/${num}`, MGR1o)).status === 404);
     p1 = await page('/leads/' + greb.id, MGR1o);
     check('смена номера не попадает в чаттер лида', !p1.html.includes('Номер заявки') && p1.html.includes('href="/orders/105?from=lead"'));
@@ -469,6 +479,42 @@ console.log('\n▶ Заявки и клиенты');
     check('картинка в чаттере — плитка просмотрщика без target=_blank', o.data?.ok === true && html.includes('data-image-tile') && !tile.includes('target="_blank"') && tile.includes(`/api/attachments/${upi.attachment?.id}`), tile);
     check('просмотрщик закрыт до клика', !html.includes('data-image-viewer'));
     await action('deleteFeedItem', [greb.id, 'note', o.data?.item?.id, created.id], { cookie: MGR1o, path: `/orders/${num}` });
+
+    console.log('\n▶ Аватар компании (0.14.2)');
+    const logoForm = (blob, name) => { const f = new FormData(); f.append('file', blob, name); return f; };
+    const postLogo = (cookie, blob, name = 'logo.png') => fetch(`${BASE}/api/leads/${greb.id}/logo`, { method: 'POST', body: logoForm(blob, name), headers: { Cookie: cookie } });
+    let lr = await postLogo(MGR2o, new Blob([png], { type: 'image/png' }));
+    check('чужой менеджер не загружает аватар — 403', lr.status === 403, lr.status);
+    lr = await postLogo(MGR1o, new Blob(['<svg/>'], { type: 'image/png' }), 'x.png');
+    check('не картинка (по содержимому) — 400', lr.status === 400 && (await lr.json()).error === 'Нужна картинка PNG, JPG или WebP', lr.status);
+    lr = await postLogo(MGR1o, new Blob([png, new Uint8Array(2 * 1024 * 1024)], { type: 'image/png' }));
+    check('больше 2 МБ — 413', lr.status === 413, lr.status);
+    lr = await postLogo(MGR1o, new Blob([png], { type: 'image/png' }));
+    let lj = await lr.json();
+    let lk = (await db.query('select "logoKey" k, "logoMime" m from "Lead" where id=$1', [greb.id])).rows[0];
+    check('аватар загружен', lr.status === 200 && lj.ok === true && lj.logoUrl === `/api/leads/${greb.id}/logo?v=${lk.k}` && lk.m === 'image/png' && fs.existsSync(path.join(UPLOADS, 'logos', lk.k)), JSON.stringify(lj));
+    const firstKey = lk.k;
+    let lg = await fetch(`${BASE}${lj.logoUrl}`, { headers: { Cookie: MGR2o } });
+    check('аватар виден и другому менеджеру (как название в «Клиентах»)', lg.status === 200 && lg.headers.get('content-type') === 'image/png' && String(lg.headers.get('cache-control')).includes('immutable'), lg.status);
+    lg = await fetch(`${BASE}${lj.logoUrl}`, { redirect: 'manual' });
+    check('без входа аватар не отдаётся', lg.status !== 200, lg.status);
+    op = await page('/leads/' + greb.id, MGR1o);
+    check('страница лида: аватар в шапке', op.html.includes(`src="${lj.logoUrl}"`) && op.html.includes('data-company-logo-editor'));
+    op = await page('/leads', MGR1o);
+    check('канбан: аватар на карточке', op.html.includes(`src="${lj.logoUrl}"`));
+    op = await page('/clients', MGR2o);
+    check('«Клиенты»: аватар у компании (и у чужой)', op.html.includes(`src="${lj.logoUrl}"`));
+    lr = await postLogo(MGR1o, new Blob([png], { type: 'image/png' }), 'new.png');
+    lj = await lr.json();
+    lk = (await db.query('select "logoKey" k from "Lead" where id=$1', [greb.id])).rows[0];
+    check('замена аватара: новый ключ, старый файл удалён', lj.ok === true && lk.k !== firstKey && !fs.existsSync(path.join(UPLOADS, 'logos', firstKey)) && fs.existsSync(path.join(UPLOADS, 'logos', lk.k)));
+    lr = await fetch(`${BASE}/api/leads/${greb.id}/logo`, { method: 'DELETE', headers: { Cookie: MGR2o } });
+    check('чужой менеджер не удаляет аватар', lr.status === 403, lr.status);
+    lr = await fetch(`${BASE}/api/leads/${greb.id}/logo`, { method: 'DELETE', headers: { Cookie: MGR1o } });
+    const lkAfter = (await db.query('select "logoKey" k from "Lead" where id=$1', [greb.id])).rows[0];
+    check('удаление аватара', lr.status === 200 && lkAfter.k === null && !fs.existsSync(path.join(UPLOADS, 'logos', lk.k)));
+    op = await page('/leads/' + greb.id, MGR1o);
+    check('без аватара — значок и «Загрузить аватар компании»', !op.html.includes('data-company-logo=') && op.html.includes('aria-label="Загрузить аватар компании"'));
   }
 
   p1 = await page('/clients', ADMIN);
@@ -754,7 +800,7 @@ console.log('\n▶ Страница лида');
       }
       check('в шапке нет «Продажи › Лиды» (0.12.3)', crumbs === 0, crumbs);
     }
-    check('«✓ Сохранено» в шапке', pl.html.includes('data-save-state') && pl.html.includes('Сохранено'));
+    check('«Сохранено» не висит без сохранения (0.14.2)', !pl.html.includes('data-save-state') && !pl.html.replace(/<script[\s\S]*?<\/script>/g, '').includes('Сохранено'));
     check('меню «⋯» вместо кнопки «Удалить»', pl.html.includes('data-lead-menu') && pl.html.includes('aria-label="Действия"') && !/<button[^>]*>(<svg[^]*?<\/svg>)?Удалить<\/button>/.test(pl.html));
     check('«Создать заявку» у полосы этапов', pl.html.indexOf('data-create-order') > 0 && pl.html.indexOf('data-create-order') < pl.html.indexOf('data-stage-strip'));
     // Пейджер: вся доска менеджера, колонки по порядку этапов, внутри — по позиции.
@@ -866,7 +912,7 @@ console.log('\n▶ Страница лида');
   }
 
   // Перетаскивание на доске в другую колонку → запись «Этап».
-  const waiting = await stageOf(m1, 'Ждем заявку');
+  const waiting = await stageOf(m1, 'Уехали, ждем заявку');
   const novyi = await stageOf(m1, 'Новый');
   const target = full.stageId === waiting.id ? novyi : waiting;
   const srcIds = (await db.query('select id from "Lead" where "stageId"=$1 and id<>$2 order by position', [full.stageId, l.id])).rows.map((x) => x.id);
@@ -944,10 +990,14 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
   const MGR1s = (await login('manager1@detroid.ru', 'manager123')).cookie;
   const MGR2s = (await login('manager2@detroid.ru', 'manager123')).cookie;
   const ADMs = (await login('admin@detroid.ru', 'NewAdminPass1')).cookie;
-  const DEFAULTS = ['Новый', 'Перезвонить', 'Вышел на ЛПР', 'Потенциальный', 'Уехали', 'Ждем заявку'];
+  const DEFAULTS = ['Новый', 'Перезвонить', 'Вышел на ЛПР', 'Потенциальный', 'Уехали, ждем заявку'];
   const namesOf = async (id) => (await db.query('select name from "Stage" where "ownerId"=$1 order by position', [id])).rows.map((x) => x.name);
   check('стандартные этапы у менеджеров', JSON.stringify(await namesOf(m1)) === JSON.stringify(DEFAULTS) && JSON.stringify(await namesOf(m2)) === JSON.stringify(DEFAULTS),
     JSON.stringify(await namesOf(m1)));
+  // 0.14.2: старые «Уехали» + «Ждем заявку» объединены (prepare-db, шаг 6), лиды перенесены.
+  const merged = (await db.query(`select l.company, s.name from "Lead" l join "Stage" s on s.id=l."stageId" where l.company in ('ООО «ФудМаркет»', 'ИП Гребнев')`)).rows;
+  check('«Уехали» и «Ждем заявку» объединены в «Уехали, ждем заявку» вместе с лидами', merged.length === 2 && merged.every((x) => x.name === 'Уехали, ждем заявку')
+    && Number((await db.query(`select count(*) from "Stage" where name in ('Уехали', 'Ждем заявку')`)).rows[0].count) === 0, JSON.stringify(merged));
   check('у всех лидов есть этап своего менеджера', Number((await db.query(
     'select count(*) from "Lead" l left join "Stage" s on s.id=l."stageId" where s.id is null or s."ownerId"<>l."assignedManagerId"')).rows[0].count) === 0);
 
@@ -964,7 +1014,7 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
 
   // Создание
   let r = await action('createStage', [{ name: '  Тендер  ' }], { cookie: MGR1s });
-  check('менеджер создаёт этап (в конец)', r.data?.ok === true && r.data.stage.name === 'Тендер' && r.data.stage.position === 6, JSON.stringify(r.data));
+  check('менеджер создаёт этап (в конец)', r.data?.ok === true && r.data.stage.name === 'Тендер' && r.data.stage.position === 5, JSON.stringify(r.data));
   const tender = r.data?.stage;
   r = await action('createStage', [{ name: 'тендер' }], { cookie: MGR1s });
   check('дубль названия — ошибка', r.data?.ok === false && String(r.data.error).includes('уже есть'), JSON.stringify(r.data));
@@ -1037,7 +1087,7 @@ console.log('\n▶ Этапы: у каждого менеджера свои (э
   check('удаление пустого этапа', r.data?.ok === true && r.data.moved === 0, JSON.stringify(r.data));
   r = await action('deleteStage', [second.id, null], { cookie: ADMs });
   check('админ удаляет этап менеджера', r.data?.ok === true, JSON.stringify(r.data));
-  check('позиции этапов без дыр', JSON.stringify((await db.query('select position from "Stage" where "ownerId"=$1 order by position', [m1])).rows.map((x) => x.position)) === '[0,1,2,3,4,5]');
+  check('позиции этапов без дыр', JSON.stringify((await db.query('select position from "Stage" where "ownerId"=$1 order by position', [m1])).rows.map((x) => x.position)) === '[0,1,2,3,4]');
   check('ничего не потеряно: этапы снова стандартные', JSON.stringify(await namesOf(m1)) === JSON.stringify(DEFAULTS) && JSON.stringify(await namesOf(m2)) === JSON.stringify(DEFAULTS));
   await action('reorderLeads', [[{ stageId: back.id, ids: (await db.query('select id from "Lead" where "stageId"=$1 order by position', [back.id])).rows.map((x) => x.id) }]], { cookie: MGR1s });
 
@@ -1146,7 +1196,8 @@ r = await action('createLead', [{ company: 'ООО «Тест-Груз»', phone
 check('лид новому менеджеру (первый этап его воронки)', r.data?.ok === true && r.data.lead.assignedManager.id === m3 && r.data.lead.stage.name === 'Новый'
   && r.data.lead.priority === 2, JSON.stringify(r.data));
 const newLeadId = r.data?.lead?.id;
-check('новому менеджеру созданы стандартные этапы', Number((await db.query('select count(*) from "Stage" where "ownerId"=$1', [m3])).rows[0].count) === 6);
+check('новому менеджеру созданы 5 стандартных этапов (0.14.2)', JSON.stringify((await db.query('select name from "Stage" where "ownerId"=$1 order by position', [m3])).rows.map((x) => x.name))
+  === JSON.stringify(['Новый', 'Перезвонить', 'Вышел на ЛПР', 'Потенциальный', 'Уехали, ждем заявку']));
 const m3Callback = await stageOf(m3, 'Перезвонить');
 r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', assignedManagerId: m3, stageId: (await stageOf(m2, 'Новый')).id }], { cookie: ADMIN });
 check('нельзя создать лида в этапе другого менеджера', r.data?.ok === false, JSON.stringify(r.data));
@@ -1182,7 +1233,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.14.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.1'));
+check('меню развёрнуто по умолчанию + версия 0.14.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.2'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

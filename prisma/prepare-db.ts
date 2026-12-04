@@ -17,9 +17,12 @@
 //
 // Версия 0.14.1: город загрузки / выгрузки — отдельные поля; у существующих
 // заявок заполняются из адреса (часть до первой запятой).
+//
+// Версия 0.14.2: этапы «Уехали» и «Ждем заявку» объединяются в один
+// «Уехали, ждем заявку» (лиды переносятся, порядок этапов пересчитывается).
 
 import { PrismaClient } from "@prisma/client";
-import { DEFAULT_STAGES } from "./stages-core";
+import { DEFAULT_STAGES, WAITING_STAGE_NAME, normStageName } from "./stages-core";
 
 const prisma = new PrismaClient();
 
@@ -34,8 +37,8 @@ const LEGACY_STAGE_NAMES: Record<string, string> = {
   CALLBACK: "Перезвонить",
   LPR: "Вышел на ЛПР",
   POTENTIAL: "Потенциальный",
-  LEFT: "Уехали",
-  WAITING: "Ждем заявку",
+  LEFT: WAITING_STAGE_NAME,
+  WAITING: WAITING_STAGE_NAME,
 };
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -180,6 +183,46 @@ async function main() {
           );
           log.push(`Order.${city} заполнен из адреса — ${n}`);
         }
+      }
+
+      // 6. Этапы 0.14.2: «Уехали» + «Ждем заявку» → «Уехали, ждем заявку»
+      //    (у каждого, у кого есть оба этапа; лиды «Ждем заявку» — в конец).
+      // Названия сравниваем в JS (как normStageName): lower() в базе с локалью C
+      // не понижает регистр кириллицы.
+      const stages = await tx.$queryRawUnsafe<{ id: string; owner: string; name: string }[]>(
+        `SELECT id::text AS id, "ownerId"::text AS owner, name::text AS name FROM "Stage"`,
+      );
+      const byOwner = new Map<string, Map<string, string>>();
+      for (const st of stages) {
+        if (!byOwner.has(st.owner)) byOwner.set(st.owner, new Map());
+        byOwner.get(st.owner)!.set(normStageName(st.name), st.id);
+      }
+      const pairs: { owner: string; leftId: string; waitId: string }[] = [];
+      for (const [owner, names] of byOwner) {
+        const leftId = names.get("уехали");
+        const waitId = names.get("ждем заявку");
+        if (leftId && waitId && !names.has(normStageName(WAITING_STAGE_NAME))) pairs.push({ owner, leftId, waitId });
+      }
+      let movedLeads = 0;
+      for (const p of pairs) {
+        movedLeads += await tx.$executeRawUnsafe(
+          `UPDATE "Lead" SET "stageId" = $1,
+                  position = position + (SELECT COALESCE(MAX(position) + 1, 0) FROM "Lead" WHERE "stageId" = $1)
+            WHERE "stageId" = $2`,
+          p.leftId,
+          p.waitId,
+        );
+        await tx.$executeRawUnsafe(`DELETE FROM "Stage" WHERE id = $1`, p.waitId);
+        await tx.$executeRawUnsafe(`UPDATE "Stage" SET name = $2, color = 'emerald' WHERE id = $1`, p.leftId, WAITING_STAGE_NAME);
+        await tx.$executeRawUnsafe(
+          `UPDATE "Stage" s SET position = r.rn - 1
+             FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position, id) AS rn FROM "Stage" WHERE "ownerId" = $1) r
+            WHERE s.id = r.id`,
+          p.owner,
+        );
+      }
+      if (pairs.length) {
+        log.push(`этапы «Уехали» и «Ждем заявку» объединены у ${pairs.length} польз.; перенесено лидов — ${movedLeads}`);
       }
     },
     { timeout: 120_000 },

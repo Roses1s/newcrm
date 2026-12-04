@@ -37,6 +37,7 @@ export function LeadPriorityControl({ leadId, priority }: { leadId: string; prio
   useEffect(() => setValue(priority), [priority]);
 
   function change(next: number) {
+    if (next === value) return;
     const prev = value;
     setValue(next);
     setError(null);
@@ -141,9 +142,13 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
   );
 }
 
-/** «✓ Сохранено» / «Сохранение…» — изменения на странице сохраняются сразу. */
+/**
+ * «Сохранение…» / «✓ Сохранено» — появляется только когда что-то реально
+ * сохраняется и через пару секунд исчезает (0.14.2).
+ */
 export function SaveIndicator() {
   const state = useSaveState();
+  if (state === "idle") return null;
   if (state === "saving") {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.71875rem] font-medium text-ink-3" data-save-state="saving">
@@ -160,7 +165,14 @@ export function SaveIndicator() {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.71875rem] font-medium text-money" data-save-state={state}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap text-[0.71875rem] font-medium text-money transition-opacity duration-300 animate-in fade-in-0",
+        state === "fading" && "opacity-0",
+      )}
+      data-save-state={state}
+      role="status"
+    >
       <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
       Сохранено
     </span>
