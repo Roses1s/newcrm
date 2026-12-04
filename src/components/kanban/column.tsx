@@ -60,7 +60,10 @@ export function Column({
           {...dragProvided.draggableProps}
           data-stage-column={column.name}
           className={cn(
-            "flex w-[18.25rem] shrink-0 flex-col gap-2.5 rounded-[0.875rem]",
+            // Колонки растягиваются на всю ширину (0.14.4): «Добавить этап» —
+            // у правого края, под «Создать лид»; уже 18,25rem не сжимаются
+            // (много этапов — доска прокручивается вбок).
+            "flex min-w-[18.25rem] flex-1 basis-0 flex-col gap-2.5 rounded-[0.875rem]",
             dragSnapshot.isDragging && "bg-background/90 shadow-lg ring-2 ring-primary/40",
           )}
         >

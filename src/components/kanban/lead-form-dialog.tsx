@@ -25,7 +25,8 @@ interface ManagerOption {
 }
 
 /**
- * Создание лида (0.12.3): только Компания, ИНН, Контактное лицо, Телефон
+ * Создание лида (0.12.3): только Компания, ИНН, Контактное лицо, Телефон,
+ * E-mail (с 0.14.4)
  * (у администратора ещё «Ответственный»). Лид попадает в первый этап
  * ответственного, приоритет 0, без даты звонка. Остальное — на странице лида.
  */
@@ -82,6 +83,7 @@ function LeadFormInner({
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
   const [inn, setInn] = useState("");
+  const [email, setEmail] = useState("");
   const [managerId, setManagerId] = useState(
     defaultManagerId && managers.some((m) => m.id === defaultManagerId)
       ? defaultManagerId
@@ -97,6 +99,7 @@ function LeadFormInner({
       const res = await safe(createLead)({
         company,
         inn: inn || null,
+        email: email || null,
         contactName,
         phone,
         // Этап — первый у ответственного («Новый»), приоритет 0, без даты.
@@ -152,6 +155,18 @@ function LeadFormInner({
             required
             maxLength={LEAD_LIMITS.phone}
             placeholder="+7 (___) ___-__-__"
+          />
+        </Field>
+
+        <Field label="E-mail" className="col-span-2">
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            maxLength={LEAD_LIMITS.email}
+            placeholder="logist@company.ru"
+            aria-label="E-mail"
+            autoComplete="off"
           />
         </Field>
 

@@ -3,8 +3,7 @@ import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Sidebar } from "@/components/sidebar";
-import { PAGE_MAX_WIDTH, SIDEBAR_COOKIE } from "@/lib/constants";
-import { cn } from "@/lib/utils";
+import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { Header } from "@/components/header";
 import { BoardSearchProvider } from "@/components/board-search";
 import type { ManagerOption } from "@/lib/types";
@@ -37,7 +36,7 @@ export default async function DashboardLayout({
         <Sidebar user={user} initialCollapsed={sidebarCollapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header user={user} />
-          <main className={cn("w-full flex-1 overflow-hidden p-4 md:p-6", PAGE_MAX_WIDTH)}>{children}</main>
+          <main className="flex-1 overflow-hidden p-4 md:p-6">{children}</main>
         </div>
       </div>
     </BoardSearchProvider>

@@ -375,7 +375,7 @@ export async function createLead(
     typeof input.contactName === "string" ? input.contactName.trim() || null : null;
   const tooLong = checkLengths({ company, contactName, phone });
   if (tooLong) return { ok: false, error: tooLong };
-  const req = parseRequisites({ inn: input.inn ?? null });
+  const req = parseRequisites({ inn: input.inn ?? null, email: input.email ?? null });
   if (typeof req === "string") return { ok: false, error: req };
 
   // Ответственный менеджер
@@ -408,6 +408,7 @@ export async function createLead(
       contactName,
       phone,
       inn: req.inn ?? null,
+      email: req.email ?? null,
       stageId: stage.id,
       position,
       priority,

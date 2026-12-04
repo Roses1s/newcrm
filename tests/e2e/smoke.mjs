@@ -1196,7 +1196,10 @@ r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00'
 check('нельзя назначить лид отключённому', r.data?.error === 'Менеджер отключён — выберите другого', JSON.stringify(r.data));
 r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', inn: '12345', assignedManagerId: m3 }], { cookie: ADMIN });
 check('создание лида: некорректный ИНН — ошибка (0.12.3)', r.data?.ok === false && String(r.data.error).includes('ИНН'), JSON.stringify(r.data));
-r = await action('createLead', [{ company: 'ООО «ИНН-Тест»', phone: '+7 900 000-00-01', inn: ' 7712 345 678 ', contactName: 'Иван', assignedManagerId: m3 }], { cookie: ADMIN });
+r = await action('createLead', [{ company: 'Тест', phone: '+7 900 000-00-00', email: 'не-почта', assignedManagerId: m3 }], { cookie: ADMIN });
+check('создание лида: некорректный e-mail — ошибка (0.14.4)', r.data?.ok === false && r.data.error === 'Некорректный e-mail', JSON.stringify(r.data));
+r = await action('createLead', [{ company: 'ООО «ИНН-Тест»', phone: '+7 900 000-00-01', inn: ' 7712 345 678 ', email: ' Logist@Test.RU ', contactName: 'Иван', assignedManagerId: m3 }], { cookie: ADMIN });
+check('создание лида: e-mail сохранён (0.14.4)', r.data?.ok === true && r.data.lead.email === 'logist@test.ru', JSON.stringify(r.data?.lead?.email));
 check('создание лида: 4 поля, ИНН сохранён, первый этап, приоритет 0 (0.12.3)', r.data?.ok === true && r.data.lead.inn === '7712345678' && r.data.lead.contactName === 'Иван'
   && r.data.lead.stage.name === 'Новый' && r.data.lead.priority === 0 && r.data.lead.nextCallDate === null, JSON.stringify(r.data));
 if (r.data?.lead?.id) await action('deleteLead', [r.data.lead.id], { cookie: ADMIN });
@@ -1243,8 +1246,8 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.14.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.3'));
-check('шапка и страница — по ширине доски (0.14.3)', (p.html.match(/max-w-\[109rem\]/g) || []).length >= 2);
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.14.4', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.4'));
+check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
 check('оформление v0.11: группы меню и профиль внизу меню', ['Продажи', 'Отчёты', 'Управление'].every((t) => p.html.includes(t)) && p.html.includes('aria-label="Меню профиля"'));
