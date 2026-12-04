@@ -16,15 +16,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
 import { deleteOrder, setOrderStatus, updateOrder } from "@/actions/orders";
-import { ORDER_STATUSES, VAT_RATES, VEHICLE_TYPES, withoutVat } from "@/lib/constants";
+import { ORDER_STATUSES, OVERHEAD_RATE, VAT_RATES, VEHICLE_TYPES } from "@/lib/constants";
+import { orderMoney, withoutVat } from "@/lib/order-money";
 import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
-import { cn, formatMoney, orderMargin } from "@/lib/utils";
+import { cn, formatMoney } from "@/lib/utils";
 import type { OrderDTO, OrderInput, OrderStatus, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). */
-type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat">;
+type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat" | "number">;
 type VatField = "clientVat" | "carrierVat";
 
 const NUMBER_FIELDS: Field[] = ["weightTons", "volumeM3", "clientRate", "carrierRate"];
@@ -46,6 +47,8 @@ function toInput(o: OrderDTO): OrderInput {
     clientVat: o.clientVat,
     carrierVat: o.carrierVat,
     carrierName: o.carrierName,
+    carrierInn: o.carrierInn,
+    carrierContact: o.carrierContact,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,
@@ -297,6 +300,8 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
 
       <Section title="Исполнитель">
         <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
+        <TextRow {...common} field="carrierInn" label="ИНН перевозчика" inputMode="decimal" mono placeholder="10 или 12 цифр" />
+        <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
         <TextRow {...common} field="driverPhone" label="Телефон водителя" type="tel" inputMode="tel" mono placeholder="+7 900 000-00-00" />
         <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
@@ -490,7 +495,8 @@ function OrderItemsBlock({
   error: FieldError;
 }) {
   const [tab, setTab] = useState<Tab>("items");
-  const margin = orderMargin(order);
+  const money = orderMoney(order);
+  const margin = money?.margin ?? null;
   const itemsError = error && ["clientRate", "carrierRate", "clientVat", "carrierVat"].includes(error.field) ? error : null;
   const tabs: { id: Tab; label: string }[] = [
     { id: "items", label: "Позиции заказа" },
@@ -556,8 +562,30 @@ function OrderItemsBlock({
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 px-2 pt-3">
-            {itemsError && <p className="mr-auto text-xs font-medium text-destructive">{itemsError.text}</p>}
+          {itemsError && <p className="px-2 pt-3 text-xs font-medium text-destructive">{itemsError.text}</p>}
+          {money && (
+            <dl className="ml-auto grid w-full max-w-[26rem] grid-cols-[1fr_auto] gap-x-6 gap-y-1 px-2 pt-3 text-[0.78125rem]" data-order-calc>
+              {[
+                ["Заказчик платит (с налогом)", money.clientTotal],
+                ["Налог с продажи, начислено", money.clientVatAmount],
+                ["Выручка без налога", money.clientNet],
+                ["Перевозчик (с налогом)", -money.carrierTotal],
+                ["Налог по закупкам, к вычету", money.carrierVatAmount],
+                ["Расходы без налога", money.carrierNet],
+                ["Прибыль без налога", money.profit],
+                [`Издержки компании ${Math.round(OVERHEAD_RATE * 100)}%`, -money.overhead],
+              ].map(([label, value]) => (
+                <div key={label as string} className="contents">
+                  <dt className="text-ink-3">{label}</dt>
+                  <dd className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                    {(value as number) < 0 ? "−" : ""}
+                    {formatMoney(Math.abs(value as number))} ₽
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 px-2 pt-2">
             <span className="text-[0.8125rem] text-ink-3">Маржа</span>
             <span
               data-order-margin

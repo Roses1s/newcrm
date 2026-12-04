@@ -5,23 +5,10 @@ import type { OrderDTO, OrderStatus } from "@/lib/types";
 /** «all» — все, «active» — в работе (машина ещё не выгрузилась), либо конкретный статус. */
 export type StatusFilter = "all" | "active" | OrderStatus;
 
+/** Фильтр заявок: поиск (поле в шапке, 0.14) и статус. Фильтр по датам убран в 0.14. */
 export interface OrderFilters {
   query: string;
   status: StatusFilter;
-  /** Дата загрузки «с» / «по» (YYYY-MM-DD, пусто — без ограничения). */
-  dateFrom: string;
-  dateTo: string;
-}
-
-export const EMPTY_ORDER_FILTERS: OrderFilters = {
-  query: "",
-  status: "all",
-  dateFrom: "",
-  dateTo: "",
-};
-
-export function hasActiveOrderFilters(f: OrderFilters): boolean {
-  return f.query.trim() !== "" || f.status !== "all" || f.dateFrom !== "" || f.dateTo !== "";
 }
 
 function digits(value: string): string {
@@ -43,11 +30,6 @@ export function createOrderMatcher(
   const queryDigits = digits(query);
 
   return (o) => {
-    if (f.dateFrom || f.dateTo) {
-      if (!o.loadingDate) return false;
-      if (f.dateFrom && o.loadingDate < f.dateFrom) return false;
-      if (f.dateTo && o.loadingDate > f.dateTo) return false;
-    }
     if (words.length === 0) return true;
 
     // «12» или «№12» — номер заявки.
@@ -55,7 +37,7 @@ export function createOrderMatcher(
     // Телефоны — по цифрам.
     if (
       queryDigits.length >= 3 &&
-      [o.client.phone, o.driverPhone ?? ""].some((p) => digits(p).includes(queryDigits))
+      [o.client.phone, o.driverPhone ?? "", o.carrierContact ?? "", o.carrierInn ?? ""].some((p) => digits(p).includes(queryDigits))
     ) {
       return true;
     }
@@ -70,6 +52,8 @@ export function createOrderMatcher(
       o.cargo,
       o.vehicleType,
       o.carrierName,
+      o.carrierInn,
+      o.carrierContact,
       o.driverName,
       o.driverPhone,
       o.vehiclePlate,
@@ -85,9 +69,9 @@ export function createOrderMatcher(
 
 export interface OrderTotals {
   count: number;
-  /** Сумма ставок клиента. */
+  /** «Всего» — сумма цен заказчика (с налогом). */
   turnover: number;
-  /** Маржа по заявкам, где указаны обе ставки. */
+  /** Маржа (после НДС и издержек 25 %) по заявкам, где указаны обе ставки. */
   margin: number;
 }
 

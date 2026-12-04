@@ -178,6 +178,8 @@ export interface OrderDTO {
   clientVat: VatRate;
   carrierVat: VatRate;
   carrierName: string | null;
+  carrierInn: string | null;
+  carrierContact: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -191,6 +193,8 @@ export type VatRate = "VAT22" | "VAT10" | "VAT7" | "VAT5" | "VAT0" | "NONE";
 
 /** Поля формы заявки (создание и редактирование). */
 export interface OrderInput {
+  /** Номер заявки — только при создании; пусто — следующий по порядку (0.14). */
+  number?: number | null;
   status: OrderStatus;
   loadingAddress: string;
   unloadingAddress: string;
@@ -206,6 +210,8 @@ export interface OrderInput {
   clientVat?: VatRate;
   carrierVat?: VatRate;
   carrierName: string | null;
+  carrierInn?: string | null;
+  carrierContact?: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;

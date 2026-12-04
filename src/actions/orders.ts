@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
 import { prisma } from "@/lib/db";
-import { isForeignKeyViolation, isNotFound } from "@/lib/prisma-errors";
+import { isForeignKeyViolation, isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
@@ -41,6 +41,8 @@ type OrderData = {
   clientVat?: VatRate;
   carrierVat?: VatRate;
   carrierName: string | null;
+  carrierInn?: string | null;
+  carrierContact?: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -75,6 +77,26 @@ function vat(value: unknown, label: string): VatRate | undefined {
     throw new InputError(`Некорректный налог («${label}»)`);
   }
   return value as VatRate;
+}
+
+/** ИНН перевозчика: не передан — undefined (не меняется), пусто — null, иначе 10 или 12 цифр. */
+function inn(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  const clean = text(value, "ИНН перевозчика", 20);
+  if (clean === null) return null;
+  const d = clean.replace(/\s/g, "");
+  if (!/^(\d{10}|\d{12})$/.test(d)) throw new InputError("ИНН перевозчика — 10 или 12 цифр");
+  return d;
+}
+
+/** Номер новой заявки: пусто — null (следующий по порядку). */
+function orderNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 999_999_999) {
+    throw new InputError("Номер заявки — целое число от 1");
+  }
+  return n;
 }
 
 function date(value: unknown, label: string): Date | null {
@@ -121,6 +143,8 @@ function parseOrderInput(input: OrderInput): OrderData {
     clientVat: vat(input.clientVat, "Заказчик"),
     carrierVat: vat(input.carrierVat, "Перевозчик"),
     carrierName: text(input.carrierName, "Перевозчик"),
+    carrierInn: inn(input.carrierInn),
+    carrierContact: input.carrierContact === undefined ? undefined : text(input.carrierContact, "Контакт перевозчика"),
     driverName: text(input.driverName, "Водитель"),
     driverPhone: text(input.driverPhone, "Телефон водителя", 50),
     vehiclePlate: text(input.vehiclePlate, "Госномер", 50),
@@ -219,8 +243,10 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
   }
 
   let data: OrderData;
+  let number: number | null;
   try {
     data = parseOrderInput(input);
+    number = orderNumber(input?.number);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
@@ -230,8 +256,16 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
   let created: { id: string; number: number };
   try {
     created = await prisma.$transaction(async (tx) => {
+      // Номер не указан — следующий по порядку, пропуская занятые вручную.
+      let n = number;
+      while (n === null) {
+        const [row] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT nextval(pg_get_serial_sequence('"Order"', 'number'))::int AS n`;
+        const taken = await tx.order.findUnique({ where: { number: row.n }, select: { id: true } });
+        if (!taken) n = row.n;
+      }
       const order = await tx.order.create({
-        data: { ...data, leadId: lead.id, createdById: session.userId },
+        data: { ...data, number: n, leadId: lead.id, createdById: session.userId },
         select: { id: true, number: true },
       });
       await logLeadEvent(tx, {
@@ -251,6 +285,9 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
   } catch (e) {
     // Лид удалили, пока заполнялась форма.
     if (isForeignKeyViolation(e)) return { ok: false, error: "Лид не найден — возможно, его удалили" };
+    if (isUniqueViolation(e)) {
+      return { ok: false, error: number ? `Заявка №${number} уже есть — укажите другой номер` : "Не удалось присвоить номер — попробуйте ещё раз" };
+    }
     throw e;
   }
 

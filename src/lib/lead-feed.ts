@@ -1,6 +1,7 @@
 // Загрузка ленты чаттера лида или заявки: примечания (с файлами) + история.
 // Чаттер заявки (0.13) — записи с orderId этой заявки; чаттер лида — записи
-// без orderId, плюс смены статусов его заявок (обзор по клиенту).
+// без orderId. Смены статуса заявок в чаттере лида не показываются (0.14,
+// в т.ч. старые записи до 0.13) — только в чаттере самой заявки.
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -81,12 +82,9 @@ async function visibleEventIds(
   const older = before
     ? Prisma.sql`AND ("createdAt" < ${new Date(before.createdAt)} OR ("createdAt" = ${new Date(before.createdAt)} AND id < ${before.id}))`
     : Prisma.empty;
-  const scope = orderId
-    ? Prisma.sql`AND "orderId" = ${orderId}`
-    : Prisma.sql`AND ("orderId" IS NULL OR EXISTS (
-        SELECT 1 FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(changes::jsonb) = 'array' THEN changes::jsonb ELSE '[]'::jsonb END
-        ) AS c WHERE c->>'field' LIKE ${prefix}))`;
+  const scope = orderId ? Prisma.sql`AND "orderId" = ${orderId}` : Prisma.sql`AND "orderId" IS NULL`;
+  // «Статус заявки №N» — только в чаттере заявки.
+  const statusField = orderId ? Prisma.sql`OR c->>'field' LIKE ${prefix}` : Prisma.empty;
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM "LeadEvent"
     WHERE "leadId" = ${leadId} ${older} ${scope}
@@ -96,7 +94,7 @@ async function visibleEventIds(
           SELECT 1 FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(changes::jsonb) = 'array' THEN changes::jsonb ELSE '[]'::jsonb END
           ) AS c
-          WHERE c->>'field' = ANY(${fields}) OR c->>'field' LIKE ${prefix}
+          WHERE c->>'field' = ANY(${fields}) ${statusField}
         )
       )
     ORDER BY "createdAt" DESC, id DESC

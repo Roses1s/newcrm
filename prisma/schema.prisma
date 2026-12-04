@@ -279,7 +279,9 @@ model Order {
   carrierVat  VatRate  @default(VAT22)    // Налог в ставке перевозчика (с 0.13.1)
 
   // Исполнитель
-  carrierName  String? // Перевозчик
+  carrierName    String? // Перевозчик
+  carrierInn     String? // ИНН перевозчика (с 0.14)
+  carrierContact String? // Контакт перевозчика: имя, телефон (с 0.14)
   driverName   String? // Водитель
   driverPhone  String? // Телефон водителя
   vehiclePlate String? // Госномер

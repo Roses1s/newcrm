@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Search, Users, X } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { Lock, Users } from "lucide-react";
+import { useBoardSearch } from "@/components/board-search";
 import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
@@ -24,7 +24,8 @@ export function ClientsTable({
   isAdmin: boolean;
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
+  // Поиск — поле в шапке (0.14).
+  const { query } = useBoardSearch();
   const [scope, setScope] = useState<Scope>("all");
 
   const mineCount = useMemo(() => clients.filter((c) => c.canOpen).length, [clients]);
@@ -79,30 +80,6 @@ export function ClientsTable({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setQuery("");
-            }}
-            placeholder="Поиск: компания, контакт, телефон, менеджер…"
-            aria-label="Поиск клиентов"
-            className="rounded-full pl-10 pr-9 shadow-xs"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-foreground"
-              aria-label="Очистить поиск"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
         <div className="flex flex-wrap gap-1.5">
           {scopes.map((s) => {
             const active = scope === s.value;

@@ -126,6 +126,8 @@ export type OrderWithRelations = {
   clientVat: string;
   carrierVat: string;
   carrierName: string | null;
+  carrierInn: string | null;
+  carrierContact: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -167,6 +169,8 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     clientVat: o.clientVat as VatRate,
     carrierVat: o.carrierVat as VatRate,
     carrierName: o.carrierName,
+    carrierInn: o.carrierInn,
+    carrierContact: o.carrierContact,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,

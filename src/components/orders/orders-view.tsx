@@ -1,34 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CREATE_ORDER_EVENT } from "@/lib/save-state";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, Plus, Search, X } from "lucide-react";
+import { ClipboardList, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { useBoardSearch } from "@/components/board-search";
 import { ORDER_STATUSES } from "@/lib/constants";
 import {
-  EMPTY_ORDER_FILTERS,
   computeTotals,
   createOrderMatcher,
-  hasActiveOrderFilters,
   matchesStatus,
-  type OrderFilters,
   type StatusFilter,
 } from "@/lib/order-filters";
-import { cn, formatDay, formatMoney, orderMargin } from "@/lib/utils";
+import { cn, formatDateShort, formatMoney, orderMargin } from "@/lib/utils";
 import type { LeadOption, OrderDTO } from "@/lib/types";
 import { OrderFormDialog } from "./order-form-dialog";
 import { OrderStatusBadge } from "./order-status-badge";
 
-type FormState = { open: false } | { open: true; mode: "create" };
+type FormState = { open: false } | { open: true };
+
+/** Склонение: 1 заявка, 2 заявки, 5 заявок. */
+function ordersWord(n: number): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "заявка";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "заявки";
+  return "заявок";
+}
 
 export function OrdersView({
   initialOrders,
   leadOptions,
   fixedLead,
-  showManager,
   showClient = true,
   compact = false,
 }: {
@@ -37,16 +42,21 @@ export function OrdersView({
   leadOptions?: LeadOption[];
   /** Карточка клиента: новая заявка создаётся сразу для этого лида. */
   fixedLead?: LeadOption;
-  showManager: boolean;
+  /** Не используется с 0.14 (колонка «Продавец» видна всем). */
+  showManager?: boolean;
   showClient?: boolean;
-  /** Компактный вид (страница лида): только таблица — без поиска, фильтров, кнопки и итогов. */
+  /** Компактный вид (страница лида): только таблица — без фильтров и кнопки. */
   compact?: boolean;
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
-  const [filters, setFilters] = useState<OrderFilters>(EMPTY_ORDER_FILTERS);
+  const [status, setStatus] = useState<StatusFilter>("all");
   const [form, setForm] = useState<FormState>({ open: false });
-  const searchRef = useRef<HTMLInputElement>(null);
+  // Поиск — в шапке (0.14); в компактном виде (страница лида) не применяется.
+  const { query: headerQuery } = useBoardSearch();
+  const query = compact ? "" : headerQuery;
+
+  useEffect(() => setOrders(initialOrders), [initialOrders]);
 
   // Заявка открывается отдельной страницей (0.13); со страницы лида — с возвратом к лиду.
   const orderHref = (o: OrderDTO) => `/orders/${o.number}${fixedLead ? "?from=lead" : ""}`;
@@ -54,36 +64,20 @@ export function OrdersView({
   // Кнопка «Создать заявку» у полосы этапов на странице лида.
   useEffect(() => {
     if (!fixedLead) return;
-    const open = () => setForm({ open: true, mode: "create" });
+    const open = () => setForm({ open: true });
     window.addEventListener(CREATE_ORDER_EVENT, open);
     return () => window.removeEventListener(CREATE_ORDER_EVENT, open);
   }, [fixedLead]);
 
-  // «/» — переход к поиску (в компактном виде поиска нет).
-  useEffect(() => {
-    if (compact) return;
-    function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
-      const typing =
-        t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable);
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [compact]);
-
-  // Фильтры без статуса — для счётчиков на кнопках статусов.
+  // Поиск без статуса — для счётчиков на кнопках статусов.
   const baseFiltered = useMemo(() => {
-    const match = createOrderMatcher(filters);
+    const match = createOrderMatcher({ query });
     return orders.filter(match);
-  }, [orders, filters]);
+  }, [orders, query]);
 
   const visible = useMemo(
-    () => baseFiltered.filter((o) => matchesStatus(o, filters.status)),
-    [baseFiltered, filters.status],
+    () => baseFiltered.filter((o) => matchesStatus(o, status)),
+    [baseFiltered, status],
   );
 
   const totals = useMemo(() => computeTotals(visible), [visible]);
@@ -103,133 +97,51 @@ export function OrdersView({
     router.push(orderHref(order));
   }
 
-  function handleCancel() {
-    setForm({ open: false });
-  }
-
   const canCreate = !!fixedLead || (leadOptions?.length ?? 0) > 0;
-  const active = hasActiveOrderFilters(filters);
+  const filtered = query.trim() !== "" || status !== "all";
 
   const statusButtons: { value: StatusFilter; label: string }[] = [
     { value: "all", label: "Все" },
     { value: "active", label: "В работе" },
     ...ORDER_STATUSES.map((s) => ({ value: s.value as StatusFilter, label: s.label })),
   ];
+  const cols = showClient ? 8 : 7;
 
   return (
     <div className="flex flex-col gap-3">
       {!compact && (
-      <>
-      {/* Панель: поиск, даты, создание */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
-            <Input
-              ref={searchRef}
-              value={filters.query}
-              onChange={(e) => setFilters({ ...filters, query: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setFilters({ ...filters, query: "" });
-              }}
-              placeholder="Поиск: №, клиент, адрес, водитель…"
-              aria-label="Поиск заявок"
-              className="rounded-full pl-10 pr-9 shadow-xs"
-            />
-            {filters.query && (
-              <button
-                type="button"
-                onClick={() => setFilters({ ...filters, query: "" })}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-foreground"
-                aria-label="Очистить поиск"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Статусы */}
+          <div className="flex flex-wrap gap-1.5" data-order-status-filter>
+            {statusButtons.map((b) => {
+              const count = statusCounts[b.value] ?? 0;
+              const isActive = status === b.value;
+              return (
+                <button
+                  key={b.value}
+                  type="button"
+                  onClick={() => setStatus(b.value)}
+                  className={cn(
+                    "inline-flex h-[2.125rem] items-center rounded-full border bg-card px-3.5 text-[0.78125rem] font-semibold transition-colors",
+                    isActive
+                      ? "border-transparent bg-primary-soft text-primary-ink"
+                      : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
+                  )}
+                >
+                  {b.label}
+                  <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[0.65625rem] font-medium", isActive ? "bg-card/70" : "bg-secondary")}>{count}</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm text-muted-foreground">Загрузка:</span>
-            <Input
-              type="date"
-              value={filters.dateFrom}
-              onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
-              aria-label="Дата загрузки с"
-              className="w-36"
-            />
-            <span className="text-muted-foreground">—</span>
-            <Input
-              type="date"
-              value={filters.dateTo}
-              onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
-              aria-label="Дата загрузки по"
-              className="w-36"
-            />
-          </div>
-          {active && (
-            <Button variant="ghost" size="sm" onClick={() => setFilters(EMPTY_ORDER_FILTERS)}>
-              <X className="h-4 w-4" />
-              Сбросить
-            </Button>
-          )}
-        </div>
-        <Button
-          onClick={() => setForm({ open: true, mode: "create" })}
-          disabled={!canCreate}
-          title={canCreate ? undefined : "Сначала создайте лида на доске «Лиды»"}
-        >
-          <Plus className="h-4 w-4" />
-          Новая заявка
-        </Button>
-      </div>
-
-      {/* Статусы */}
-      <div className="flex flex-wrap gap-1.5">
-        {statusButtons.map((b) => {
-          const count = statusCounts[b.value] ?? 0;
-          const isActive = filters.status === b.value;
-          return (
-            <button
-              key={b.value}
-              type="button"
-              onClick={() => setFilters({ ...filters, status: b.value })}
-              className={cn(
-                "inline-flex h-[2.125rem] items-center rounded-full border bg-card px-3.5 text-[0.78125rem] font-semibold transition-colors",
-                isActive
-                  ? "border-transparent bg-primary-soft text-primary-ink"
-                  : "text-muted-foreground shadow-xs hover:border-line-strong hover:text-foreground",
-              )}
-            >
-              {b.label}
-              <span className={cn("ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[0.65625rem] font-medium", isActive ? "bg-card/70" : "bg-secondary")}>{count}</span>
-            </button>
-          );
-        })}
-      </div>
-      </>
-      )}
-
-      {/* Итоги */}
-      {!compact && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-            Заявок: <span className="font-medium text-foreground">{totals.count}</span>
-            {active || filters.status !== "all" ? ` из ${orders.length}` : ""}
-          </span>
-          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-            Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
-          </span>
-          <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-            Маржа:{" "}
-            <span
-              className={cn(
-                "font-semibold",
-                totals.margin < 0 ? "text-destructive" : "text-money",
-              )}
-            >
-              {formatMoney(totals.margin)} ₽
-            </span>
-          </span>
-          <span className="hidden px-1 text-xs lg:inline">«/» — поиск</span>
+          <Button
+            onClick={() => setForm({ open: true })}
+            disabled={!canCreate}
+            title={canCreate ? undefined : "Сначала создайте лида на доске «Лиды»"}
+          >
+            <Plus className="h-4 w-4" />
+            Новая заявка
+          </Button>
         </div>
       )}
 
@@ -245,23 +157,22 @@ export function OrdersView({
               ? compact
                 ? "Нажмите «Создать заявку» над карточкой клиента."
                 : "Откройте лида на доске и нажмите «Создать заявку» — или кнопку «Новая заявка» выше."
-              : "Измените поиск или фильтры."}
+              : "Измените поиск в шапке или фильтр статуса."}
           </p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-[0.875rem] border bg-card shadow-sm">
-          <table className="w-full min-w-[56.25rem] text-[0.8125rem] tabular-nums">
+          <table className="w-full min-w-[56.25rem] text-[0.8125rem] tabular-nums" data-orders-table>
             <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
               <tr>
-                <th className="px-3.5 py-3 font-semibold">№</th>
-                <th className="px-3.5 py-3 font-semibold">Статус</th>
+                <th className="px-3.5 py-3 font-semibold">Номер</th>
+                <th className="px-3.5 py-3 font-semibold">Дата создания</th>
+                <th className="px-3.5 py-3 font-semibold">Продавец</th>
                 {showClient && <th className="px-3.5 py-3 font-semibold">Клиент</th>}
-                <th className="px-3.5 py-3 font-semibold">Маршрут</th>
-                <th className="px-3.5 py-3 font-semibold">Загрузка</th>
-                <th className="px-3.5 py-3 font-semibold">Груз / ТС</th>
-                <th className="px-3.5 py-3 text-right font-semibold">Ставка клиента</th>
+                <th className="px-3.5 py-3 font-semibold">Перевозчик</th>
+                <th className="px-3.5 py-3 font-semibold">Статус</th>
                 <th className="px-3.5 py-3 text-right font-semibold">Маржа</th>
-                {showManager && <th className="px-3.5 py-3 font-semibold">Менеджер</th>}
+                <th className="px-3.5 py-3 text-right font-semibold">Всего</th>
               </tr>
             </thead>
             <tbody>
@@ -276,73 +187,68 @@ export function OrdersView({
                     }}
                     tabIndex={0}
                     data-order-row={o.number}
-                    className="cursor-pointer border-b align-top transition-colors last:border-0 hover:bg-surface-hover focus:bg-surface-hover focus:outline-none"
+                    className="cursor-pointer border-b align-middle transition-colors hover:bg-surface-hover focus:bg-surface-hover focus:outline-none"
                   >
                     <td className="whitespace-nowrap px-3.5 py-3 font-mono font-semibold">
                       <Link href={orderHref(o)} onClick={(e) => e.stopPropagation()} className="hover:text-primary" tabIndex={-1}>
                         №{o.number}
                       </Link>
                     </td>
+                    <td className="whitespace-nowrap px-3.5 py-3 font-mono text-xs text-muted-foreground" suppressHydrationWarning>
+                      {formatDateShort(o.createdAt)}
+                    </td>
+                    <td className="max-w-[10rem] truncate px-3.5 py-3 text-muted-foreground">{o.manager.name}</td>
+                    {showClient && (
+                      <td className="max-w-[13rem] truncate px-3.5 py-3 font-medium">{o.client.company}</td>
+                    )}
+                    <td className="max-w-[13rem] truncate px-3.5 py-3">{o.carrierName ?? <span className="text-ink-4">—</span>}</td>
                     <td className="px-3.5 py-3">
                       <OrderStatusBadge status={o.status} />
                     </td>
-                    {showClient && (
-                      <td className="max-w-[12.5rem] px-3.5 py-3">
-                        <div className="truncate font-medium">{o.client.company}</div>
-                        <div className="truncate text-xs text-muted-foreground">{o.client.phone}</div>
-                      </td>
-                    )}
-                    <td className="max-w-[16.25rem] px-3.5 py-3">
-                      <div className="truncate">{o.loadingAddress}</div>
-                      <div className="truncate text-xs text-muted-foreground">→ {o.unloadingAddress}</div>
-                    </td>
-                    <td className="whitespace-nowrap px-3.5 py-3">{formatDay(o.loadingDate)}</td>
-                    <td className="max-w-[11.25rem] px-3.5 py-3">
-                      <div className="truncate">{o.cargo ?? "—"}</div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {[
-                          o.weightTons != null ? `${o.weightTons} т` : null,
-                          o.vehicleType,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-3.5 py-3 text-right">
-                      {o.clientRate != null ? `${formatMoney(o.clientRate)} ₽` : "—"}
-                    </td>
                     <td
+                      data-order-row-margin
                       className={cn(
-                        "whitespace-nowrap px-3.5 py-3 text-right font-medium",
-                        margin == null
-                          ? "text-muted-foreground"
-                          : margin < 0
-                            ? "text-destructive"
-                            : "text-money",
+                        "whitespace-nowrap px-3.5 py-3 text-right font-mono font-medium",
+                        margin == null ? "text-ink-4" : margin < 0 ? "text-destructive" : "text-money",
                       )}
                     >
                       {margin != null ? `${formatMoney(margin)} ₽` : "—"}
                     </td>
-                    {showManager && (
-                      <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
-                        {o.manager.name}
-                      </td>
-                    )}
+                    <td data-order-row-total className="whitespace-nowrap px-3.5 py-3 text-right font-mono font-semibold">
+                      {o.clientRate != null ? `${formatMoney(o.clientRate)} ₽` : <span className="font-normal text-ink-4">—</span>}
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
+            {/* Итоги — внизу таблицы (0.14) */}
+            <tfoot data-orders-totals>
+              <tr className="bg-surface-2/60 text-muted-foreground">
+                <td colSpan={cols - 2} className="px-3.5 py-3 text-xs">
+                  Итого: <span className="font-semibold text-foreground">{totals.count}</span> {ordersWord(totals.count)}
+                  {filtered ? ` из ${orders.length}` : ""}
+                </td>
+                <td
+                  data-orders-total-margin
+                  className={cn("whitespace-nowrap px-3.5 py-3 text-right font-mono font-semibold", totals.margin < 0 && "text-destructive")}
+                >
+                  {formatMoney(totals.margin)} ₽
+                </td>
+                <td data-orders-total-sum className="whitespace-nowrap px-3.5 py-3 text-right font-mono font-semibold">
+                  {formatMoney(totals.turnover)} ₽
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
 
       <OrderFormDialog
         open={form.open}
-        mode="create"
         lead={fixedLead}
         leadOptions={leadOptions}
         onSaved={handleSaved}
-        onCancel={handleCancel}
+        onCancel={() => setForm({ open: false })}
       />
     </div>
   );

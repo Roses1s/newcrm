@@ -108,12 +108,8 @@ export const VAT_RATES: VatMeta[] = [
 
 export const VAT_VALUES = VAT_RATES.map((v) => v.value);
 
-/** Сумма без налога: цена включает налог → цена / (1 + ставка), до копеек. */
-export function withoutVat(price: number | null, vat: VatRate): number | null {
-  if (price == null) return null;
-  const rate = VAT_RATES.find((v) => v.value === vat)?.rate ?? 0;
-  return Math.round((price / (1 + rate)) * 100) / 100;
-}
+/** Издержки компании — доля от прибыли без НДС (0.14). */
+export const OVERHEAD_RATE = 0.25;
 
 export const ORDER_STATUSES: OrderStatusMeta[] = [
   { value: "NEW", label: "Новая", badge: "bg-secondary text-muted-foreground", active: true },

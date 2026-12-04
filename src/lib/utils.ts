@@ -34,7 +34,12 @@ export function formatDate(iso: string): string {
 
 /** Форматирует сумму в рублях: «145 000», с копейками — «1 234,5». */
 export function formatMoney(amount: number): string {
-  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(amount);
+  // Есть копейки — всегда две цифры («18 754,10»), целые рубли — без «,00».
+  const hasKopecks = Math.round(Math.abs(amount) * 100) % 100 !== 0;
+  return new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: hasKopecks ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(amount);
 }
 
 // --- Деньги -----------------------------------------------------------------
@@ -56,6 +61,20 @@ export function subtractMoney(a: number, b: number): number {
   return fromKopecks(toKopecks(a) - toKopecks(b));
 }
 
+/** Дата момента (ISO) по часовому поясу CRM: → "03.12.2026". */
+export function formatDateShort(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString("ru-RU", {
+      timeZone: APP_TIME_ZONE,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 /** Дата без времени: "2026-12-03" → "03.12.2026". */
 export function formatDay(day: string | null | undefined): string {
   if (!day) return "—";
@@ -63,11 +82,5 @@ export function formatDay(day: string | null | undefined): string {
   return y && m && d ? `${d}.${m}.${y}` : day;
 }
 
-/** Маржа заявки — только если указаны обе ставки. */
-export function orderMargin(o: {
-  clientRate: number | null;
-  carrierRate: number | null;
-}): number | null {
-  if (o.clientRate == null || o.carrierRate == null) return null;
-  return subtractMoney(o.clientRate, o.carrierRate);
-}
+/** Маржа заявки (0.14): прибыль без НДС минус издержки 25 %. См. order-money.ts. */
+export { orderMargin } from "@/lib/order-money";

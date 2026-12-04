@@ -4,7 +4,8 @@ import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
-import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus } from "@/lib/types";
+import { orderMargin } from "@/lib/order-money";
+import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
 
 /**
  * Чьи данные показывать: Manager — всегда только свои;
@@ -68,6 +69,8 @@ type ClientOrderRow = {
   /** DECIMAL из БД (Prisma.Decimal). */
   clientRate: { toString(): string } | number | null;
   carrierRate: { toString(): string } | number | null;
+  clientVat: string;
+  carrierVat: string;
   createdAt: Date;
 };
 
@@ -93,7 +96,7 @@ export async function getClients(
       assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
       orders: {
-        select: { status: true, clientRate: true, carrierRate: true, createdAt: true },
+        select: { status: true, clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
       },
     },
     orderBy: { company: "asc" },
@@ -140,9 +143,13 @@ export async function getClients(
       const client = moneyOrNull(o.clientRate);
       const carrier = moneyOrNull(o.carrierRate);
       turnover += toKopecks(client ?? 0);
-      if (client != null && carrier != null) {
-        margin += toKopecks(client) - toKopecks(carrier);
-      }
+      const m = orderMargin({
+        clientRate: client,
+        carrierRate: carrier,
+        clientVat: o.clientVat as VatRate,
+        carrierVat: o.carrierVat as VatRate,
+      });
+      if (m != null) margin += toKopecks(m);
     }
     return {
       id: l.id,

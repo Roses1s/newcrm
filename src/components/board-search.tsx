@@ -22,6 +22,8 @@ import type { ManagerOption } from "@/lib/types";
 interface BoardSearchState {
   query: string;
   setQuery: (value: string) => void;
+  /** Перейти на страницу, сохранив запрос (иначе при смене страницы поиск сбрасывается). */
+  goWithQuery: (path: string) => void;
   /** Менеджеры для перехода «на доску по имени» (только у админа, иначе пусто). */
   managers: ManagerOption[];
 }
@@ -36,7 +38,28 @@ export function BoardSearchProvider({
   children: ReactNode;
 }) {
   const [query, setQuery] = useState("");
-  const value = useMemo(() => ({ query, setQuery, managers }), [query, managers]);
+  const router = useRouter();
+  const pathname = usePathname();
+  const carry = useRef(false);
+
+  // Новая страница — новый поиск (запрос с доски не фильтрует «Заявки» и т.п.).
+  useEffect(() => {
+    if (carry.current) carry.current = false;
+    else setQuery("");
+  }, [pathname]);
+
+  const value = useMemo(
+    () => ({
+      query,
+      setQuery,
+      managers,
+      goWithQuery: (path: string) => {
+        carry.current = true;
+        router.push(path);
+      },
+    }),
+    [query, managers, router],
+  );
   return <BoardSearchContext.Provider value={value}>{children}</BoardSearchContext.Provider>;
 }
 
@@ -46,8 +69,23 @@ export function useBoardSearch(): BoardSearchState {
   return ctx;
 }
 
-/** Путь, на котором показывается поиск в шапке. */
+/** Доска лидов. */
 export const BOARD_PATH = "/leads";
+
+/**
+ * Что ищет поле в шапке на текущей странице (0.14 — поиск на всех страницах).
+ * На страницах без своего списка Enter ведёт на доску «Лиды» с запросом.
+ */
+export function searchTarget(pathname: string): { label: string; placeholder: string; local: boolean } {
+  if (pathname === BOARD_PATH) return { label: "Поиск лидов", placeholder: "Поиск", local: true };
+  if (pathname === "/orders") {
+    return { label: "Поиск заявок", placeholder: "Поиск: №, клиент, перевозчик, адрес…", local: true };
+  }
+  if (pathname === "/clients") {
+    return { label: "Поиск клиентов", placeholder: "Поиск: компания, контакт, телефон…", local: true };
+  }
+  return { label: "Поиск лидов", placeholder: "Поиск лидов — Enter", local: false };
+}
 
 function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
@@ -65,15 +103,16 @@ export function matchManagers(managers: ManagerOption[], query: string): Manager
 }
 
 // ---------------------------------------------------------------------------
-// Поле поиска в шапке (только на странице «Лиды»)
+// Поле поиска в шапке (на всех страницах, 0.14)
 // ---------------------------------------------------------------------------
 
 export function HeaderBoardSearch({ className }: { className?: string }) {
-  const { query, setQuery, managers } = useBoardSearch();
+  const { query, setQuery, managers, goWithQuery } = useBoardSearch();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const currentBoard = pathname === BOARD_PATH ? searchParams.get("manager") : null;
+  const target = searchTarget(pathname);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -139,6 +178,12 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
             setQuery("");
             return;
           }
+          // Страница без своего списка — ищем на доске «Лиды».
+          if (e.key === "Enter" && !open && !target.local && query.trim()) {
+            e.preventDefault();
+            goWithQuery(BOARD_PATH);
+            return;
+          }
           if (!open) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -151,8 +196,8 @@ export function HeaderBoardSearch({ className }: { className?: string }) {
             openBoard(suggestions[Math.min(highlight, suggestions.length - 1)]);
           }
         }}
-        placeholder="Поиск"
-        aria-label="Поиск лидов"
+        placeholder={target.placeholder}
+        aria-label={target.label}
         role="combobox"
         aria-expanded={open}
         aria-controls="board-search-suggestions"

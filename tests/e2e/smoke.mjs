@@ -293,7 +293,8 @@ console.log('\n▶ Заявки и клиенты');
   check('ставки в БД — numeric с копейками', dbRates.t === 'numeric' && dbRates.c === '1234.57' && dbRates.k === '0.10', JSON.stringify(dbRates));
   o = await action('updateOrder', [created.id, { ...input, clientRate: 0.3, carrierRate: 0.1 }], { cookie: MGR1o, path: '/orders' });
   p1 = await page('/orders', MGR1o);
-  check('маржа 0,30 − 0,10 = 0,2 (без ошибок округления)', o.data?.ok === true && p1.html.includes('0,2') && !p1.html.includes('0,19999'), JSON.stringify(o.data?.order?.clientRate));
+  // 0,30 и 0,10 с НДС 22%: 0,25 − 0,08 = 0,17; издержки 25% — 0,04; маржа 0,13 (0.14).
+  check('маржа 0,30 / 0,10 → 0,13 (НДС и издержки, без ошибок округления)', o.data?.ok === true && /data-order-row-margin[^>]*>0,13 ₽/.test(p1.html) && !p1.html.includes('0,1299'), JSON.stringify(o.data?.order?.clientRate));
   o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'VERIFIED' }], { cookie: MGR1o, path: '/orders' });
   o = await action('updateOrder', [created.id, input], { cookie: MGR2o, path: '/orders' });
   check('чужой менеджер не редактирует', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
@@ -331,12 +332,15 @@ console.log('\n▶ Заявки и клиенты');
     check('новая заявка — НДС 22% у обеих сторон', o.data?.order?.clientVat === 'VAT22' && o.data.order.carrierVat === 'VAT22', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     const items = op.html.slice(op.html.indexOf('data-order-items'), op.html.indexOf('data-order-other'));
-    check('позиции заказа: продукт, цены, «налог исключён», маржа + 28 000 ₽',
+    check('позиции заказа: продукт, цены, «налог исключён», маржа + 17 213,11 ₽',
       items.includes('Транспортно-экспедиционное обслуживание') && items.includes('Заказчик') && items.includes('Перевозчик')
       && /value="132000"/.test(items) && /value="104000"/.test(items)
       && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
-      && /data-order-margin[^>]*>\+ 28\u00a0000 ₽/.test(items) && ['НДС 22%', 'НДС 10%', 'НДС 7%', 'НДС 5%', 'НДС 0%', 'Без НДС'].every((x) => items.includes(`>${x}</option>`)),
+      && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && ['НДС 22%', 'НДС 10%', 'НДС 7%', 'НДС 5%', 'НДС 0%', 'Без НДС'].every((x) => items.includes(`>${x}</option>`)),
       items.slice(0, 300));
+    const calc = items.slice(items.indexOf('data-order-calc')).replace(/<!-- -->/g, '');
+    check('расчёт как в примере: налог 23 803,28; выручка 108 196,72; вычет 18 754,10; расходы 85 245,90; прибыль 22 950,82; издержки 25% 5 737,71',
+      ['23\u00a0803,28 ₽', '108\u00a0196,72 ₽', '−104\u00a0000 ₽', '18\u00a0754,10 ₽', '85\u00a0245,90 ₽', '22\u00a0950,82 ₽', 'Издержки компании 25%', '−5\u00a0737,71 ₽'].every((x) => calc.includes(x)), calc.slice(0, 400));
     const other = op.html.slice(op.html.indexOf('data-order-other'));
     check('«Прочая информация» — комментарий (вкладка скрыта)', /id="order-panel-other"[^>]*hidden=""/.test(op.html) && /aria-label="Комментарий"/.test(other.slice(0, other.indexOf('<script'))));
     o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 132000, carrierRate: 104000, clientVat: 'VAT5', carrierVat: 'NONE' }], { cookie: MGR1o, path: `/orders/${num}` });
@@ -351,7 +355,8 @@ console.log('\n▶ Заявки и клиенты');
     check('неизвестный налог — ошибка', o.data?.error === 'Некорректный налог («Заказчик»)', JSON.stringify(o.data));
     o = await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 1000, carrierRate: 1500 }], { cookie: MGR1o, path: `/orders/${num}` });
     op = await page(`/orders/${num}`, MGR1o);
-    check('отрицательная маржа — «− 500 ₽»', /data-order-margin[^>]*>− 500 ₽/.test(op.html));
+    // 1000 (НДС 5%) − 1500 (без НДС) = −547,62; при убытке издержки не начисляются.
+    check('отрицательная маржа — «− 547,62 ₽», без издержек', /data-order-margin[^>]*>− 547,62 ₽/.test(op.html) && op.html.replace(/<!-- -->/g, '').includes('Издержки компании 25%</dt><dd class="text-right font-mono text-xs tabular-nums text-muted-foreground">0 ₽'));
     await action('updateOrder', [created.id, { ...input, status: 'LOADED', clientRate: 90000, driverName: 'Иван' }], { cookie: MGR1o, path: `/orders/${num}` });
     op = await page(`/orders/${num}`, MGR1o);
     check('на странице заявки — ссылка на лида и «Назад: Заявки»', op.html.includes(`href="/leads/${greb.id}"`) && op.html.includes('<span class="truncate">Заявки</span>'));
@@ -365,8 +370,8 @@ console.log('\n▶ Заявки и клиенты');
     check('некорректный номер заявки — 404', op.status === 404, op.status);
     op = await page('/leads/' + greb.id, MGR1o);
     check('из «Заявок клиента» — ссылка на страницу заявки с возвратом', op.html.includes(`href="/orders/${num}?from=lead"`));
-    check('в чаттере лида: смена статуса заявки есть, «Заявка создана» (чаттер заявки) — нет',
-      op.html.includes(`Статус заявки №${num}`) && !op.html.includes('Заявка создана: Москва'));
+    check('в чаттере лида нет смен статуса заявки (0.14) и «Заявка создана»',
+      op.html.includes('data-feed-id=') && !op.html.includes('Статус заявки') && !op.html.includes('Заявка создана: Москва'));
 
     // Чаттер заявки: свои записи и файлы.
     o = await action('addComment', [greb.id, 'Заметка по заявке', [], created.id], { cookie: MGR1o, path: `/orders/${num}` });
@@ -407,9 +412,9 @@ console.log('\n▶ Заявки и клиенты');
   p1 = await page('/clients', ADMIN);
   check('админ видит всех клиентов', p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
   p1 = await page('/leads/' + greb.id, MGR1o);
-  check('карточка клиента с его заявками', p1.status === 200 && p1.html.includes('Заявки клиента') && p1.html.includes('Тула, Заводская 2'), p1.status);
+  check('карточка клиента с его заявками', p1.status === 200 && p1.html.includes('Заявки клиента') && p1.html.includes(`data-order-row="${created.number}"`), p1.status);
   p1 = await page('/leads/' + greb.id, MGR2o);
-  check('чужой менеджер не видит заявки клиента', p1.html.includes('Нет доступа к карточке клиента') && !p1.html.includes('Тула, Заводская 2'));
+  check('чужой менеджер не видит заявки клиента', p1.html.includes('Нет доступа к карточке клиента') && !p1.html.includes('data-order-row='));
   p1 = await page('/leads', MGR1o);
   check('на доске видно число заявок по лиду', p1.html.includes('title="Заявки по лиду"'));
 
@@ -423,6 +428,50 @@ console.log('\n▶ Заявки и клиенты');
     && !fs.existsSync(globalThis.__orderFile));
   p1 = await page('/clients', MGR1o);
   check('после удаления заявки клиент остаётся в базе', p1.html.includes(GREB));
+
+  console.log('\n▶ 0.14: номер, перевозчик, таблица «Заявки», поиск в шапке');
+  {
+    const maxNum = Number((await db.query('select max(number) m from "Order"')).rows[0].m);
+    const base = { ...input, cargo: null, weightTons: null, vehicleType: null, clientRate: null, carrierRate: null, driverName: null, driverPhone: null, vehiclePlate: null, comment: null };
+    let r = await action('createOrder', [greb.id, { ...base, number: maxNum + 1, carrierName: 'ООО «Тест-Перевоз»', carrierInn: '77 0123 4567', carrierContact: 'Олег, +7 900 000-00-01' }], { cookie: MGR1o, path: '/orders' });
+    const manual = r.data?.order;
+    check('заявка с указанным номером', r.data?.ok === true && manual.number === maxNum + 1 && manual.status === 'NEW', JSON.stringify(r.data));
+    check('ИНН и контакт перевозчика сохранены', manual?.carrierInn === '7701234567' && manual.carrierContact === 'Олег, +7 900 000-00-01' && manual.carrierName === 'ООО «Тест-Перевоз»', JSON.stringify(manual));
+    r = await action('createOrder', [greb.id, { ...base, number: maxNum + 1 }], { cookie: MGR1o, path: '/orders' });
+    check('занятый номер — ошибка', r.data?.error === `Заявка №${maxNum + 1} уже есть — укажите другой номер`, JSON.stringify(r.data));
+    for (const bad of [0, -3, 1.5, 'abc']) {
+      r = await action('createOrder', [greb.id, { ...base, number: bad }], { cookie: MGR1o, path: '/orders' });
+      check(`некорректный номер ${JSON.stringify(bad)} — ошибка`, r.data?.error === 'Номер заявки — целое число от 1', JSON.stringify(r.data));
+    }
+    r = await action('createOrder', [greb.id, { ...base, carrierInn: '123' }], { cookie: MGR1o, path: '/orders' });
+    check('ИНН перевозчика не 10/12 цифр — ошибка', r.data?.error === 'ИНН перевозчика — 10 или 12 цифр', JSON.stringify(r.data));
+    // Следующий по порядку номер пропускает занятый вручную.
+    await db.query(`select setval(pg_get_serial_sequence('"Order"', 'number'), $1)`, [maxNum]);
+    r = await action('createOrder', [greb.id, { ...base, number: null }], { cookie: MGR1o, path: '/orders' });
+    const auto = r.data?.order;
+    check('номер не указан — следующий, занятый пропущен', r.data?.ok === true && auto.number === maxNum + 2, JSON.stringify(auto?.number));
+
+    let op = await page('/orders', MGR1o);
+    const table = op.html.slice(op.html.indexOf('data-orders-table'), op.html.indexOf('</table>'));
+    const heads = [...table.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    check('колонки «Заявок»: Номер, Дата создания, Продавец, Клиент, Перевозчик, Статус, Маржа, Всего',
+      heads.join('|') === 'Номер|Дата создания|Продавец|Клиент|Перевозчик|Статус|Маржа|Всего', heads.join('|'));
+    check('в строке — перевозчик и дата создания', table.includes('ООО «Тест-Перевоз»') && /\d{2}\.\d{2}\.\d{4}/.test(table));
+    const mine = (await db.query(`select coalesce(sum("clientRate"),0)::numeric(14,2)::text s, count(*)::int n from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1`, [m1])).rows[0];
+    const sumText = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number(mine.s) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(mine.s));
+    const foot = table.slice(table.indexOf('data-orders-totals')).replace(/<!-- -->/g, '');
+    check('итоги внизу таблицы: число заявок и «Всего»', foot.includes(`>${mine.n}</span>`) && new RegExp(`data-orders-total-sum[^>]*>${sumText} ₽`).test(foot) && foot.includes('data-orders-total-margin'), `${mine.n} ${sumText} ${foot.slice(0, 300)}`);
+    check('сверху нет поиска, дат загрузки и плашек «Оборот/Маржа»', !op.html.includes('Дата загрузки с') && !op.html.includes('Поиск: №, клиент, адрес, водитель') && !op.html.includes('Оборот: ') && op.html.includes('data-order-status-filter'));
+    op = await page('/clients', MGR1o);
+    check('«Клиенты»: поиск в шапке, над таблицей поля нет', op.html.includes('aria-label="Поиск клиентов"') && !op.html.includes('Поиск: компания, контакт, телефон, менеджер'));
+    op = await page('/profile', MGR1o);
+    check('поиск в шапке есть и на других страницах (ведёт к лидам)', op.html.includes('placeholder="Поиск лидов — Enter"'));
+    op = await page(`/orders/${manual.number}`, MGR1o);
+    check('страница заявки: ИНН и контакт перевозчика', /aria-label="ИНН перевозчика"[^>]*value="7701234567"/.test(op.html) && /aria-label="Контакт перевозчика"[^>]*value="Олег, \+7 900 000-00-01"/.test(op.html));
+    o = await action('updateOrder', [manual.id, { ...base, carrierInn: '' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
+    check('ИНН перевозчика можно очистить', o.data?.ok === true && o.data.order.carrierInn === null, JSON.stringify(o.data?.order?.carrierInn));
+    for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
+  }
 
   for (const path of ['/icon.svg', '/favicon.ico', '/apple-icon.png']) {
     const res = await fetch(BASE + path, { redirect: 'manual' });
@@ -1071,7 +1120,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.13.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.13.1'));
+check('меню развёрнуто по умолчанию + версия 0.14.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.0'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
@@ -1094,7 +1143,7 @@ check('на странице входа нет «логистическая ко
 p = await page('/leads?manager=' + m3, ADMIN);
 check('чип «Доска: ФИО» на доске менеджера', p.html.includes('Доска: ') && p.html.includes('Пётр Новиков-Старший') && p.html.includes('Вернуться ко всем менеджерам'));
 p = await page('/orders', ADMIN);
-check('в «Заявках» нет поиска доски в шапке', p.status === 200 && !p.html.includes('aria-label="Поиск лидов"'));
+check('в «Заявках» поиск в шапке ищет заявки (0.14)', p.status === 200 && p.html.includes('aria-label="Поиск заявок"') && !p.html.includes('aria-label="Поиск лидов"'));
 p = await page('/leads?manager=nonexistent', ADMIN);
 check('неизвестный менеджер в ссылке → все доски', p.status === 307 && p.location === '/leads', `${p.status} ${p.location}`);
 
@@ -1239,8 +1288,9 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
     select 'zvis' || lpad(g::text, 3, '0'), $1, $2, '[{"field":"Этап","from":"А","to":"Б"}]'::jsonb,
            timestamp '2026-01-01' + (g * 7) * interval '1 minute'
     from generate_series(1, 5) g`, [fl.id, fl.m]);
-  const VISIBLE_EV = `(text is not null or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(changes::jsonb)='array' then changes::jsonb else '[]'::jsonb end) c
-      where c->>'field' in ('Этап','Ответственный') or c->>'field' like 'Статус заявки%'))`;
+  // Чаттер лида (0.14): без записей заявок и без смен их статуса.
+  const VISIBLE_EV = `"orderId" is null and (text is not null or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(changes::jsonb)='array' then changes::jsonb else '[]'::jsonb end) c
+      where c->>'field' in ('Этап','Ответственный')))`;
   const totalNotes = Number((await db.query('select count(*) from "Comment" where "leadId"=$1', [fl.id])).rows[0].count);
   const totalEvents = Number((await db.query(`select count(*) from "LeadEvent" where "leadId"=$1 and ${VISIBLE_EV}`, [fl.id])).rows[0].count);
   const total = totalNotes + totalEvents;

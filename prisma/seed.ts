@@ -277,6 +277,8 @@ async function main() {
       carrierRate: 74000,
       carrierVat: VatRate.NONE,
       carrierName: "ООО «Магистраль»",
+      carrierInn: "7701234567",
+      carrierContact: "Олег, +7 (916) 555-12-34",
       driverName: "Игорь Смирнов",
       driverPhone: "+7 (903) 222-33-44",
       vehiclePlate: "М456КР 750",

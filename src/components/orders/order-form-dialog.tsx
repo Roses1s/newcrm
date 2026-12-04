@@ -14,23 +14,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ORDER_STATUSES, VEHICLE_TYPES } from "@/lib/constants";
-import { parseNumberInput } from "@/lib/order-filters";
-import { formatMoney, subtractMoney } from "@/lib/utils";
-import { createOrder, updateOrder } from "@/actions/orders";
-import type { LeadOption, OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
+import { createOrder } from "@/actions/orders";
+import type { LeadOption, OrderDTO, OrderInput } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 
 /**
- * Форма заявки.
- * - create + lead: создание из конкретного лида (поля маршрута/груза заполняются из лида);
- * - create + leadOptions: создание из раздела «Заявки» с выбором лида;
- * - edit + order: редактирование.
+ * Форма новой заявки (0.14): номер, маршрут, даты и перевозчик. Остальное
+ * (груз, цены и налог, водитель, комментарий) — на странице заявки.
+ * - lead: создание из конкретного лида;
+ * - leadOptions: создание из раздела «Заявки» с выбором лида.
  */
 export function OrderFormDialog(props: {
   open: boolean;
-  mode: "create" | "edit";
-  order?: OrderDTO;
+  mode?: "create";
   lead?: LeadOption;
   leadOptions?: LeadOption[];
   onSaved: (order: OrderDTO) => void;
@@ -45,7 +41,7 @@ export function OrderFormDialog(props: {
     >
       {props.open && (
         <OrderFormInner
-          key={`${props.mode}-${props.order?.id ?? props.lead?.id ?? "new"}`}
+          key={props.lead?.id ?? "new"}
           {...props}
         />
       )}
@@ -53,20 +49,12 @@ export function OrderFormDialog(props: {
   );
 }
 
-function str(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 function OrderFormInner({
-  mode,
-  order,
   lead,
   leadOptions,
   onSaved,
   onCancel,
 }: {
-  mode: "create" | "edit";
-  order?: OrderDTO;
   lead?: LeadOption;
   leadOptions?: LeadOption[];
   onSaved: (order: OrderDTO) => void;
@@ -75,87 +63,64 @@ function OrderFormInner({
   const options = useMemo(() => leadOptions ?? [], [leadOptions]);
   const [leadId, setLeadId] = useState(lead?.id ?? "");
 
-  const [status, setStatus] = useState<OrderStatus>(order?.status ?? "NEW");
-  const [loadingAddress, setLoadingAddress] = useState(order?.loadingAddress ?? "");
-  const [unloadingAddress, setUnloadingAddress] = useState(order?.unloadingAddress ?? "");
-  const [loadingDate, setLoadingDate] = useState(order?.loadingDate ?? "");
-  const [unloadingDate, setUnloadingDate] = useState(order?.unloadingDate ?? "");
-  const [cargo, setCargo] = useState(order?.cargo ?? "");
-  const [weightTons, setWeightTons] = useState(str(order?.weightTons));
-  const [volumeM3, setVolumeM3] = useState(str(order?.volumeM3));
-  const [vehicleType, setVehicleType] = useState(order?.vehicleType ?? "");
-  const [clientRate, setClientRate] = useState(str(order?.clientRate));
-  const [carrierRate, setCarrierRate] = useState(str(order?.carrierRate));
-  const [carrierName, setCarrierName] = useState(order?.carrierName ?? "");
-  const [driverName, setDriverName] = useState(order?.driverName ?? "");
-  const [driverPhone, setDriverPhone] = useState(order?.driverPhone ?? "");
-  const [vehiclePlate, setVehiclePlate] = useState(order?.vehiclePlate ?? "");
-  const [comment, setComment] = useState(order?.comment ?? "");
+  const [number, setNumber] = useState("");
+  const [loadingAddress, setLoadingAddress] = useState("");
+  const [unloadingAddress, setUnloadingAddress] = useState("");
+  const [loadingDate, setLoadingDate] = useState("");
+  const [unloadingDate, setUnloadingDate] = useState("");
+  const [carrierName, setCarrierName] = useState("");
+  const [carrierInn, setCarrierInn] = useState("");
+  const [carrierContact, setCarrierContact] = useState("");
 
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const pickLead = mode === "create" && !lead;
+  const pickLead = !lead;
   const selectedLead = lead ?? options.find((l) => l.id === leadId);
-
-  function onPickLead(id: string) {
-    setLeadId(id);
-  }
-
-  const clientNum = parseNumberInput(clientRate);
-  const carrierNum = parseNumberInput(carrierRate);
-  const margin =
-    clientNum != null && carrierNum != null && !Number.isNaN(clientNum) && !Number.isNaN(carrierNum)
-      ? subtractMoney(clientNum, carrierNum)
-      : null;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    if (mode === "create" && !selectedLead) {
+    if (!selectedLead) {
       setError("Выберите лида, для которого создаётся заявка");
       return;
     }
-
-    const numbers: [string, string][] = [
-      [weightTons, "Вес"],
-      [volumeM3, "Объём"],
-      [clientRate, "Ставка клиента"],
-      [carrierRate, "Ставка перевозчика"],
-    ];
-    for (const [value, label] of numbers) {
-      const n = parseNumberInput(value);
-      if (n !== null && (Number.isNaN(n) || n < 0)) {
-        setError(`«${label}» — укажите неотрицательное число`);
-        return;
-      }
+    const num = number.trim().replace(/^№\s*/, "");
+    if (num && !/^\d{1,9}$/.test(num)) {
+      setError("Номер заявки — целое число (или оставьте пустым)");
+      return;
+    }
+    const inn = carrierInn.replace(/\s/g, "");
+    if (inn && !/^(\d{10}|\d{12})$/.test(inn)) {
+      setError("ИНН перевозчика — 10 или 12 цифр");
+      return;
     }
 
     const payload: OrderInput = {
-      status,
+      number: num ? Number(num) : null,
+      status: "NEW",
       loadingAddress,
       unloadingAddress,
       loadingDate: loadingDate || null,
       unloadingDate: unloadingDate || null,
-      cargo,
-      weightTons: parseNumberInput(weightTons),
-      volumeM3: parseNumberInput(volumeM3),
-      vehicleType,
-      clientRate: clientNum,
-      carrierRate: carrierNum,
+      cargo: null,
+      weightTons: null,
+      volumeM3: null,
+      vehicleType: null,
+      clientRate: null,
+      carrierRate: null,
       carrierName,
-      driverName,
-      driverPhone,
-      vehiclePlate,
-      comment,
+      carrierInn: inn || null,
+      carrierContact,
+      driverName: null,
+      driverPhone: null,
+      vehiclePlate: null,
+      comment: null,
     };
 
     startTransition(async () => {
-      const res =
-        mode === "edit" && order
-          ? await safe(updateOrder)(order.id, payload)
-          : await safe(createOrder)(selectedLead!.id, payload);
+      const res = await safe(createOrder)(selectedLead.id, payload);
       if (res.ok) onSaved(res.order);
       else setError(res.error);
     });
@@ -164,27 +129,18 @@ function OrderFormInner({
   return (
     <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>
-          {mode === "edit" && order ? `Заявка №${order.number}` : "Новая заявка"}
-        </DialogTitle>
+        <DialogTitle>Новая заявка</DialogTitle>
         <DialogDescription>
-          {mode === "edit" && order
-            ? `Клиент: ${order.client.company}`
-            : selectedLead
-              ? `Клиент: ${selectedLead.company}`
-              : "Заявка создаётся из лида — выберите его в списке"}
+          {selectedLead
+            ? `Клиент: ${selectedLead.company}. Груз, цены и водителя можно указать на странице заявки.`
+            : "Заявка создаётся из лида — выберите его в списке"}
         </DialogDescription>
       </DialogHeader>
 
-      <form onSubmit={submit} className="space-y-5">
+      <form onSubmit={submit} className="space-y-5" data-order-form>
         {pickLead && (
           <Field label="Лид (клиент)" required>
-            <NativeSelect
-              value={leadId}
-              onChange={(e) => onPickLead(e.target.value)}
-              required
-              autoFocus
-            >
+            <NativeSelect value={leadId} onChange={(e) => setLeadId(e.target.value)} required autoFocus>
               <option value="">— выберите лида —</option>
               {options.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -199,6 +155,18 @@ function OrderFormInner({
             )}
           </Field>
         )}
+
+        <Field label="Номер заявки">
+          <Input
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            inputMode="numeric"
+            maxLength={10}
+            placeholder="Пусто — следующий по порядку"
+            className="sm:w-64"
+            autoFocus={!pickLead}
+          />
+        </Field>
 
         <Section title="Маршрут и сроки">
           <Field label="Откуда (адрес загрузки)" required className="sm:col-span-2">
@@ -218,11 +186,7 @@ function OrderFormInner({
             />
           </Field>
           <Field label="Дата загрузки">
-            <Input
-              type="date"
-              value={loadingDate}
-              onChange={(e) => setLoadingDate(e.target.value)}
-            />
+            <Input type="date" value={loadingDate} onChange={(e) => setLoadingDate(e.target.value)} />
           </Field>
           <Field label="Дата выгрузки">
             <Input
@@ -234,131 +198,32 @@ function OrderFormInner({
           </Field>
         </Section>
 
-        <Section title="Груз и транспорт">
-          <Field label="Груз" className="sm:col-span-2">
-            <Input
-              value={cargo}
-              onChange={(e) => setCargo(e.target.value)}
-              placeholder="Палеты, 33 места"
-            />
-          </Field>
-          <Field label="Вес, т">
-            <Input
-              value={weightTons}
-              onChange={(e) => setWeightTons(e.target.value)}
-              inputMode="decimal"
-              placeholder="20"
-            />
-          </Field>
-          <Field label="Объём, м³">
-            <Input
-              value={volumeM3}
-              onChange={(e) => setVolumeM3(e.target.value)}
-              inputMode="decimal"
-              placeholder="82"
-            />
-          </Field>
-          <Field label="Тип ТС" className="sm:col-span-2">
-            <Input
-              value={vehicleType}
-              onChange={(e) => setVehicleType(e.target.value)}
-              list="vehicle-types"
-              placeholder="Тент 20 т"
-            />
-            <datalist id="vehicle-types">
-              {VEHICLE_TYPES.map((v) => (
-                <option key={v} value={v} />
-              ))}
-            </datalist>
-          </Field>
-        </Section>
-
-        <Section title="Финансы">
-          <Field label="Ставка клиента, ₽">
-            <Input
-              value={clientRate}
-              onChange={(e) => setClientRate(e.target.value)}
-              inputMode="decimal"
-              placeholder="150000"
-            />
-          </Field>
-          <Field label="Ставка перевозчика, ₽">
-            <Input
-              value={carrierRate}
-              onChange={(e) => setCarrierRate(e.target.value)}
-              inputMode="decimal"
-              placeholder="120000"
-            />
-          </Field>
-          <div className="text-sm sm:col-span-2">
-            Маржа:{" "}
-            <span
-              className={
-                margin == null
-                  ? "text-muted-foreground"
-                  : margin < 0
-                    ? "font-semibold text-destructive"
-                    : "font-semibold text-money"
-              }
-            >
-              {margin == null ? "укажите обе ставки" : `${formatMoney(margin)} ₽`}
-            </span>
-          </div>
-        </Section>
-
-        <Section title="Перевозчик и водитель">
+        <Section title="Перевозчик">
           <Field label="Перевозчик" className="sm:col-span-2">
             <Input
               value={carrierName}
               onChange={(e) => setCarrierName(e.target.value)}
-              placeholder="ИП Петров А. А."
+              placeholder="ООО «Перевозчик»"
             />
           </Field>
-          <Field label="Водитель">
+          <Field label="ИНН перевозчика">
             <Input
-              value={driverName}
-              onChange={(e) => setDriverName(e.target.value)}
-              placeholder="ФИО"
+              value={carrierInn}
+              onChange={(e) => setCarrierInn(e.target.value)}
+              inputMode="numeric"
+              maxLength={14}
+              placeholder="10 или 12 цифр"
             />
           </Field>
-          <Field label="Телефон водителя">
+          <Field label="Контакт перевозчика">
             <Input
-              value={driverPhone}
-              onChange={(e) => setDriverPhone(e.target.value)}
-              placeholder="+7 (___) ___-__-__"
+              value={carrierContact}
+              onChange={(e) => setCarrierContact(e.target.value)}
+              maxLength={300}
+              placeholder="Имя, телефон"
             />
-          </Field>
-          <Field label="Госномер">
-            <Input
-              value={vehiclePlate}
-              onChange={(e) => setVehiclePlate(e.target.value)}
-              placeholder="А123ВС 777"
-            />
-          </Field>
-          <Field label="Статус">
-            <NativeSelect
-              value={status}
-              onChange={(e) => setStatus(e.target.value as OrderStatus)}
-            >
-              {ORDER_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </NativeSelect>
           </Field>
         </Section>
-
-        <Field label="Комментарий">
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={3}
-            maxLength={2000}
-            placeholder="Особые условия: ворота до 18:00, нужен пропуск…"
-            className="w-full rounded-xl border bg-card px-3.5 py-2.5 text-[0.84375rem] placeholder:text-ink-3 hover:border-line-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[0.1875rem] focus-visible:ring-primary/15"
-          />
-        </Field>
 
         {error && <p className="text-sm font-medium text-destructive">{error}</p>}
 
@@ -368,7 +233,7 @@ function OrderFormInner({
           </Button>
           <Button type="submit" disabled={pending}>
             {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "create" ? "Создать заявку" : "Сохранить"}
+            Создать заявку
           </Button>
         </DialogFooter>
       </form>
