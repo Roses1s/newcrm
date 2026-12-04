@@ -103,15 +103,21 @@ type Upload = {
 // Чаттер
 // ---------------------------------------------------------------------------
 
-/** Чаттер лида в стиле Odoo: «Лог примечания», история изменений, файлы. */
+/**
+ * Чаттер лида в стиле Odoo: «Лог примечания», история изменений, файлы.
+ * С orderId — чаттер заявки этого лида (0.13): свои записи и файлы.
+ */
 export function LeadChatter({
   leadId,
+  orderId = null,
   initialItems,
   initialHasMore = false,
   currentUser,
   className,
 }: {
   leadId: string;
+  /** Чаттер заявки (null — чаттер лида). */
+  orderId?: string | null;
   initialItems: FeedItem[];
   /** Есть ли записи старше загруженных (кнопка «Показать ещё»). */
   initialHasMore?: boolean;
@@ -173,7 +179,7 @@ export function LeadChatter({
     if (!oldest || loadingMore) return;
     setLoadingMore(true);
     setMoreError(null);
-    const res = await safe(loadMoreFeed)(leadId, { createdAt: oldest.createdAt, id: oldest.id });
+    const res = await safe(loadMoreFeed)(leadId, { createdAt: oldest.createdAt, id: oldest.id }, orderId);
     setLoadingMore(false);
     if (!res.ok || !res.items) {
       setMoreError(res.error ?? "Не удалось загрузить записи");
@@ -185,7 +191,7 @@ export function LeadChatter({
   }
 
   async function removeItem(item: FeedItem): Promise<string | null> {
-    const res = await safe(deleteFeedItem)(leadId, item.kind, item.id);
+    const res = await safe(deleteFeedItem)(leadId, item.kind, item.id, orderId);
     if (!res.ok) return res.error ?? "Не удалось удалить запись";
     setRemoved((prev) => new Set(prev).add(item.id));
     return null;
@@ -243,6 +249,7 @@ export function LeadChatter({
       try {
         const fd = new FormData();
         fd.append("file", file);
+        if (orderId) fd.append("orderId", orderId);
         const res = await fetch(`/api/leads/${leadId}/attachments`, { method: "POST", body: fd });
         const data = await res.json().catch(() => null);
         if (!res.ok || !data?.ok) {
@@ -279,7 +286,7 @@ export function LeadChatter({
     setError(null);
     const body = text.trim();
     startTransition(async () => {
-      const res = await safe(addComment)(leadId, body, readyIds);
+      const res = await safe(addComment)(leadId, body, readyIds, orderId);
       if (res.ok && res.item) {
         setLocal((prev) => [res.item as FeedItem, ...prev]);
         setText("");
@@ -518,7 +525,9 @@ export function LeadChatter({
       <div className="lead-chatter-feed min-h-[12.5rem] flex-1 overflow-y-auto px-4 pb-4">
         {items.length === 0 && (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            История пуста. Запишите итог звонка или договорённости.
+            {orderId
+              ? "Записей пока нет. Добавьте примечание или прикрепите файлы — договор, ТТН."
+              : "История пуста. Запишите итог звонка или договорённости."}
           </p>
         )}
         {items.length > 0 && visible.length === 0 && (

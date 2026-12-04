@@ -81,20 +81,18 @@ export interface OrderStatusMeta {
   label: string;
   /** Классы бейджа статуса (фон + текст, светлая и тёмная тема). */
   badge: string;
-  /** Заявка ещё в работе (не завершена и не отменена). */
+  /** Заявка ещё в работе (машина не выгрузилась). */
   active: boolean;
 }
 
 /** Статусы заявки по порядку жизненного цикла. */
-// Пастельные статусы макета: новый — warn, в работе — info/акцент, готово — money, отмена — danger.
+// Пастельные статусы макета (0.13): новая — серый, проверена — info,
+// загрузилась — акцент, выгрузилась — money.
 export const ORDER_STATUSES: OrderStatusMeta[] = [
   { value: "NEW", label: "Новая", badge: "bg-secondary text-muted-foreground", active: true },
-  { value: "SEARCHING", label: "Поиск машины", badge: "bg-warn-soft text-warn", active: true },
-  { value: "ASSIGNED", label: "Машина назначена", badge: "bg-info-soft text-info", active: true },
-  { value: "IN_TRANSIT", label: "В пути", badge: "bg-primary-soft text-primary-ink", active: true },
-  { value: "DELIVERED", label: "Доставлена", badge: "bg-teal-500/15 text-teal-700 dark:text-teal-300", active: true },
-  { value: "PAID", label: "Оплачена", badge: "bg-money-soft text-money", active: false },
-  { value: "CANCELLED", label: "Отменена", badge: "bg-destructive-soft text-destructive", active: false },
+  { value: "VERIFIED", label: "Проверена и подписана заявка", badge: "bg-info-soft text-info", active: true },
+  { value: "LOADED", label: "Машина загрузилась", badge: "bg-primary-soft text-primary-ink", active: true },
+  { value: "UNLOADED", label: "Машина выгрузилась", badge: "bg-money-soft text-money", active: false },
 ];
 
 const ORDER_STATUS_MAP = Object.fromEntries(

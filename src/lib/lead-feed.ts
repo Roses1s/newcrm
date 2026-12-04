@@ -1,4 +1,6 @@
-// Загрузка ленты чаттера лида: примечания (с файлами) + история изменений.
+// Загрузка ленты чаттера лида или заявки: примечания (с файлами) + история.
+// Чаттер заявки (0.13) — записи с orderId этой заявки; чаттер лида — записи
+// без orderId, плюс смены статусов его заявок (обзор по клиенту).
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -68,15 +70,26 @@ function parseChanges(value: unknown): FieldChange[] {
  * видимым изменением (этап, ответственный, статус заявки).
  * Фильтр в SQL — чтобы постраничная загрузка не «спотыкалась» о скрытые записи.
  */
-async function visibleEventIds(leadId: string, before: FeedCursor | null, take: number): Promise<string[]> {
+async function visibleEventIds(
+  leadId: string,
+  before: FeedCursor | null,
+  take: number,
+  orderId: string | null,
+): Promise<string[]> {
   const fields = FEED_FIELDS as string[];
   const prefix = `${ORDER_STATUS_FIELD_PREFIX}%`;
   const older = before
     ? Prisma.sql`AND ("createdAt" < ${new Date(before.createdAt)} OR ("createdAt" = ${new Date(before.createdAt)} AND id < ${before.id}))`
     : Prisma.empty;
+  const scope = orderId
+    ? Prisma.sql`AND "orderId" = ${orderId}`
+    : Prisma.sql`AND ("orderId" IS NULL OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(changes::jsonb) = 'array' THEN changes::jsonb ELSE '[]'::jsonb END
+        ) AS c WHERE c->>'field' LIKE ${prefix}))`;
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM "LeadEvent"
-    WHERE "leadId" = ${leadId} ${older}
+    WHERE "leadId" = ${leadId} ${older} ${scope}
       AND (
         text IS NOT NULL
         OR EXISTS (
@@ -110,12 +123,14 @@ export function parseFeedCursor(value: unknown): FeedCursor | null {
 }
 
 /**
- * Страница ленты лида, новые записи сверху: последние FEED_PAGE_SIZE записей
- * (примечания и история вместе) или записи старше курсора.
+ * Страница ленты лида (orderId = null) или заявки, новые записи сверху:
+ * последние FEED_PAGE_SIZE записей (примечания и история вместе) или записи
+ * старше курсора.
  */
 export async function getLeadFeed(
   leadId: string,
   before: FeedCursor | null = null,
+  orderId: string | null = null,
 ): Promise<{ items: FeedItem[]; hasMore: boolean }> {
   // Записи «старше курсора» с учётом одинакового времени (сравнение по id).
   const older = before
@@ -132,8 +147,8 @@ export async function getLeadFeed(
     take: FEED_PAGE_SIZE + 1,
   };
   const [comments, eventIds] = await Promise.all([
-    prisma.comment.findMany({ where: { leadId, ...older }, include: NOTE_INCLUDE, ...page }),
-    visibleEventIds(leadId, before, page.take),
+    prisma.comment.findMany({ where: { leadId, orderId, ...older }, include: NOTE_INCLUDE, ...page }),
+    visibleEventIds(leadId, before, page.take, orderId),
   ]);
   const events = eventIds.length
     ? await prisma.leadEvent.findMany({

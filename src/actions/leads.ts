@@ -206,13 +206,21 @@ export async function reorderLeads(
 // ---------------------------------------------------------------------------
 
 /**
- * Добавляет примечание («Лог») в чаттер лида: текст и/или ранее загруженные
- * файлы (см. POST /api/leads/<id>/attachments).
+ * Чаттер заявки (0.13): orderId должен быть заявкой этого лида.
+ * Возвращает id заявки, null (чаттер лида) или false (чужая/несуществующая).
  */
-/** Следующая страница ленты лида (кнопка «Показать ещё»). */
+async function orderScope(leadId: string, orderId: unknown): Promise<string | null | false> {
+  if (orderId === undefined || orderId === null || orderId === "") return null;
+  if (typeof orderId !== "string") return false;
+  const order = await prisma.order.findFirst({ where: { id: orderId, leadId }, select: { id: true } });
+  return order ? order.id : false;
+}
+
+/** Следующая страница ленты лида или заявки (кнопка «Показать ещё»). */
 export async function loadMoreFeed(
   leadId: string,
   before: unknown,
+  orderId?: string | null,
 ): Promise<{ ok: boolean; error?: string; items?: FeedItem[]; hasMore?: boolean }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
@@ -229,14 +237,21 @@ export async function loadMoreFeed(
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
 
-  const page = await getLeadFeed(lead.id, cursor);
+  const scope = await orderScope(lead.id, orderId);
+  if (scope === false) return { ok: false, error: "Заявка не найдена" };
+  const page = await getLeadFeed(lead.id, cursor, scope);
   return { ok: true, ...page };
 }
 
+/**
+ * Добавляет примечание («Лог») в чаттер лида или его заявки: текст и/или
+ * ранее загруженные файлы (см. POST /api/leads/<id>/attachments).
+ */
 export async function addComment(
   leadId: string,
   text: string,
   attachmentIds: string[] = [],
+  orderId?: string | null,
 ): Promise<{ ok: boolean; error?: string; item?: FeedItem }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
@@ -250,6 +265,9 @@ export async function addComment(
   if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
+
+  const scope = await orderScope(leadId, orderId);
+  if (scope === false) return { ok: false, error: "Заявка не найдена" };
 
   const ids = Array.isArray(attachmentIds)
     ? Array.from(new Set(attachmentIds.filter((x): x is string => typeof x === "string")))
@@ -265,7 +283,7 @@ export async function addComment(
   if (ids.length > 0) {
     // Файлы должны быть загружены этим пользователем к этому лиду и ещё не отправлены.
     const pending = await prisma.attachment.count({
-      where: { id: { in: ids }, leadId, commentId: null, uploadedById: session.userId },
+      where: { id: { in: ids }, leadId, orderId: scope, commentId: null, uploadedById: session.userId },
     });
     if (pending !== ids.length) {
       return { ok: false, error: "Файл не найден — загрузите его заново" };
@@ -274,7 +292,7 @@ export async function addComment(
 
   const created = await prisma.$transaction(async (tx) => {
     const comment = await tx.comment.create({
-      data: { leadId, authorId: session.userId, text: clean },
+      data: { leadId, orderId: scope, authorId: session.userId, text: clean },
     });
     if (ids.length > 0) {
       await tx.attachment.updateMany({
@@ -296,6 +314,7 @@ export async function deleteFeedItem(
   leadId: string,
   kind: "note" | "event",
   id: string,
+  orderId?: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
@@ -312,16 +331,21 @@ export async function deleteFeedItem(
   }
   // Удалить можно любую запись ленты (свою, чужую, админа, событие) —
   // любому пользователю с доступом к лиду.
+  const scope = await orderScope(leadId, orderId);
+  if (scope === false) return { ok: false, error: "Запись не найдена" };
   if (kind === "note") {
     const note = await prisma.comment.findFirst({
-      where: { id, leadId },
+      where: { id, leadId, ...(scope ? { orderId: scope } : {}) },
       select: { attachments: { select: { id: true } } },
     });
     if (!note) return { ok: false, error: "Запись не найдена" };
     await prisma.comment.delete({ where: { id } });
     await removeAttachmentFiles(note.attachments.map((a) => a.id));
   } else if (kind === "event") {
-    const ev = await prisma.leadEvent.findFirst({ where: { id, leadId }, select: { id: true } });
+    const ev = await prisma.leadEvent.findFirst({
+      where: { id, leadId, ...(scope ? { orderId: scope } : {}) },
+      select: { id: true },
+    });
     if (!ev) return { ok: false, error: "Запись не найдена" };
     await prisma.leadEvent.delete({ where: { id } });
   } else {
@@ -329,6 +353,7 @@ export async function deleteFeedItem(
   }
 
   revalidatePath(`/leads/${leadId}`);
+  if (scope) revalidatePath("/orders/[number]", "page");
   return { ok: true };
 }
 

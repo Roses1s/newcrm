@@ -142,7 +142,7 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
 }
 
 /** «✓ Сохранено» / «Сохранение…» — изменения на странице сохраняются сразу. */
-function SaveIndicator() {
+export function SaveIndicator() {
   const state = useSaveState();
   if (state === "saving") {
     return (

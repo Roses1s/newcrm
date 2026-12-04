@@ -44,7 +44,8 @@ async function cleanupStale() {
 }
 
 /**
- * Загрузка файла в чаттер лида (multipart/form-data, поле «file»).
+ * Загрузка файла в чаттер лида или его заявки (multipart/form-data, поле
+ * «file», необязательное «orderId»).
  * Файл сохраняется «черновиком» и прикрепляется к записи при нажатии «Лог».
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -67,12 +68,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   let file: File | null = null;
+  let orderId: string | null = null;
   try {
     const form = await req.formData();
     const value = form.get("file");
     if (value && typeof value !== "string") file = value as File;
+    // Файл в чаттер заявки (0.13) — заявка должна принадлежать этому лиду.
+    const ord = form.get("orderId");
+    if (typeof ord === "string" && ord) orderId = ord;
   } catch {
     return fail("Не удалось прочитать файл", 400);
+  }
+  if (orderId) {
+    const order = await prisma.order.findFirst({ where: { id: orderId, leadId: lead.id }, select: { id: true } });
+    if (!order) return fail("Заявка не найдена", 404);
   }
   if (!file) return fail("Файл не выбран", 400);
   if (file.size === 0) return fail("Файл пустой", 400);
@@ -82,6 +91,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const created = await prisma.attachment.create({
     data: {
       leadId: lead.id,
+      orderId,
       uploadedById: session.userId,
       fileName: cleanFileName(file.name),
       mimeType: (file.type || "application/octet-stream").slice(0, 100),

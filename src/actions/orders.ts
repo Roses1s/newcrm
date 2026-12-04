@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { isForeignKeyViolation, isNotFound } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
 import { isOrderStatus } from "@/lib/constants";
+import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import type { OrderDTO, OrderInput, OrderStatus } from "@/lib/types";
 
@@ -147,6 +148,7 @@ async function loadOwnOrder(
 
 function revalidate(leadId: string) {
   revalidatePath("/orders");
+  revalidatePath("/orders/[number]", "page");
   revalidatePath("/clients");
   revalidatePath(`/clients/${leadId}`);
   revalidatePath("/leads");
@@ -157,12 +159,14 @@ function revalidate(leadId: string) {
 async function logStatusChange(
   tx: Tx,
   authorId: string,
-  own: { leadId: string; number: number; status: string },
+  own: { id: string; leadId: string; number: number; status: string },
   status: string,
 ) {
   if (own.status === status) return;
+  // Одна запись: видна в чаттере заявки и (как обзор) в чаттере лида.
   await logLeadEvent(tx, {
     leadId: own.leadId,
+    orderId: own.id,
     authorId,
     changes: [
       {
@@ -221,6 +225,13 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
         leadId: lead.id,
         authorId: session.userId,
         text: `Создана заявка №${order.number}: ${data.loadingAddress} → ${data.unloadingAddress}`,
+      });
+      // Первая запись в чаттере самой заявки.
+      await logLeadEvent(tx, {
+        leadId: lead.id,
+        orderId: order.id,
+        authorId: session.userId,
+        text: `Заявка создана: ${data.loadingAddress} → ${data.unloadingAddress}`,
       });
       return order;
     });
@@ -291,6 +302,8 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
 
+  // Файлы чаттера заявки удаляются вместе с ней (записи — каскадом, файлы — с диска).
+  const files = await prisma.attachment.findMany({ where: { orderId: own.id }, select: { id: true } });
   try {
     await prisma.$transaction(async (tx) => {
       await tx.order.delete({ where: { id: own.id } });
@@ -304,6 +317,7 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
     throw e;
   }
+  await removeAttachmentFiles(files.map((f) => f.id));
   revalidate(own.leadId);
   return { ok: true };
 }

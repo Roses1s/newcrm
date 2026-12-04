@@ -34,14 +34,8 @@ export interface LeadStageInfo {
   color: string;
 }
 
-export type OrderStatus =
-  | "NEW"
-  | "SEARCHING"
-  | "ASSIGNED"
-  | "IN_TRANSIT"
-  | "DELIVERED"
-  | "PAID"
-  | "CANCELLED";
+/** Статус заявки (0.13): Новая → Проверена и подписана → Машина загрузилась → Машина выгрузилась. */
+export type OrderStatus = "NEW" | "VERIFIED" | "LOADED" | "UNLOADED";
 
 export interface UserSummary {
   id: string;
@@ -235,9 +229,9 @@ export interface ClientRow {
   phone: string | null;
   ordersCount: number | null;
   activeOrdersCount: number | null;
-  /** Сумма ставок клиента по неотменённым заявкам */
+  /** Сумма ставок клиента по всем заявкам */
   turnover: number | null;
-  /** Сумма маржи по неотменённым заявкам (где указаны обе ставки) */
+  /** Сумма маржи по всем заявкам (где указаны обе ставки) */
   margin: number | null;
   lastOrderAt: string | null;
 }

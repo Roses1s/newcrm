@@ -284,8 +284,8 @@ console.log('\n▶ Заявки и клиенты');
     `${created?.loadingDate} ${created?.unloadingDate}`);
   check('автор заявки', created?.createdBy.id === m1);
 
-  o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'ASSIGNED' }], { cookie: MGR1o, path: '/orders' });
-  check('редактирование заявки', o.data?.ok === true && o.data.order.clientRate === 90000 && o.data.order.driverName === 'Иван' && o.data.order.status === 'ASSIGNED', JSON.stringify(o.data));
+  o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'VERIFIED' }], { cookie: MGR1o, path: '/orders' });
+  check('редактирование заявки', o.data?.ok === true && o.data.order.clientRate === 90000 && o.data.order.driverName === 'Иван' && o.data.order.status === 'VERIFIED', JSON.stringify(o.data));
   // Деньги: DECIMAL(12,2), копейки округляются, маржа без ошибок float.
   o = await action('updateOrder', [created.id, { ...input, clientRate: 1234.567, carrierRate: 0.1 }], { cookie: MGR1o, path: '/orders' });
   check('ставка округляется до копеек', o.data?.ok === true && o.data.order.clientRate === 1234.57 && o.data.order.carrierRate === 0.1, JSON.stringify(o.data?.order?.clientRate));
@@ -294,15 +294,87 @@ console.log('\n▶ Заявки и клиенты');
   o = await action('updateOrder', [created.id, { ...input, clientRate: 0.3, carrierRate: 0.1 }], { cookie: MGR1o, path: '/orders' });
   p1 = await page('/orders', MGR1o);
   check('маржа 0,30 − 0,10 = 0,2 (без ошибок округления)', o.data?.ok === true && p1.html.includes('0,2') && !p1.html.includes('0,19999'), JSON.stringify(o.data?.order?.clientRate));
-  o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'ASSIGNED' }], { cookie: MGR1o, path: '/orders' });
+  o = await action('updateOrder', [created.id, { ...input, clientRate: 90000, driverName: 'Иван', status: 'VERIFIED' }], { cookie: MGR1o, path: '/orders' });
   o = await action('updateOrder', [created.id, input], { cookie: MGR2o, path: '/orders' });
   check('чужой менеджер не редактирует', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
-  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: MGR2o, path: '/orders' });
+  o = await action('setOrderStatus', [created.id, 'LOADED'], { cookie: MGR2o, path: '/orders' });
   check('чужой менеджер не меняет статус', o.data?.ok === false, JSON.stringify(o.data));
-  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: MGR1o, path: '/orders' });
-  check('смена статуса', o.data?.ok === true && o.data.order.status === 'IN_TRANSIT', JSON.stringify(o.data));
-  o = await action('setOrderStatus', [created.id, 'IN_TRANSIT'], { cookie: ADMIN, path: '/orders' });
+  o = await action('setOrderStatus', [created.id, 'LOADED'], { cookie: MGR1o, path: '/orders' });
+  check('смена статуса', o.data?.ok === true && o.data.order.status === 'LOADED', JSON.stringify(o.data));
+  o = await action('setOrderStatus', [created.id, 'LOADED'], { cookie: ADMIN, path: '/orders' });
   check('админ меняет статус любой заявки', o.data?.ok === true, JSON.stringify(o.data));
+
+  console.log('\n▶ Статусы и страница заявки (0.13)');
+  {
+    const labels = (await db.query(`select e.enumlabel l from pg_enum e join pg_type t on t.oid=e.enumtypid where t.typname='OrderStatus' order by e.enumsortorder`)).rows.map((x) => x.l);
+    check('в БД ровно 4 статуса заявки', labels.join() === 'NEW,VERIFIED,LOADED,UNLOADED', labels.join());
+    for (const old of ['PAID', 'CANCELLED', 'SEARCHING']) {
+      o = await action('setOrderStatus', [created.id, old], { cookie: MGR1o, path: '/orders' });
+      check(`старый статус ${old} — ошибка`, o.data?.ok === false && o.data.error === 'Некорректный статус', JSON.stringify(o.data));
+    }
+    const num = created.number;
+    let op = await page('/orders', MGR1o);
+    check('в списке заявок — ссылка на страницу заявки', op.html.includes(`href="/orders/${num}"`) && !op.html.includes('Отменена') && !op.html.includes('Оплачена'));
+    op = await page('/orders?open=' + created.id, MGR1o);
+    check('старая ссылка ?open= ведёт на страницу заявки', op.status === 307 && op.location?.endsWith(`/orders/${num}`), `${op.status} ${op.location}`);
+    op = await page(`/orders/${num}`, MGR1o);
+    const strip = op.html.slice(op.html.indexOf('data-order-status-strip'), op.html.indexOf('</div>', op.html.indexOf('data-order-status-strip')));
+    check('страница заявки открывается: шапка, статусы, поля, чаттер', op.status === 200 && op.html.includes('data-order-page') && op.html.includes(`№<!-- -->${num}`)
+      && ['Новая', 'Проверена и подписана заявка', 'Машина загрузилась', 'Машина выгрузилась'].every((x) => strip.includes(x))
+      && /aria-pressed="true"[^>]*data-status="LOADED"/.test(strip)
+      && ['Маршрут', 'Груз и транспорт', 'Финансы', 'Исполнитель'].every((x) => op.html.includes(`data-order-section="${x}"`))
+      && /<input[^>]*aria-label="Куда"[^>]*value="Тула, Заводская 2"/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
+    check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
+    check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
+    check('на странице заявки — ссылка на лида и «Назад: Заявки»', op.html.includes(`href="/leads/${greb.id}"`) && op.html.includes('<span class="truncate">Заявки</span>'));
+    op = await page(`/orders/${num}?from=lead`, MGR1o);
+    check('?from=lead — назад к лиду', op.html.includes(`<span class="truncate">${GREB}</span>`) && !op.html.includes('<span class="truncate">Заявки</span>'));
+    op = await page(`/orders/${num}`, MGR2o);
+    check('чужой менеджер не открывает заявку', op.html.includes('Нет доступа к заявке') && !op.html.includes('Тула, Заводская 2'));
+    op = await page('/orders/999999', MGR1o);
+    check('несуществующая заявка — 404', op.status === 404, op.status);
+    op = await page('/orders/abc', MGR1o);
+    check('некорректный номер заявки — 404', op.status === 404, op.status);
+    op = await page('/leads/' + greb.id, MGR1o);
+    check('из «Заявок клиента» — ссылка на страницу заявки с возвратом', op.html.includes(`href="/orders/${num}?from=lead"`));
+    check('в чаттере лида: смена статуса заявки есть, «Заявка создана» (чаттер заявки) — нет',
+      op.html.includes(`Статус заявки №${num}`) && !op.html.includes('Заявка создана: Москва'));
+
+    // Чаттер заявки: свои записи и файлы.
+    o = await action('addComment', [greb.id, 'Заметка по заявке', [], created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    const noteO = o.data?.item?.id;
+    check('примечание в чаттер заявки', o.data?.ok === true && (await db.query('select "orderId" from "Comment" where id=$1', [noteO])).rows[0]?.orderId === created.id, JSON.stringify(o.data));
+    const otherOrder = (await db.query('select id from "Order" where "leadId"<>$1 limit 1', [greb.id])).rows[0];
+    o = await action('addComment', [greb.id, 'Чужая заявка', [], otherOrder.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('заявка другого лида в чаттере — ошибка', o.data?.ok === false, JSON.stringify(o.data));
+    o = await action('addComment', [greb.id, 'Не мой лид', [], created.id], { cookie: MGR2o, path: `/orders/${num}` });
+    check('чужой менеджер не пишет в чаттер заявки', o.data?.ok === false, JSON.stringify(o.data));
+    op = await page(`/orders/${num}`, MGR1o);
+    const pl2 = await page('/leads/' + greb.id, MGR1o);
+    check('примечание видно в заявке, но не в лиде', op.html.includes('Заметка по заявке') && !pl2.html.includes('Заметка по заявке'));
+    const fdo = new FormData();
+    fdo.append('file', new Blob(['ТТН'], { type: 'text/plain' }), 'ттн.txt');
+    fdo.append('orderId', created.id);
+    const upo = await (await fetch(`${BASE}/api/leads/${greb.id}/attachments`, { method: 'POST', body: fdo, headers: { Cookie: MGR1o } })).json();
+    check('файл в чаттер заявки загружен', upo.ok === true && (await db.query('select "orderId" from "Attachment" where id=$1', [upo.attachment?.id])).rows[0]?.orderId === created.id, JSON.stringify(upo));
+    const fdx = new FormData();
+    fdx.append('file', new Blob(['x'], { type: 'text/plain' }), 'x.txt');
+    fdx.append('orderId', otherOrder.id);
+    const upx = await fetch(`${BASE}/api/leads/${greb.id}/attachments`, { method: 'POST', body: fdx, headers: { Cookie: MGR1o } });
+    check('файл с заявкой другого лида — 404', upx.status === 404, upx.status);
+    o = await action('addComment', [greb.id, 'файл в лид', [upo.attachment.id]], { cookie: MGR1o, path: '/leads/' + greb.id });
+    check('файл заявки нельзя приложить в чаттер лида', o.data?.ok === false, JSON.stringify(o.data));
+    o = await action('addComment', [greb.id, 'ТТН приложена', [upo.attachment.id], created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('файл приложен к примечанию заявки', o.data?.ok === true && o.data.item.attachments.length === 1, JSON.stringify(o.data));
+    const fileO = path.join(UPLOADS, upo.attachment.id);
+    check('файл заявки на диске', fs.existsSync(fileO));
+    o = await action('loadMoreFeed', [greb.id, { createdAt: new Date(Date.now() + 60000).toISOString(), id: 'zzzz' }, created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('лента заявки листается и содержит только её записи', o.data?.ok === true && o.data.items.some((x) => x.id === noteO)
+      && !o.data.items.some((x) => x.kind === 'event' && String(x.text).startsWith('Создана заявка')), JSON.stringify(o.data?.items?.length));
+    o = await action('deleteFeedItem', [greb.id, 'note', noteO, created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('удаление записи чаттера заявки', o.data?.ok === true && Number((await db.query('select count(*) from "Comment" where id=$1', [noteO])).rows[0].count) === 0, JSON.stringify(o.data));
+    globalThis.__orderFile = fileO;
+  }
 
   p1 = await page('/clients', ADMIN);
   check('админ видит всех клиентов', p1.html.includes(GREB) && p1.html.includes('СтройГрупп'));
@@ -319,6 +391,8 @@ console.log('\n▶ Заявки и клиенты');
   check('чужой менеджер не удаляет заявку', o.data?.ok === false, JSON.stringify(o.data));
   o = await action('deleteOrder', [created.id], { cookie: MGR1o, path: '/orders' });
   check('удаление заявки', o.data?.ok === true, JSON.stringify(o.data));
+  check('с заявкой удалены её чаттер и файлы (БД и диск)', Number((await db.query('select (select count(*) from "Comment" where "orderId"=$1) + (select count(*) from "Attachment" where "orderId"=$1) + (select count(*) from "LeadEvent" where "orderId"=$1) n', [created.id])).rows[0].n) === 0
+    && !fs.existsSync(globalThis.__orderFile));
   p1 = await page('/clients', MGR1o);
   check('после удаления заявки клиент остаётся в базе', p1.html.includes(GREB));
 
@@ -680,7 +754,6 @@ console.log('\n▶ Страница лида');
   await action('setLeadStage', [ag.id, ag.stageId], { cookie: ADMd, path: '/leads/' + ag.id });
 
   check('создание заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Создана заявка №%'`)).rows[0].count) > 0);
-  check('смена статуса заявки записана в историю', Number((await db.query(`select count(*) from "LeadEvent" where changes::text like '%Статус заявки №%'`)).rows[0].count) > 0);
   check('удаление заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Удалена заявка №%'`)).rows[0].count) > 0);
 
   // Файлы
@@ -970,7 +1043,7 @@ check('нет подзаголовка «Канбан-доска…»', !p.html.
 check('нет выпадающего списка «Менеджер:» на доске', !p.html.includes('id="manager-filter"'));
 check('на карточках и в колонках нет сумм', !p.html.includes('<!-- --> ₽'), (p.html.match(/.{40}<!-- --> ₽.{0,10}/) || [''])[0]);
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
-check('меню развёрнуто по умолчанию + версия 0.12.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.12.3'));
+check('меню развёрнуто по умолчанию + версия 0.13.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.13.0'));
 p = await page('/leads', ADMIN + '; sidebar_collapsed=1');
 check('свёрнутое меню берётся из cookie (без мигания)', p.html.includes('data-collapsed="true"'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));

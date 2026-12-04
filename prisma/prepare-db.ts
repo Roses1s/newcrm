@@ -10,6 +10,10 @@
 //     dealAmount, route, cargoType, budget; удаление типа LeadStage;
 //   • этап лида становится обязательным (stageId NOT NULL);
 //   • ставки заявки — точный денежный тип DECIMAL(12,2) вместо float.
+//
+// Версия 0.13: новые статусы заявки (Новая, Проверена и подписана заявка,
+// Машина загрузилась, Машина выгрузилась). Все существующие заявки получают
+// статус «Новая» (так решил заказчик), старый тип перечисления удаляется.
 
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_STAGES } from "./stages-core";
@@ -18,6 +22,8 @@ const prisma = new PrismaClient();
 
 const LEGACY_LEAD_COLUMNS = ["stage", "dealAmount", "route", "cargoType", "budget"];
 const MONEY_COLUMNS = ["clientRate", "carrierRate"];
+/** Статусы заявки в порядке схемы (enum OrderStatus). */
+const ORDER_STATUSES = ["NEW", "VERIFIED", "LOADED", "UNLOADED"];
 
 /** Старое значение этапа → название стандартного этапа (DEFAULT_STAGES). */
 const LEGACY_STAGE_NAMES: Record<string, string> = {
@@ -133,6 +139,29 @@ async function main() {
           );
           log.push(`Order.${col} → DECIMAL(12,2)`);
         }
+      }
+
+      // 4. Статусы заявки 0.13: старые значения → «Новая».
+      const labels = (
+        await tx.$queryRawUnsafe<{ label: string }[]>(
+          `SELECT e.enumlabel::text AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+            WHERE t.typname = 'OrderStatus' AND t.typnamespace = current_schema()::regnamespace
+            ORDER BY e.enumsortorder`,
+        )
+      ).map((r) => r.label);
+      if (labels.length > 0 && labels.join(",") !== ORDER_STATUSES.join(",") && (await tableExists(tx, "Order"))) {
+        const n = await tx.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Order"`);
+        await tx.$executeRawUnsafe(`ALTER TABLE "Order" ALTER COLUMN "status" DROP DEFAULT`);
+        await tx.$executeRawUnsafe(`ALTER TYPE "OrderStatus" RENAME TO "OrderStatus_old"`);
+        await tx.$executeRawUnsafe(
+          `CREATE TYPE "OrderStatus" AS ENUM (${ORDER_STATUSES.map((v) => `'${v}'`).join(", ")})`,
+        );
+        await tx.$executeRawUnsafe(
+          `ALTER TABLE "Order" ALTER COLUMN "status" TYPE "OrderStatus" USING 'NEW'::"OrderStatus"`,
+        );
+        await tx.$executeRawUnsafe(`ALTER TABLE "Order" ALTER COLUMN "status" SET DEFAULT 'NEW'`);
+        await tx.$executeRawUnsafe(`DROP TYPE "OrderStatus_old"`);
+        log.push(`новые статусы заявок; заявок переведено в «Новая» — ${n[0].n}`);
       }
     },
     { timeout: 120_000 },

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CREATE_ORDER_EVENT } from "@/lib/save-state";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClipboardList, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,14 +19,10 @@ import {
 } from "@/lib/order-filters";
 import { cn, formatDay, formatMoney, orderMargin } from "@/lib/utils";
 import type { LeadOption, OrderDTO } from "@/lib/types";
-import { OrderDetailsDialog } from "./order-details-dialog";
 import { OrderFormDialog } from "./order-form-dialog";
 import { OrderStatusBadge } from "./order-status-badge";
 
-type FormState =
-  | { open: false }
-  | { open: true; mode: "create" }
-  | { open: true; mode: "edit"; order: OrderDTO };
+type FormState = { open: false } | { open: true; mode: "create" };
 
 export function OrdersView({
   initialOrders,
@@ -33,7 +30,6 @@ export function OrdersView({
   fixedLead,
   showManager,
   showClient = true,
-  openId,
   compact = false,
 }: {
   initialOrders: OrderDTO[];
@@ -43,25 +39,17 @@ export function OrdersView({
   fixedLead?: LeadOption;
   showManager: boolean;
   showClient?: boolean;
-  /** Открыть заявку при загрузке страницы (?open=…). */
-  openId?: string;
   /** Компактный вид (страница лида): только таблица — без поиска, фильтров, кнопки и итогов. */
   compact?: boolean;
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
   const [filters, setFilters] = useState<OrderFilters>(EMPTY_ORDER_FILTERS);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    openId && initialOrders.some((o) => o.id === openId) ? openId : null,
-  );
   const [form, setForm] = useState<FormState>({ open: false });
-  const editReturnRef = useRef<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const selected = useMemo(
-    () => orders.find((o) => o.id === selectedId) ?? null,
-    [orders, selectedId],
-  );
+  // Заявка открывается отдельной страницей (0.13); со страницы лида — с возвратом к лиду.
+  const orderHref = (o: OrderDTO) => `/orders/${o.number}${fixedLead ? "?from=lead" : ""}`;
 
   // Кнопка «Создать заявку» у полосы этапов на странице лида.
   useEffect(() => {
@@ -108,32 +96,15 @@ export function OrdersView({
     return counts;
   }, [baseFiltered]);
 
-  function upsert(order: OrderDTO) {
-    setOrders((prev) => {
-      const exists = prev.some((o) => o.id === order.id);
-      return exists ? prev.map((o) => (o.id === order.id ? order : o)) : [order, ...prev];
-    });
-    // Обновляем серверные части страницы (итоги в карточке клиента и т.п.).
-    router.refresh();
-  }
-
+  // Новая заявка — сразу открываем её страницу (остальные поля, файлы).
   function handleSaved(order: OrderDTO) {
-    upsert(order);
+    setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
     setForm({ open: false });
-    editReturnRef.current = null;
-    setSelectedId(order.id);
+    router.push(orderHref(order));
   }
 
   function handleCancel() {
     setForm({ open: false });
-    if (editReturnRef.current) setSelectedId(editReturnRef.current);
-    editReturnRef.current = null;
-  }
-
-  function openEdit(order: OrderDTO) {
-    editReturnRef.current = order.id;
-    setSelectedId(null);
-    setForm({ open: true, mode: "edit", order });
   }
 
   const canCreate = !!fixedLead || (leadOptions?.length ?? 0) > 0;
@@ -258,7 +229,7 @@ export function OrdersView({
               {formatMoney(totals.margin)} ₽
             </span>
           </span>
-          <span className="hidden px-1 text-xs lg:inline">отменённые не учитываются · «/» — поиск</span>
+          <span className="hidden px-1 text-xs lg:inline">«/» — поиск</span>
         </div>
       )}
 
@@ -296,21 +267,22 @@ export function OrdersView({
             <tbody>
               {visible.map((o) => {
                 const margin = orderMargin(o);
-                const cancelled = o.status === "CANCELLED";
                 return (
                   <tr
                     key={o.id}
-                    onClick={() => setSelectedId(o.id)}
+                    onClick={() => router.push(orderHref(o))}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") setSelectedId(o.id);
+                      if (e.key === "Enter") router.push(orderHref(o));
                     }}
                     tabIndex={0}
-                    className={cn(
-                      "cursor-pointer border-b align-top transition-colors last:border-0 hover:bg-surface-hover focus:bg-surface-hover focus:outline-none",
-                      cancelled && "text-muted-foreground",
-                    )}
+                    data-order-row={o.number}
+                    className="cursor-pointer border-b align-top transition-colors last:border-0 hover:bg-surface-hover focus:bg-surface-hover focus:outline-none"
                   >
-                    <td className="whitespace-nowrap px-3.5 py-3 font-mono font-semibold">№{o.number}</td>
+                    <td className="whitespace-nowrap px-3.5 py-3 font-mono font-semibold">
+                      <Link href={orderHref(o)} onClick={(e) => e.stopPropagation()} className="hover:text-primary" tabIndex={-1}>
+                        №{o.number}
+                      </Link>
+                    </td>
                     <td className="px-3.5 py-3">
                       <OrderStatusBadge status={o.status} />
                     </td>
@@ -336,19 +308,17 @@ export function OrdersView({
                           .join(" · ")}
                       </div>
                     </td>
-                    <td className={cn("whitespace-nowrap px-3.5 py-3 text-right", cancelled && "line-through")}>
+                    <td className="whitespace-nowrap px-3.5 py-3 text-right">
                       {o.clientRate != null ? `${formatMoney(o.clientRate)} ₽` : "—"}
                     </td>
                     <td
                       className={cn(
                         "whitespace-nowrap px-3.5 py-3 text-right font-medium",
-                        cancelled
-                          ? "line-through"
-                          : margin == null
-                            ? "text-muted-foreground"
-                            : margin < 0
-                              ? "text-destructive"
-                              : "text-money",
+                        margin == null
+                          ? "text-muted-foreground"
+                          : margin < 0
+                            ? "text-destructive"
+                            : "text-money",
                       )}
                     >
                       {margin != null ? `${formatMoney(margin)} ₽` : "—"}
@@ -366,23 +336,9 @@ export function OrdersView({
         </div>
       )}
 
-      <OrderDetailsDialog
-        order={selected}
-        showClientLink={showClient}
-        onClose={() => setSelectedId(null)}
-        onEdit={openEdit}
-        onChanged={upsert}
-        onDeleted={(id) => {
-          setSelectedId(null);
-          setOrders((prev) => prev.filter((o) => o.id !== id));
-          router.refresh();
-        }}
-      />
-
       <OrderFormDialog
         open={form.open}
-        mode={form.open ? form.mode : "create"}
-        order={form.open && form.mode === "edit" ? form.order : undefined}
+        mode="create"
         lead={fixedLead}
         leadOptions={leadOptions}
         onSaved={handleSaved}

@@ -2,7 +2,7 @@ import { getOrderStatusMeta } from "@/lib/constants";
 import { fromKopecks, orderMargin, toKopecks } from "@/lib/utils";
 import type { OrderDTO, OrderStatus } from "@/lib/types";
 
-/** «all» — все, «active» — в работе (не оплачены и не отменены), либо конкретный статус. */
+/** «all» — все, «active» — в работе (машина ещё не выгрузилась), либо конкретный статус. */
 export type StatusFilter = "all" | "active" | OrderStatus;
 
 export interface OrderFilters {
@@ -85,9 +85,9 @@ export function createOrderMatcher(
 
 export interface OrderTotals {
   count: number;
-  /** Сумма ставок клиента (без отменённых). */
+  /** Сумма ставок клиента. */
   turnover: number;
-  /** Маржа по заявкам, где указаны обе ставки (без отменённых). */
+  /** Маржа по заявкам, где указаны обе ставки. */
   margin: number;
 }
 
@@ -96,7 +96,6 @@ export function computeTotals(orders: OrderDTO[]): OrderTotals {
   let turnover = 0;
   let margin = 0;
   for (const o of orders) {
-    if (o.status === "CANCELLED") continue;
     turnover += toKopecks(o.clientRate ?? 0);
     margin += toKopecks(orderMargin(o) ?? 0);
   }

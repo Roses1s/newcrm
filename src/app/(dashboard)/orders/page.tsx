@@ -17,6 +17,12 @@ export default async function OrdersPage({
   const session = await getSession();
   if (!session) redirect("/api/auth/logout");
 
+  // Старые ссылки «?open=<id>» — на страницу заявки (0.13).
+  if (searchParams.open) {
+    const o = await prisma.order.findUnique({ where: { id: searchParams.open }, select: { number: true } });
+    if (o) redirect(`/orders/${o.number}`);
+  }
+
   const isAdmin = session.role === "ADMIN";
   const managerId = scopeManagerId(session, searchParams.manager);
 
@@ -53,7 +59,6 @@ export default async function OrdersPage({
         initialOrders={orders}
         leadOptions={leadOptions}
         showManager={isAdmin && !managerId}
-        openId={searchParams.open}
       />
     </div>
   );

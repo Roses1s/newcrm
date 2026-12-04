@@ -101,13 +101,21 @@ export function diffLeads(before: LeadSnapshot, after: LeadSnapshot): FieldChang
 /** Записывает событие в историю лида (пустые события пропускаются). */
 export async function logLeadEvent(
   db: Db,
-  params: { leadId: string; authorId: string; text?: string | null; changes?: FieldChange[] },
+  params: {
+    leadId: string;
+    authorId: string;
+    text?: string | null;
+    changes?: FieldChange[];
+    /** Событие чаттера заявки (0.13). */
+    orderId?: string | null;
+  },
 ): Promise<void> {
   const changes = params.changes ?? [];
   if (!params.text && changes.length === 0) return;
   await db.leadEvent.create({
     data: {
       leadId: params.leadId,
+      orderId: params.orderId ?? null,
       authorId: params.authorId,
       text: params.text ?? null,
       changes: changes.length ? (changes as unknown as Prisma.InputJsonValue) : undefined,

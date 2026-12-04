@@ -245,7 +245,7 @@ async function main() {
     {
       company: "ООО «ТрансЛогистик»",
       createdById: manager1.id,
-      status: OrderStatus.PAID,
+      status: OrderStatus.UNLOADED,
       loadingAddress: "Москва, ул. Складская, 12",
       unloadingAddress: "Казань, ул. Техническая, 3",
       loadingDate: day(-14),
@@ -264,7 +264,7 @@ async function main() {
     {
       company: "ООО «ТрансЛогистик»",
       createdById: manager1.id,
-      status: OrderStatus.IN_TRANSIT,
+      status: OrderStatus.LOADED,
       loadingAddress: "Москва, ул. Складская, 12",
       unloadingAddress: "Нижний Новгород, Московское ш., 52",
       loadingDate: day(-1),
@@ -283,7 +283,7 @@ async function main() {
     {
       company: "ООО «ФудМаркет»",
       createdById: manager1.id,
-      status: OrderStatus.SEARCHING,
+      status: OrderStatus.VERIFIED,
       loadingAddress: "Санкт-Петербург, Пулковское ш., 40",
       unloadingAddress: "Москва, МКАД 47-й км",
       loadingDate: day(2),

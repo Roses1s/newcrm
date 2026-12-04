@@ -21,14 +21,13 @@ enum Role {
 }
 
 /// Статусы заявки на перевозку
+// Статусы заявки (с 0.13; старые статусы при обновлении стали «Новая»,
+// см. prisma/prepare-db.ts).
 enum OrderStatus {
-  NEW        // Новая
-  SEARCHING  // Поиск машины
-  ASSIGNED   // Машина назначена
-  IN_TRANSIT // В пути
-  DELIVERED  // Доставлена
-  PAID       // Оплачена
-  CANCELLED  // Отменена
+  NEW      // Новая
+  VERIFIED // Проверена и подписана заявка
+  LOADED   // Машина загрузилась
+  UNLOADED // Машина выгрузилась
 }
 
 // ---------------------------------------------------------------------
@@ -169,7 +168,12 @@ model Comment {
 
   attachments Attachment[]
 
+  /// Запись чаттера заявки (null — запись чаттера лида)
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
   @@index([leadId])
+  @@index([orderId])
 }
 
 /// Автоматическая запись истории лида: «Перезвонить → Вышел на ЛПР (Этап)».
@@ -190,7 +194,12 @@ model LeadEvent {
   /// Изменения полей: [{ field: "Этап", from: "Новый", to: "Перезвонить" }]
   changes Json?
 
+  /// Событие заявки (её чаттер); null — событие лида
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
   @@index([leadId, createdAt])
+  @@index([orderId])
 }
 
 /// Файл, прикреплённый к лиду в чаттере. Сам файл хранится на диске
@@ -215,8 +224,13 @@ model Attachment {
   mimeType String
   size     Int
 
+  /// Файл чаттера заявки (null — чаттер лида)
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
   @@index([leadId])
   @@index([commentId])
+  @@index([orderId])
 }
 
 /// Заявка на перевозку. Всегда создаётся из лида; ответственный менеджер
@@ -259,6 +273,11 @@ model Order {
   vehiclePlate String? // Госномер
 
   comment String?
+
+  // Чаттер заявки (с 0.13)
+  comments    Comment[]
+  events      LeadEvent[]
+  attachments Attachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

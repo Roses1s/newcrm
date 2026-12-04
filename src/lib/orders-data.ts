@@ -136,7 +136,6 @@ export async function getClients(
       const status = o.status as OrderStatus;
       if (getOrderStatusMeta(status).active) active++;
       if (!last || o.createdAt > last) last = o.createdAt;
-      if (status === "CANCELLED") continue;
       // Суммы — в копейках (точно).
       const client = moneyOrNull(o.clientRate);
       const carrier = moneyOrNull(o.carrierRate);
