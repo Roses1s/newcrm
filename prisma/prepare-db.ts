@@ -20,6 +20,11 @@
 //
 // Версия 0.14.2: этапы «Уехали» и «Ждем заявку» объединяются в один
 // «Уехали, ждем заявку» (лиды переносятся, порядок этапов пересчитывается).
+//
+// Версия 0.15.0: точки маршрута заявки (таблица OrderStop). Город и адрес
+// загрузки/выгрузки каждой заявки переносятся в первую точку (город — из
+// поля города, улица — часть адреса после первой запятой), затем колонки
+// loadingAddress, unloadingAddress, loadingCity, unloadingCity удаляются.
 
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_STAGES, WAITING_STAGE_NAME, normStageName } from "./stages-core";
@@ -171,7 +176,8 @@ async function main() {
       }
 
       // 5. Города заявки (0.14.1): из адреса «Москва, ул. …» → «Москва».
-      if (await tableExists(tx, "Order")) {
+      //    Только пока есть адрес (до шага 7 — переноса в точки маршрута).
+      if ((await tableExists(tx, "Order")) && (await columnInfo(tx, "Order", "loadingAddress"))) {
         for (const [city, address] of [
           ["loadingCity", "loadingAddress"],
           ["unloadingCity", "unloadingAddress"],
@@ -223,6 +229,64 @@ async function main() {
       }
       if (pairs.length) {
         log.push(`этапы «Уехали» и «Ждем заявку» объединены у ${pairs.length} польз.; перенесено лидов — ${movedLeads}`);
+      }
+
+      // 7. Точки маршрута 0.15.0: адрес и город заявки → первая точка загрузки
+      //    и выгрузки. Таблицу создаём здесь (как её создал бы `db push`),
+      //    чтобы перенести данные до удаления старых колонок.
+      if ((await tableExists(tx, "Order")) && (await columnInfo(tx, "Order", "loadingAddress"))) {
+        const kindType = await tx.$queryRawUnsafe<{ n: number }[]>(
+          `SELECT COUNT(*)::int AS n FROM pg_type WHERE typname = 'OrderStopKind' AND typnamespace = current_schema()::regnamespace`,
+        );
+        if (kindType[0].n === 0) {
+          await tx.$executeRawUnsafe(`CREATE TYPE "OrderStopKind" AS ENUM ('LOADING', 'UNLOADING')`);
+        }
+        if (!(await tableExists(tx, "OrderStop"))) {
+          await tx.$executeRawUnsafe(`
+            CREATE TABLE "OrderStop" (
+              "id" TEXT NOT NULL,
+              "orderId" TEXT NOT NULL,
+              "kind" "OrderStopKind" NOT NULL,
+              "position" INTEGER NOT NULL DEFAULT 0,
+              "city" TEXT,
+              "street" TEXT,
+              "contact" TEXT,
+              CONSTRAINT "OrderStop_pkey" PRIMARY KEY ("id")
+            )`);
+          await tx.$executeRawUnsafe(
+            `CREATE INDEX "OrderStop_orderId_kind_position_idx" ON "OrderStop"("orderId", "kind", "position")`,
+          );
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE "OrderStop" ADD CONSTRAINT "OrderStop_orderId_fkey" FOREIGN KEY ("orderId")
+               REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+          );
+        }
+        const hasCity = !!(await columnInfo(tx, "Order", "loadingCity"));
+        let moved = 0;
+        for (const [kind, address, city] of [
+          ["LOADING", "loadingAddress", "loadingCity"],
+          ["UNLOADING", "unloadingAddress", "unloadingCity"],
+        ]) {
+          // Город — из поля города (или из адреса до запятой); улица — адрес
+          // после первой запятой (без запятой — весь адрес, если это не город).
+          const addrCity = `NULLIF(LEFT(BTRIM(SPLIT_PART(o."${address}", ',', 1)), 100), '')`;
+          const cityExpr = hasCity ? `COALESCE(NULLIF(BTRIM(o."${city}"), ''), ${addrCity})` : addrCity;
+          moved += await tx.$executeRawUnsafe(`
+            INSERT INTO "OrderStop" ("id", "orderId", "kind", "position", "city", "street")
+            SELECT 'c' || md5(random()::text || clock_timestamp()::text || o.id || '${kind}'),
+                   o.id, '${kind}'::"OrderStopKind", 0, ${cityExpr},
+                   NULLIF(LEFT(BTRIM(CASE
+                     WHEN POSITION(',' IN o."${address}") > 0 THEN SUBSTRING(o."${address}" FROM POSITION(',' IN o."${address}") + 1)
+                     WHEN BTRIM(o."${address}") = ${cityExpr} THEN ''
+                     ELSE o."${address}"
+                   END), 300), '')
+              FROM "Order" o
+             WHERE NOT EXISTS (SELECT 1 FROM "OrderStop" s WHERE s."orderId" = o.id AND s.kind = '${kind}'::"OrderStopKind")`);
+        }
+        for (const col of ["loadingAddress", "unloadingAddress", "loadingCity", "unloadingCity"]) {
+          await tx.$executeRawUnsafe(`ALTER TABLE "Order" DROP COLUMN IF EXISTS "${col}"`);
+        }
+        log.push(`точки маршрута заявок созданы из адресов — ${moved}; старые колонки адреса и города удалены`);
       }
     },
     { timeout: 120_000 },

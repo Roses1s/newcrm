@@ -34,6 +34,20 @@ export async function getOrders(
   return raw.map(toOrderDTO);
 }
 
+/** Подсказки для пилюль городов — города точек маршрута всех заявок (0.15.0). */
+export async function getCitySuggestions(): Promise<string[]> {
+  const rows = await prisma.orderStop.findMany({
+    where: { city: { not: null } },
+    select: { city: true },
+    distinct: ["city"],
+    take: 300,
+  });
+  return rows
+    .map((r) => r.city)
+    .filter((c): c is string => !!c)
+    .sort((a, b) => a.localeCompare(b, "ru"));
+}
+
 /** Лиды, из которых можно создать заявку (выпадающий список в форме). */
 export async function getLeadOptions(managerId: string | null): Promise<LeadOption[]> {
   const leads = await prisma.lead.findMany({

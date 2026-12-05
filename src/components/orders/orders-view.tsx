@@ -8,6 +8,7 @@ import { ClipboardList, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBoardSearch } from "@/components/board-search";
 import { ORDER_STATUSES } from "@/lib/constants";
+import { routeSummary } from "@/lib/order-stops";
 import {
   computeTotals,
   createOrderMatcher,
@@ -105,7 +106,7 @@ export function OrdersView({
     { value: "active", label: "В работе" },
     ...ORDER_STATUSES.map((s) => ({ value: s.value as StatusFilter, label: s.label })),
   ];
-  const cols = showClient ? 8 : 7;
+  const cols = showClient ? 9 : 8;
 
   return (
     <div className="flex flex-col gap-3">
@@ -162,13 +163,14 @@ export function OrdersView({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-[0.875rem] border bg-card shadow-sm">
-          <table className="w-full min-w-[56.25rem] text-[0.8125rem] tabular-nums" data-orders-table>
+          <table className="w-full min-w-[62.5rem] text-[0.8125rem] tabular-nums" data-orders-table>
             <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
               <tr>
                 <th className="px-3.5 py-3 font-semibold">Номер</th>
                 <th className="px-3.5 py-3 font-semibold">Дата создания</th>
                 <th className="px-3.5 py-3 font-semibold">Продавец</th>
                 {showClient && <th className="px-3.5 py-3 font-semibold">Клиент</th>}
+                <th className="px-3.5 py-3 font-semibold">Маршрут</th>
                 <th className="px-3.5 py-3 font-semibold">Перевозчик</th>
                 <th className="px-3.5 py-3 font-semibold">Статус</th>
                 <th className="px-3.5 py-3 text-right font-semibold">Маржа</th>
@@ -178,6 +180,7 @@ export function OrdersView({
             <tbody>
               {visible.map((o) => {
                 const margin = orderMargin(o);
+                const route = routeSummary(o);
                 return (
                   <tr
                     key={o.id}
@@ -201,6 +204,22 @@ export function OrdersView({
                     {showClient && (
                       <td className="max-w-[13rem] truncate px-3.5 py-3 font-medium">{o.client.company}</td>
                     )}
+                    <td data-order-row-route className="max-w-[16rem] px-3.5 py-3">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate" title={`${route.from} → ${route.to}`}>
+                          {route.from} <span className="text-ink-3">→</span> {route.to}
+                        </span>
+                        {route.extra > 0 && (
+                          <span
+                            data-order-row-route-extra
+                            title={`Ещё точек маршрута: ${route.extra}`}
+                            className="shrink-0 rounded-full border bg-surface-2 px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-muted-foreground"
+                          >
+                            +{route.extra}
+                          </span>
+                        )}
+                      </span>
+                    </td>
                     <td className="max-w-[13rem] truncate px-3.5 py-3">{o.carrierName ?? <span className="text-ink-4">—</span>}</td>
                     <td className="px-3.5 py-3">
                       <OrderStatusBadge status={o.status} />

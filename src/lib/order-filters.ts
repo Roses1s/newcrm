@@ -31,13 +31,16 @@ export function createOrderMatcher(
 
   return (o) => {
     if (words.length === 0) return true;
+    const stops = [...o.loadingStops, ...o.unloadingStops];
 
     // «12» или «№12» — номер заявки.
     if (/^\d+$/.test(query) && String(o.number) === query) return true;
     // Телефоны — по цифрам.
     if (
       queryDigits.length >= 3 &&
-      [o.client.phone, o.driverPhone ?? "", o.carrierContact ?? "", o.carrierInn ?? ""].some((p) => digits(p).includes(queryDigits))
+      [o.client.phone, o.driverPhone ?? "", o.carrierContact ?? "", o.carrierInn ?? "", ...stops.map((x) => x.contact ?? "")].some(
+        (p) => digits(p).includes(queryDigits),
+      )
     ) {
       return true;
     }
@@ -47,10 +50,8 @@ export function createOrderMatcher(
       o.client.company,
       o.client.contactName,
       o.client.phone,
-      o.loadingCity,
-      o.loadingAddress,
-      o.unloadingCity,
-      o.unloadingAddress,
+      // Точки маршрута (0.15.0): города, улицы, ответственные.
+      ...stops.flatMap((x) => [x.city, x.street, x.contact]),
       o.cargo,
       o.vehicleType,
       o.carrierName,

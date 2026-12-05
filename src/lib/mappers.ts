@@ -2,6 +2,8 @@ import type {
   LeadDTO,
   OrderDTO,
   OrderStatus,
+  OrderStopDTO,
+  OrderStopKind,
   TagDTO,
   UserSummary,
   VatRate,
@@ -34,6 +36,11 @@ export const ORDER_INCLUDE = {
     },
   },
   createdBy: { select: { id: true, name: true } },
+  // Точки маршрута (0.15.0): загрузка, затем выгрузка, по порядку.
+  stops: {
+    select: { id: true, kind: true, position: true, city: true, street: true, contact: true },
+    orderBy: [{ kind: "asc" as const }, { position: "asc" as const }, { id: "asc" as const }],
+  },
 };
 
 /** Форма ответа Prisma с LEAD_INCLUDE. */
@@ -119,8 +126,7 @@ export type OrderWithRelations = {
   };
   createdBy: { id: string; name: string } | null;
   createdByName?: string | null;
-  loadingAddress: string;
-  unloadingAddress: string;
+  stops: { id: string; kind: string; position: number; city: string | null; street: string | null; contact: string | null }[];
   loadingDate: Date | string | null;
   unloadingDate: Date | string | null;
   cargo: string | null;
@@ -137,8 +143,6 @@ export type OrderWithRelations = {
   carrierContact: string | null;
   hasTrailer: boolean;
   trailerPlate: string | null;
-  loadingCity: string | null;
-  unloadingCity: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -151,6 +155,14 @@ export type OrderWithRelations = {
 function day(value: Date | string | null): string | null {
   if (!value) return null;
   return iso(value).slice(0, 10);
+}
+
+/** Точки маршрута одного вида по порядку. */
+function stopsOf(o: OrderWithRelations, kind: OrderStopKind): OrderStopDTO[] {
+  return o.stops
+    .filter((s) => s.kind === kind)
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+    .map((s) => ({ id: s.id, kind, city: s.city, street: s.street, contact: s.contact }));
 }
 
 export function toOrderDTO(o: OrderWithRelations): OrderDTO {
@@ -167,8 +179,8 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     },
     manager: lead.assignedManager,
     createdBy: authorOrDeleted(o.createdBy, o.createdByName),
-    loadingAddress: o.loadingAddress,
-    unloadingAddress: o.unloadingAddress,
+    loadingStops: stopsOf(o, "LOADING"),
+    unloadingStops: stopsOf(o, "UNLOADING"),
     loadingDate: day(o.loadingDate),
     unloadingDate: day(o.unloadingDate),
     cargo: o.cargo,
@@ -184,8 +196,6 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     carrierContact: o.carrierContact,
     hasTrailer: o.hasTrailer,
     trailerPlate: o.trailerPlate,
-    loadingCity: o.loadingCity,
-    unloadingCity: o.unloadingCity,
     driverName: o.driverName,
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,

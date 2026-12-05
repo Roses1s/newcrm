@@ -1,4 +1,4 @@
-import { PrismaClient, Role, OrderStatus, VatRate } from "@prisma/client";
+import { PrismaClient, Role, OrderStatus, OrderStopKind, VatRate } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { ensureManagerStages } from "./stages-core";
 
@@ -247,8 +247,8 @@ async function main() {
       company: "ООО «ТрансЛогистик»",
       createdById: manager1.id,
       status: OrderStatus.UNLOADED,
-      loadingAddress: "Москва, ул. Складская, 12",
-      unloadingAddress: "Казань, ул. Техническая, 3",
+      loading: [{ city: "Москва", street: "ул. Складская, 12", contact: "Игорь, +7 900 100-20-30" }],
+      unloading: [{ city: "Казань", street: "ул. Техническая, 3", contact: null }],
       loadingDate: day(-14),
       unloadingDate: day(-13),
       cargo: "Палеты, 33 места",
@@ -266,8 +266,12 @@ async function main() {
       company: "ООО «ТрансЛогистик»",
       createdById: manager1.id,
       status: OrderStatus.LOADED,
-      loadingAddress: "Москва, ул. Складская, 12",
-      unloadingAddress: "Нижний Новгород, Московское ш., 52",
+      loading: [{ city: "Москва", street: "ул. Складская, 12", contact: "Игорь, +7 900 100-20-30" }],
+      // Две точки выгрузки (0.15.0).
+      unloading: [
+        { city: "Владимир", street: "ул. Промышленная, 5", contact: "Склад, +7 900 200-30-40" },
+        { city: "Нижний Новгород", street: "Московское ш., 52", contact: null },
+      ],
       loadingDate: day(-1),
       unloadingDate: day(1),
       cargo: "Бытовая техника",
@@ -290,8 +294,8 @@ async function main() {
       company: "ООО «ФудМаркет»",
       createdById: manager1.id,
       status: OrderStatus.VERIFIED,
-      loadingAddress: "Санкт-Петербург, Пулковское ш., 40",
-      unloadingAddress: "Москва, МКАД 47-й км",
+      loading: [{ city: "Санкт-Петербург", street: "Пулковское ш., 40", contact: null }],
+      unloading: [{ city: "Москва", street: "МКАД 47-й км", contact: null }],
       loadingDate: day(2),
       unloadingDate: day(3),
       cargo: "Продукты (+2…+4 °C)",
@@ -304,8 +308,8 @@ async function main() {
       company: "ООО «СтройГрупп»",
       createdById: manager2.id,
       status: OrderStatus.NEW,
-      loadingAddress: "Москва, Варшавское ш., 170",
-      unloadingAddress: "Калуга, ул. Строителей, 8",
+      loading: [{ city: "Москва", street: "Варшавское ш., 170", contact: null }],
+      unloading: [{ city: "Калуга", street: "ул. Строителей, 8", contact: null }],
       loadingDate: day(5),
       cargo: "Стройматериалы",
       weightTons: 20,
@@ -314,15 +318,18 @@ async function main() {
       carrierRate: 52000,
     },
   ];
-  for (const { company, ...data } of orders) {
-    // Город — первая часть адреса до запятой (как при создании заявки).
-    const city = (address: string) => address.split(",")[0].trim() || null;
+  for (const { company, loading, unloading, ...data } of orders) {
     await prisma.order.create({
       data: {
         ...data,
-        loadingCity: city(data.loadingAddress),
-        unloadingCity: city(data.unloadingAddress),
         leadId: await leadId(company),
+        // Точки маршрута (0.15.0): загрузка и выгрузка по порядку.
+        stops: {
+          create: [
+            ...loading.map((x, position) => ({ ...x, kind: OrderStopKind.LOADING, position })),
+            ...unloading.map((x, position) => ({ ...x, kind: OrderStopKind.UNLOADING, position })),
+          ],
+        },
       },
     });
   }

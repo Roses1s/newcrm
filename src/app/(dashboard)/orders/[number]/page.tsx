@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { getLeadFeed } from "@/lib/lead-feed";
+import { getCitySuggestions } from "@/lib/orders-data";
 import { formatDate } from "@/lib/utils";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
@@ -53,17 +54,11 @@ export default async function OrderPage({
   }
 
   const order = toOrderDTO(raw);
-  const [feed, loadingCities, unloadingCities] = await Promise.all([
+  const [feed, cities] = await Promise.all([
     getLeadFeed(order.client.id, null, order.id),
     // Подсказки для пилюль городов — города из всех заявок.
-    prisma.order.findMany({ where: { loadingCity: { not: null } }, select: { loadingCity: true }, distinct: ["loadingCity"], take: 300 }),
-    prisma.order.findMany({ where: { unloadingCity: { not: null } }, select: { unloadingCity: true }, distinct: ["unloadingCity"], take: 300 }),
+    getCitySuggestions(),
   ]);
-  const cities = [
-    ...new Set([...loadingCities.map((r) => r.loadingCity), ...unloadingCities.map((r) => r.unloadingCity)]),
-  ]
-    .filter((c): c is string => !!c)
-    .sort((a, b) => a.localeCompare(b, "ru"));
 
   return (
     <div className="lead-page flex flex-col gap-4" data-order-page>

@@ -1,11 +1,13 @@
 "use client";
 
 // Страница заявки (0.13): полоса статусов, карточки с полями (редактируются
-// сразу, как на странице лида), действия в шапке. Чаттер — LeadChatter с orderId.
+// сразу, как на странице лида), действия в шапке.
+// Чаттер — LeadChatter с orderId. Маршрут (0.15.0) — точки загрузки и
+// выгрузки: город, улица, ответственный; «+ Добавить город» — ещё точка.
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2, MoreHorizontal, Trash2, X } from "lucide-react";
+import { ChevronDown, Loader2, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -15,7 +17,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
-import { deleteOrder, setOrderNumber, setOrderStatus, updateOrder } from "@/actions/orders";
+import {
+  addOrderStop,
+  deleteOrder,
+  deleteOrderStop,
+  setOrderNumber,
+  setOrderStatus,
+  updateOrder,
+  updateOrderStop,
+} from "@/actions/orders";
+import { MAX_STOPS_PER_KIND, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ORDER_STATUSES, VAT_RATES, VEHICLE_TYPES } from "@/lib/constants";
 import { orderMargin, withoutVat } from "@/lib/order-money";
 import { TagChip } from "@/components/tag-chip";
@@ -23,10 +34,11 @@ import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { cn, formatMoney } from "@/lib/utils";
-import type { OrderDTO, OrderInput, OrderPatch, OrderStatus, VatRate } from "@/lib/types";
+import type { OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
 
-/** Поля заявки, редактируемые на странице (текстом). */
-type Field = Exclude<keyof OrderInput, "status" | "clientVat" | "carrierVat" | "number" | "hasTrailer">;
+/** Поля заявки, редактируемые на странице (текстом). Точки маршрута — отдельно. */
+type Field = Exclude<keyof OrderPatch, "clientVat" | "carrierVat" | "hasTrailer">;
+type StopKey = "city" | "street" | "contact";
 type VatField = "clientVat" | "carrierVat";
 
 const NUMBER_FIELDS: Field[] = ["weightTons", "volumeM3", "clientRate", "carrierRate"];
@@ -349,10 +361,6 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
       }
       submit(field, { [field]: n });
     } else {
-      if ((field === "loadingAddress" || field === "unloadingAddress") && !value) {
-        setError({ field, text: field === "loadingAddress" ? "Укажите адрес загрузки" : "Укажите адрес выгрузки" });
-        return;
-      }
       submit(field, { [field]: value || null });
     }
   }
@@ -373,27 +381,69 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
   }
 
   function submit(field: ErrorKey, patch: OrderPatch, rollback?: OrderDTO) {
+    run(field, () => updateOrder(saved.id, patch), rollback);
+  }
+
+  /** Вызов действия заявки: ответ — свежая заявка; ошибка — у поля `field`. */
+  function run(
+    field: ErrorKey,
+    call: () => Promise<Awaited<ReturnType<typeof updateOrder>>>,
+    rollback?: OrderDTO,
+    onDone?: (order: OrderDTO) => void,
+  ) {
     setError(null);
     startTransition(async () => {
-      const res = await trackSave(() => safe(updateOrder)(saved.id, patch));
+      const res = await trackSave(() => safe(call)());
       if (!res.ok || !("order" in res) || !res.order) {
         if (rollback) setSaved(rollback);
         setError({ field, text: ("error" in res && res.error) || "Не удалось сохранить" });
         return;
       }
       setSaved(res.order);
+      onDone?.(res.order);
       router.refresh();
     });
   }
 
+  // ---- Точки маршрута (0.15.0) ----
+  const [focusStop, setFocusStop] = useState<string | null>(null);
+
+  function saveStop(stop: OrderStopDTO, key: StopKey, raw: string) {
+    const value = raw.trim();
+    const errKey: ErrorKey = `stop:${stop.id}:${key}`;
+    if (value === (stop[key] ?? "")) {
+      if (error?.field === errKey) setError(null);
+      return;
+    }
+    run(errKey, () => updateOrderStop(stop.id, { [key]: value || null }));
+  }
+
+  function addStop(kind: OrderStopKind) {
+    const before = new Set(stopsOf(saved, kind).map((x) => x.id));
+    run(`add:${kind}`, () => addOrderStop(saved.id, kind), undefined, (o) => {
+      // Новая точка — сразу фокус в поле города.
+      setFocusStop(stopsOf(o, kind).find((x) => !before.has(x.id))?.id ?? null);
+    });
+  }
+
+  function removeStop(stop: OrderStopDTO) {
+    run(`stop:${stop.id}:city`, () => deleteOrderStop(stop.id));
+  }
+
   const common = { order: saved, onSave: save, error };
+  const stopProps = { error, focusStop, onSave: saveStop, onAdd: addStop, onRemove: removeStop };
 
   return (
     <div className="flex flex-col gap-4" data-order-info>
       <Section title="Маршрут" sub="Откуда, куда и когда" pending={pending}>
-        <PillRow {...common} field="loadingCity" label="Город загрузки" add="Город" suggestions={cities} />
-        <PillRow {...common} field="unloadingCity" label="Город выгрузки" add="Город" suggestions={cities} />
+        <datalist id={STOP_CITIES_LIST}>
+          {cities.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        <StopGroup {...stopProps} kind="LOADING" stops={saved.loadingStops} />
         <TextRow {...common} field="loadingDate" label="Дата загрузки" type="date" />
+        <StopGroup {...stopProps} kind="UNLOADING" stops={saved.unloadingStops} />
         <TextRow {...common} field="unloadingDate" label="Дата выгрузки" type="date" />
       </Section>
 
@@ -464,11 +514,14 @@ function Row({
   label,
   field,
   top,
+  stop,
   children,
 }: {
   label: string;
   field: string;
   top?: boolean;
+  /** id точки маршрута, к которой относится строка. */
+  stop?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -479,6 +532,7 @@ function Row({
       )}
       data-field={field}
       data-row={label}
+      data-stop={stop}
     >
       <span className={cn("w-[10.5rem] shrink-0 text-[0.75rem] text-ink-3", top && "pt-1.5")}>{label}</span>
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
@@ -510,11 +564,59 @@ function TextRow({
   multiline?: boolean;
 }) {
   const invalid = error?.field === field;
+  return (
+    <Row label={label} field={field} top={multiline}>
+      <CommitInput
+        value={shown(order, field)}
+        onCommit={(v) => onSave(field, v)}
+        resetKey={error}
+        label={label}
+        invalid={invalid}
+        type={type}
+        mono={mono}
+        inputMode={inputMode}
+        placeholder={placeholder}
+        multiline={multiline}
+        maxLength={multiline ? 2000 : 300}
+      />
+      {invalid && <FieldErrorText text={error.text} />}
+    </Row>
+  );
+}
+
+/** Поле ввода в строке карточки: сохраняет при выходе из поля (useCommitInput). */
+function CommitInput({
+  value,
+  onCommit,
+  resetKey,
+  label,
+  invalid,
+  type = "text",
+  mono,
+  inputMode,
+  placeholder,
+  multiline,
+  maxLength,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+  /** Смена значения (например, ошибки) — вернуть черновик к сохранённому. */
+  resetKey?: unknown;
+  label: string;
+  invalid?: boolean;
+  type?: "text" | "tel" | "date";
+  mono?: boolean;
+  inputMode?: "decimal" | "tel" | "text";
+  placeholder?: string;
+  multiline?: boolean;
+  maxLength: number;
+}) {
   const handlers = {
-    ...useCommitInput(order, field, onSave, error, multiline),
+    ...useCommitInput(value, onCommit, resetKey, multiline),
     "aria-label": label,
     "aria-invalid": invalid || undefined,
     placeholder,
+    maxLength,
   };
   const cls = cn(
     INPUT,
@@ -522,26 +624,22 @@ function TextRow({
     type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
     invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
   );
-
-  return (
-    <Row label={label} field={field} top={multiline}>
-      {multiline ? (
-        <textarea {...handlers} rows={3} maxLength={2000} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
-      ) : (
-        <input {...handlers} type={type} inputMode={inputMode} maxLength={300} className={cls} />
-      )}
-      {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
-    </Row>
+  return multiline ? (
+    <textarea {...handlers} rows={3} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
+  ) : (
+    <input {...handlers} type={type} inputMode={inputMode} className={cls} />
   );
 }
 
-type ErrorKey = Field | VatField | "hasTrailer";
+function FieldErrorText({ text }: { text: string }) {
+  return <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{text}</p>;
+}
+
+/** Где показать ошибку: поле заявки, поле точки маршрута или «+ Добавить город». */
+type ErrorKey = Field | VatField | "hasTrailer" | `stop:${string}:${StopKey}` | `add:${OrderStopKind}`;
 type FieldError = { field: ErrorKey; text: string } | null;
 
-/**
- * Значение пилюлей (0.14.1): город, тип кузова. Зелёная пилюля с «×»;
- * клик по пилюле — изменить, пусто — поле «+ Город» с подсказками.
- */
+/** Тип кузова пилюлей (0.14.1). Города — в точках маршрута (StopGroup). */
 function PillRow({
   order,
   field,
@@ -554,13 +652,56 @@ function PillRow({
   order: OrderDTO;
   field: Field;
   label: string;
-  /** Подпись поля ввода, когда значения нет: «+ Город». */
+  /** Подпись поля ввода, когда значения нет: «+ Тип кузова». */
   add: string;
   suggestions: string[];
   onSave: (field: Field, value: string) => void;
   error: FieldError;
 }) {
-  const saved = shown(order, field);
+  return (
+    <Row label={label} field={field}>
+      <PillInput
+        value={shown(order, field)}
+        onSave={(v) => onSave(field, v)}
+        label={label}
+        add={add}
+        suggestions={suggestions}
+        listId={`order-${field}-pills`}
+        dataField={field}
+        resetKey={error}
+      />
+      {error?.field === field && <FieldErrorText text={error.text} />}
+    </Row>
+  );
+}
+
+/**
+ * Значение пилюлей (0.14.1): зелёная пилюля с «×»; клик по пилюле —
+ * изменить, пусто — поле «+ Город» с подсказками.
+ */
+function PillInput({
+  value: saved,
+  onSave,
+  label,
+  add,
+  suggestions,
+  listId,
+  dataField,
+  resetKey,
+  autoFocus,
+}: {
+  value: string;
+  onSave: (value: string) => void;
+  label: string;
+  add: string;
+  /** Подсказки; без них — общий список `listId`, выведенный один раз выше. */
+  suggestions?: string[];
+  listId: string;
+  dataField: string;
+  /** Смена (например, ошибки) — вернуть сохранённое значение. */
+  resetKey?: unknown;
+  autoFocus?: boolean;
+}) {
   const [value, setValue] = useState(saved); // оптимистично
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -568,10 +709,8 @@ function PillRow({
   // Enter/Esc уже обработаны — следующий blur (в т. ч. при скрытии поля)
   // ничего не сохраняет. Иначе Esc сохранял бы набранный текст.
   const skipBlur = useRef(false);
-  const invalid = error?.field === field;
-  const listId = `order-${field}-pills`;
 
-  useEffect(() => setValue(saved), [saved, error]);
+  useEffect(() => setValue(saved), [saved, resetKey]);
   useEffect(() => {
     if (editing) inputRef.current?.focus();
   }, [editing]);
@@ -582,82 +721,203 @@ function PillRow({
     setDraft("");
     if (clean === value) return;
     setValue(clean);
-    onSave(field, clean);
+    onSave(clean);
   }
 
   const showInput = editing || !value;
   return (
-    <Row label={label} field={field}>
-      <div className="flex min-h-[2.125rem] items-center px-2" data-pill-field={field}>
-        {showInput ? (
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => {
+    <div className="flex min-h-[2.125rem] min-w-0 items-center px-2" data-pill-field={dataField}>
+      {showInput ? (
+        <input
+          ref={inputRef}
+          value={draft}
+          autoFocus={autoFocus}
+          onChange={(e) => {
+            skipBlur.current = false;
+            setDraft(e.target.value);
+          }}
+          onFocus={() => {
+            skipBlur.current = false;
+            setEditing(true);
+          }}
+          onBlur={() => {
+            if (skipBlur.current) {
               skipBlur.current = false;
-              setDraft(e.target.value);
-            }}
-            onFocus={() => {
-              skipBlur.current = false;
+              return;
+            }
+            if (editing) commit(draft);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              skipBlur.current = true;
+              commit(draft);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              skipBlur.current = true;
+              setEditing(false);
+              setDraft("");
+              e.currentTarget.blur();
+            }
+          }}
+          list={listId}
+          maxLength={100}
+          aria-label={label}
+          placeholder={`+ ${add}`}
+          className="h-7 w-full max-w-[16rem] rounded-full border border-dashed border-line-strong bg-transparent px-3 text-[0.78125rem] font-semibold placeholder:font-medium placeholder:text-ink-3 hover:border-[hsl(var(--money))] focus:border-solid focus:border-[hsl(var(--money))] focus:outline-none"
+        />
+      ) : (
+        <TagChip tag={{ name: value, color: "emerald" }} size="md" className="relative gap-1 py-1 pl-3 pr-2 text-[0.8125rem] font-semibold">
+          <button
+            type="button"
+            className="absolute inset-0 rounded-full"
+            onClick={() => {
+              setDraft(value);
               setEditing(true);
             }}
-            onBlur={() => {
-              if (skipBlur.current) {
-                skipBlur.current = false;
-                return;
-              }
-              if (editing) commit(draft);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                skipBlur.current = true;
-                commit(draft);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                skipBlur.current = true;
-                setEditing(false);
-                setDraft("");
-                e.currentTarget.blur();
-              }
-            }}
-            list={listId}
-            maxLength={100}
-            aria-label={label}
-            placeholder={`+ ${add}`}
-            className="h-7 w-full max-w-[16rem] rounded-full border border-dashed border-line-strong bg-transparent px-3 text-[0.78125rem] font-semibold placeholder:font-medium placeholder:text-ink-3 hover:border-[hsl(var(--money))] focus:border-solid focus:border-[hsl(var(--money))] focus:outline-none"
+            aria-label={`Изменить: ${label}`}
+            title="Изменить"
           />
-        ) : (
-          <TagChip tag={{ name: value, color: "emerald" }} size="md" className="relative gap-1 py-1 pl-3 pr-2 text-[0.8125rem] font-semibold">
-            <button
-              type="button"
-              className="absolute inset-0 rounded-full"
-              onClick={() => {
-                setDraft(value);
-                setEditing(true);
-              }}
-              aria-label={`Изменить: ${label}`}
-              title="Изменить"
-            />
-            <button
-              type="button"
-              className="tag-chip-remove relative"
-              onClick={() => commit("")}
-              aria-label={`Убрать: ${value}`}
-              title="Убрать"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </TagChip>
-        )}
+          <button
+            type="button"
+            className="tag-chip-remove relative"
+            onClick={() => commit("")}
+            aria-label={`Убрать: ${value}`}
+            title="Убрать"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </TagChip>
+      )}
+      {suggestions && (
         <datalist id={listId}>
-          {suggestions.map((s) => (
-            <option key={s} value={s} />
+          {suggestions.map((x) => (
+            <option key={x} value={x} />
           ))}
         </datalist>
-      </div>
-      {invalid && <p className="px-2 pt-0.5 text-xs font-medium text-destructive">{error.text}</p>}
-    </Row>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Точки маршрута (0.15.0)
+// ---------------------------------------------------------------------------
+
+/** Общий список подсказок городов для всех точек (выводится один раз). */
+const STOP_CITIES_LIST = "order-stop-cities";
+
+function stopsOf(o: OrderDTO, kind: OrderStopKind): OrderStopDTO[] {
+  return kind === "LOADING" ? o.loadingStops : o.unloadingStops;
+}
+
+/**
+ * Точки загрузки или выгрузки: у каждой — город (пилюля), улица и
+ * ответственный (имя и телефон одним полем). Корзина справа от города удаляет
+ * точку (если она не последняя), «+ Добавить город …» — новая точка.
+ */
+function StopGroup({
+  kind,
+  stops,
+  error,
+  focusStop,
+  onSave,
+  onAdd,
+  onRemove,
+}: {
+  kind: OrderStopKind;
+  stops: OrderStopDTO[];
+  error: FieldError;
+  focusStop: string | null;
+  onSave: (stop: OrderStopDTO, key: StopKey, value: string) => void;
+  onAdd: (kind: OrderStopKind) => void;
+  onRemove: (stop: OrderStopDTO) => void;
+}) {
+  const l = STOP_LABELS[kind];
+  const many = stops.length > 1;
+  const errorOf = (stop: OrderStopDTO, key: StopKey) =>
+    error?.field === `stop:${stop.id}:${key}` ? error.text : null;
+  const addError = error?.field === `add:${kind}` ? error.text : null;
+
+  return (
+    <>
+      {stops.map((stop, i) => {
+        const n = many ? ` ${i + 1}` : "";
+        const cityError = errorOf(stop, "city");
+        const streetError = errorOf(stop, "street");
+        const contactError = errorOf(stop, "contact");
+        return (
+          <Fragment key={stop.id}>
+            <Row label={`${l.city}${n}`} field={`${kind}-city`} stop={stop.id}>
+              <div className="flex min-w-0 items-center gap-1">
+                <div className="min-w-0 flex-1">
+                  <PillInput
+                    value={stop.city ?? ""}
+                    onSave={(v) => onSave(stop, "city", v)}
+                    label={`${l.city}${n}`}
+                    add="Город"
+                    listId={STOP_CITIES_LIST}
+                    dataField={`${kind}-city`}
+                    resetKey={cityError}
+                    autoFocus={focusStop === stop.id}
+                  />
+                </div>
+                {many && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove(stop)}
+                    aria-label={`Удалить точку: ${l.city}${n}`}
+                    title="Удалить точку"
+                    data-stop-remove
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-destructive-soft hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {cityError && <FieldErrorText text={cityError} />}
+            </Row>
+            <Row label="Улица" field={`${kind}-street`} stop={stop.id}>
+              <CommitInput
+                value={stop.street ?? ""}
+                onCommit={(v) => onSave(stop, "street", v)}
+                resetKey={streetError}
+                label={`${l.street}${n}`}
+                invalid={!!streetError}
+                placeholder="ул. Складская, 1"
+                maxLength={STOP_LIMITS.street}
+              />
+              {streetError && <FieldErrorText text={streetError} />}
+            </Row>
+            <Row label="Ответственный" field={`${kind}-contact`} stop={stop.id}>
+              <CommitInput
+                value={stop.contact ?? ""}
+                onCommit={(v) => onSave(stop, "contact", v)}
+                resetKey={contactError}
+                label={`${l.contact}${n}`}
+                invalid={!!contactError}
+                placeholder="Имя, телефон"
+                maxLength={STOP_LIMITS.contact}
+              />
+              {contactError && <FieldErrorText text={contactError} />}
+            </Row>
+          </Fragment>
+        );
+      })}
+      {stops.length < MAX_STOPS_PER_KIND && (
+        <div className="flex flex-col border-b py-1.5 last:border-b-0" data-stop-add={kind}>
+          <button
+            type="button"
+            onClick={() => onAdd(kind)}
+            className="ml-[11.25rem] inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {l.add}
+          </button>
+          {addError && <p className="ml-[11.25rem] px-2 text-xs font-medium text-destructive">{addError}</p>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -666,13 +926,11 @@ function PillRow({
  * (в многострочном — Shift+Enter перенос), Esc — отменить правку.
  */
 function useCommitInput(
-  order: OrderDTO,
-  field: Field,
-  onSave: (field: Field, value: string) => void,
-  error: FieldError,
+  value: string,
+  onCommit: (value: string) => void,
+  resetKey?: unknown,
   multiline?: boolean,
 ) {
-  const value = shown(order, field);
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);
   const skipBlur = useRef(false);
@@ -680,7 +938,7 @@ function useCommitInput(
   // Новое значение с сервера (или откат после ошибки) — если поле не в фокусе.
   useEffect(() => {
     if (!focused.current) setDraft(value);
-  }, [value, error]);
+  }, [value, resetKey]);
 
   return {
     value: draft,
@@ -706,7 +964,7 @@ function useCommitInput(
         skipBlur.current = false;
         return;
       }
-      onSave(field, draft);
+      onCommit(draft);
     },
   };
 }
@@ -842,7 +1100,7 @@ function PriceCells({
   const priceField: Field = side === "client" ? "clientRate" : "carrierRate";
   const vatField: VatField = side === "client" ? "clientVat" : "carrierVat";
   const who = side === "client" ? "заказчика" : "перевозчика";
-  const price = useCommitInput(order, priceField, onSave, error);
+  const price = useCommitInput(shown(order, priceField), (v) => onSave(priceField, v), error);
   const net = withoutVat(order[priceField] as number | null, order[vatField]);
   const invalid = error?.field === priceField;
 

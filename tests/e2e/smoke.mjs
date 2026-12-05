@@ -48,7 +48,7 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
-  'toggleLeadTag', 'createLeadTag', 'deleteTag'];
+  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -257,14 +257,22 @@ console.log('\n▶ Заявки и клиенты');
   check('/orders: фильтр админа по менеджеру', p1.html.includes('СтройГрупп') && !p1.html.includes('ТрансЛогистик'));
 
   const input = {
-    status: 'NEW', loadingAddress: 'Москва, Складская 1', unloadingAddress: 'Тула, Заводская 2',
+    status: 'NEW',
+    loadingStops: [{ city: 'Москва', street: 'Складская 1', contact: null }],
+    unloadingStops: [{ city: 'Тула', street: 'Заводская 2', contact: 'Пётр, +7 900 555-66-77' }],
     loadingDate: '2026-12-10', unloadingDate: '2026-12-11', cargo: 'Палеты', weightTons: 10,
     volumeM3: null, vehicleType: 'Тент', clientRate: 80000, carrierRate: 65000,
     carrierName: 'ИП Петров', driverName: 'Сергей', driverPhone: '+7 900 111-22-33',
     vehiclePlate: 'А001АА 77', comment: 'Тест',
   };
-  let o = await action('createOrder', [greb.id, { ...input, loadingAddress: '  ' }], { cookie: MGR1o, path: '/orders' });
-  check('без адреса загрузки — ошибка', o.data?.error === 'Укажите адрес загрузки', JSON.stringify(o.data));
+  let o = await action('createOrder', [greb.id, { ...input, loadingStops: [{ city: '  ', street: 'Складская 1' }] }], { cookie: MGR1o, path: '/orders' });
+  check('без города загрузки — ошибка (0.15.0)', o.data?.error === 'Укажите город загрузки', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, unloadingStops: [] }], { cookie: MGR1o, path: '/orders' });
+  check('без точки выгрузки — ошибка (0.15.0)', o.data?.error === 'Укажите город выгрузки', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, loadingStops: Array.from({ length: 11 }, () => ({ city: 'Москва' })) }], { cookie: MGR1o, path: '/orders' });
+  check('больше 10 точек — ошибка (0.15.0)', o.data?.error === 'Не больше 10 точек', JSON.stringify(o.data));
+  o = await action('createOrder', [greb.id, { ...input, loadingStops: [{ city: 'Москва', hack: 1 }] }], { cookie: MGR1o, path: '/orders' });
+  check('неизвестное поле точки — ошибка (0.15.0)', o.data?.error === 'Некорректное поле точки маршрута', JSON.stringify(o.data));
   o = await action('createOrder', [greb.id, { ...input, unloadingDate: '2026-12-01' }], { cookie: MGR1o, path: '/orders' });
   check('выгрузка раньше загрузки — ошибка', o.data?.error === 'Дата выгрузки не может быть раньше даты загрузки', JSON.stringify(o.data));
   o = await action('createOrder', [greb.id, { ...input, loadingDate: '2026-02-30' }], { cookie: MGR1o, path: '/orders' });
@@ -295,8 +303,8 @@ console.log('\n▶ Заявки и клиенты');
   check('статус через правку полей — ошибка, статус прежний (0.14.5)', o.data?.ok === false && o.data.error === 'Некорректное поле заявки' && stNow === 'VERIFIED', `${JSON.stringify(o.data)} ${stNow}`);
   o = await action('updateOrder', [created.id, { unloadingDate: '2026-12-01' }], { cookie: MGR1o, path: '/orders' });
   check('правка даты сверяется с сохранённой (0.14.5)', o.data?.error === 'Дата выгрузки не может быть раньше даты загрузки', JSON.stringify(o.data));
-  o = await action('updateOrder', [created.id, { loadingAddress: ' ' }], { cookie: MGR1o, path: '/orders' });
-  check('пустой адрес в правке — ошибка (0.14.5)', o.data?.error === 'Укажите адрес загрузки', JSON.stringify(o.data));
+  o = await action('updateOrder', [created.id, { loadingCity: 'Тверь' }], { cookie: MGR1o, path: '/orders' });
+  check('старые поля города/адреса в правке — ошибка (0.15.0)', o.data?.error === 'Некорректное поле заявки', JSON.stringify(o.data));
   o = await action('updateOrder', [created.id, { cargo: 'Палеты' }], { cookie: MGR1o, path: '/orders' });
   // Деньги: DECIMAL(12,2), копейки округляются, маржа без ошибок float.
   o = await action('updateOrder', [created.id, { clientRate: 1234.567, carrierRate: 0.1 }], { cookie: MGR1o, path: '/orders' });
@@ -336,7 +344,7 @@ console.log('\n▶ Заявки и клиенты');
       && ['Новая', 'Проверена и подписана заявка', 'Машина загрузилась', 'Машина выгрузилась'].every((x) => strip.includes(x))
       && /aria-pressed="true"[^>]*data-status="LOADED"/.test(strip)
       && ['Маршрут', 'Груз и транспорт', 'Исполнитель', 'Позиции заказа'].every((x) => op.html.includes(`data-order-section="${x}"`)) && !op.html.includes('data-order-section="Финансы"')
-      && /data-pill-field="unloadingCity"[\s\S]{0,600}Тула/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
+      && /data-pill-field="UNLOADING-city"[\s\S]{0,600}Тула/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
     check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
     check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
     // Позиции заказа (0.13.1): цена, налог, «налог исключён», маржа; комментарий — во вкладке «Прочая информация».
@@ -373,7 +381,7 @@ console.log('\n▶ Заявки и клиенты');
     op = await page(`/orders/${num}?from=lead`, MGR1o);
     check('?from=lead — назад к лиду', op.html.includes(`<span class="truncate">${GREB}</span>`) && !op.html.includes('<span class="truncate">Заявки</span>'));
     op = await page(`/orders/${num}`, MGR2o);
-    check('чужой менеджер не открывает заявку', op.html.includes('Нет доступа к заявке') && !op.html.includes('Тула, Заводская 2'));
+    check('чужой менеджер не открывает заявку', op.html.includes('Нет доступа к заявке') && !op.html.includes('Заводская 2'));
     op = await page('/orders/999999', MGR1o);
     check('несуществующая заявка — 404', op.status === 404, op.status);
     op = await page('/orders/abc', MGR1o);
@@ -419,21 +427,80 @@ console.log('\n▶ Заявки и клиенты');
     globalThis.__orderFile = fileO;
 
     console.log('\n▶ Номер, города, тип кузова, прицеп, просмотр картинок (0.14.1)');
-    // Города — из адреса при создании (первая часть до запятой).
-    let cities = (await db.query('select "loadingCity" l, "unloadingCity" u, "hasTrailer" h, "trailerPlate" t from "Order" where id=$1', [created.id])).rows[0];
-    check('город загрузки/выгрузки взят из адреса', cities.l === 'Москва' && cities.u === 'Тула' && cities.h === false && cities.t === null, JSON.stringify(cities));
-    const seededCities = Number((await db.query(`select count(*) from "Order" where "loadingCity" is null or "unloadingCity" is null`)).rows[0].count);
-    check('у всех заявок есть города', seededCities === 0, seededCities);
-    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', loadingCity: 'Подольск', unloadingCity: '', vehicleType: 'Рефрижератор' }], { cookie: MGR1o, path: `/orders/${num}` });
-    check('город и тип кузова меняются (пустой город — null)', o.data?.ok === true && o.data.order.loadingCity === 'Подольск' && o.data.order.unloadingCity === null && o.data.order.vehicleType === 'Рефрижератор', JSON.stringify(o.data?.order));
-    o = await action('updateOrder', [created.id, { loadingCity: 'Г'.repeat(101) }], { cookie: MGR1o, path: `/orders/${num}` });
-    check('город длиннее 100 символов — ошибка', o.data?.ok === false, JSON.stringify(o.data));
-    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', loadingCity: 'Подольск', unloadingCity: 'Тула', vehicleType: 'Рефрижератор', hasTrailer: true, trailerPlate: ' ВЕ 1234 50 ' }], { cookie: MGR1o, path: `/orders/${num}` });
+    // Точки маршрута (0.15.0): город, улица, ответственный; несколько городов.
+    let stopsDb = (await db.query(`select kind::text k, position p, city, street, contact from "OrderStop" where "orderId"=$1 order by kind, position`, [created.id])).rows;
+    check('точки маршрута сохранены при создании (0.15.0)', stopsDb.length === 2 && stopsDb[0].k === 'LOADING' && stopsDb[0].city === 'Москва' && stopsDb[0].street === 'Складская 1'
+      && stopsDb[1].k === 'UNLOADING' && stopsDb[1].city === 'Тула' && stopsDb[1].contact === 'Пётр, +7 900 555-66-77', JSON.stringify(stopsDb));
+    const noStops = Number((await db.query(`select count(*) from "Order" o where not exists (select 1 from "OrderStop" s where s."orderId"=o.id and s.kind='LOADING') or not exists (select 1 from "OrderStop" s where s."orderId"=o.id and s.kind='UNLOADING')`)).rows[0].count);
+    check('у всех заявок есть точки загрузки и выгрузки', noStops === 0, noStops);
+    const colsLeft = (await db.query(`select column_name c from information_schema.columns where table_name='Order' and column_name in ('loadingAddress','unloadingAddress','loadingCity','unloadingCity')`)).rows;
+    check('старых колонок адреса и города нет (0.15.0)', colsLeft.length === 0, JSON.stringify(colsLeft));
+    const lStop = created.loadingStops?.[0];
+    const uStop = created.unloadingStops?.[0];
+    check('в заявке — точки загрузки и выгрузки', lStop?.city === 'Москва' && uStop?.street === 'Заводская 2', JSON.stringify(created.loadingStops));
+    o = await action('updateOrderStop', [lStop.id, { city: ' Подольск ' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('город точки меняется', o.data?.ok === true && o.data.order.loadingStops[0].city === 'Подольск' && o.data.order.loadingStops[0].street === 'Складская 1', JSON.stringify(o.data?.order?.loadingStops));
+    o = await action('updateOrderStop', [uStop.id, { city: '' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('пустой город точки — null, улица и ответственный на месте', o.data?.ok === true && o.data.order.unloadingStops[0].city === null && o.data.order.unloadingStops[0].contact === 'Пётр, +7 900 555-66-77', JSON.stringify(o.data?.order?.unloadingStops));
+    o = await action('updateOrderStop', [uStop.id, { city: 'Тула', street: 'Заводская 2, ворота 3' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('улица точки меняется', o.data?.ok === true && o.data.order.unloadingStops[0].street === 'Заводская 2, ворота 3', JSON.stringify(o.data?.order?.unloadingStops));
+    o = await action('updateOrderStop', [lStop.id, { city: 'Г'.repeat(101) }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('город длиннее 100 символов — ошибка', o.data?.ok === false && o.data.error === 'Поле «Город загрузки» длиннее 100 символов', JSON.stringify(o.data));
+    o = await action('updateOrderStop', [lStop.id, { orderId: 'x' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('чужое поле точки — ошибка', o.data?.error === 'Некорректное поле точки маршрута', JSON.stringify(o.data));
+    o = await action('updateOrderStop', [lStop.id, { contact: 'Хакер' }], { cookie: MGR2o, path: `/orders/${num}` });
+    check('чужой менеджер не правит точку', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
+    o = await action('addOrderStop', [created.id, 'UNLOADING'], { cookie: MGR2o, path: `/orders/${num}` });
+    check('чужой менеджер не добавляет город', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
+    o = await action('addOrderStop', [created.id, 'MIDDLE'], { cookie: MGR1o, path: `/orders/${num}` });
+    check('неизвестный вид точки — ошибка', o.data?.error === 'Некорректная точка маршрута', JSON.stringify(o.data));
+    o = await action('addOrderStop', [created.id, 'UNLOADING'], { cookie: MGR1o, path: `/orders/${num}` });
+    const uStop2 = o.data?.order?.unloadingStops?.[1];
+    check('«+ Добавить город»: вторая точка выгрузки (пустая, в конце)', o.data?.ok === true && o.data.order.unloadingStops.length === 2 && uStop2.city === null && o.data.order.unloadingStops[0].id === uStop.id, JSON.stringify(o.data?.order?.unloadingStops));
+    o = await action('updateOrderStop', [uStop2.id, { city: 'Ясногорск', street: 'ул. Ленина, 1', contact: 'Анна, +7 900 123-45-67' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('вторая точка: город, улица, ответственный', o.data?.ok === true && o.data.order.unloadingStops[1].city === 'Ясногорск' && o.data.order.unloadingStops[1].contact === 'Анна, +7 900 123-45-67', JSON.stringify(o.data?.order?.unloadingStops));
+    o = await action('deleteOrderStop', [lStop.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('последнюю точку загрузки удалить нельзя', o.data?.error === 'Должна остаться хотя бы одна точка загрузки', JSON.stringify(o.data));
+    o = await action('deleteOrderStop', [uStop2.id], { cookie: MGR2o, path: `/orders/${num}` });
+    check('чужой менеджер не удаляет точку', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
+    // Лимит — 10 точек одного вида.
+    for (let k = 0; k < 9; k++) await action('addOrderStop', [created.id, 'LOADING'], { cookie: MGR1o, path: `/orders/${num}` });
+    o = await action('addOrderStop', [created.id, 'LOADING'], { cookie: MGR1o, path: `/orders/${num}` });
+    let lCount = Number((await db.query(`select count(*) from "OrderStop" where "orderId"=$1 and kind='LOADING'`, [created.id])).rows[0].count);
+    check('больше 10 точек загрузки — ошибка', o.data?.error === 'Не больше 10 точек' && lCount === 10, `${JSON.stringify(o.data)} ${lCount}`);
+    for (const x of (await db.query(`select id from "OrderStop" where "orderId"=$1 and kind='LOADING' and id<>$2`, [created.id, lStop.id])).rows) {
+      await action('deleteOrderStop', [x.id], { cookie: MGR1o, path: `/orders/${num}` });
+    }
+    lCount = Number((await db.query(`select count(*) from "OrderStop" where "orderId"=$1 and kind='LOADING'`, [created.id])).rows[0].count);
+    check('лишние точки удалены', lCount === 1, lCount);
+    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', vehicleType: 'Рефрижератор' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('тип кузова меняется', o.data?.ok === true && o.data.order.vehicleType === 'Рефрижератор', JSON.stringify(o.data?.order));
+    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', vehicleType: 'Рефрижератор', hasTrailer: true, trailerPlate: ' ВЕ 1234 50 ' }], { cookie: MGR1o, path: `/orders/${num}` });
     check('прицеп: отметка и номер', o.data?.ok === true && o.data.order.hasTrailer === true && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     let html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
+    const route = html.slice(html.indexOf('data-order-section="Маршрут"'), html.indexOf('data-order-section="Груз и транспорт"'));
+    const routeBody = route.slice(route.indexOf('</datalist>'));
+    const at = (x) => routeBody.indexOf(x);
+    const routeParts = {
+      pill: /data-pill-field="LOADING-city"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(route),
+      street: /aria-label="Улица загрузки"[^>]*value="Складская 1"/.test(route),
+      cities: route.includes('data-row="Город выгрузки 1"') && route.includes('data-row="Город выгрузки 2"') && route.includes('aria-label="Изменить: Город выгрузки 2"'),
+      street1: /aria-label="Улица выгрузки 1"[^>]*value="Заводская 2, ворота 3"/.test(route),
+      contact1: /aria-label="Ответственный на выгрузке 1"[^>]*value="Пётр, \+7 900 555-66-77"/.test(route),
+      contact2: /aria-label="Ответственный на выгрузке 2"[^>]*value="Анна, \+7 900 123-45-67"/.test(route),
+      order: at('data-row="Город выгрузки 2"') > at('data-row="Город выгрузки 1"') && at('>Ясногорск<') > at('>Тула<'),
+      loadDate: at('data-row="Дата загрузки"') > at('data-row="Город загрузки"') && at('data-row="Дата загрузки"') < at('data-row="Город выгрузки 1"'),
+      unloadDate: at('data-row="Дата выгрузки"') > at('data-row="Город выгрузки 2"'),
+      oneList: (route.match(/<datalist/g) ?? []).length === 1,
+    };
+    check('маршрут: точки по порядку — город, улица, ответственный; даты после точек (0.15.0)',
+      Object.values(routeParts).every(Boolean), JSON.stringify(routeParts));
+    check('кнопки «+ Добавить город»; удалить можно только лишнюю точку (0.15.0)',
+      route.includes('Добавить город загрузки') && route.includes('Добавить город выгрузки')
+      && (route.match(/data-stop-remove/g) ?? []).length === 2 && route.includes('aria-label="Удалить точку: Город выгрузки 2"') && !route.includes('Удалить точку: Город загрузки'));
     check('страница: зелёные пилюли города и кузова, строк адреса без пилюль нет (0.14.2)',
-      /data-pill-field="loadingCity"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(html) && /data-pill-field="unloadingCity"[\s\S]{0,400}Тула/.test(html)
+      /data-pill-field="LOADING-city"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(html) && /data-pill-field="UNLOADING-city"[\s\S]{0,400}Тула/.test(html)
       && /data-pill-field="vehicleType"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Рефрижератор/.test(html)
       && html.includes('Тип кузова') && !html.includes('Тип ТС')
       && !html.includes('aria-label="Адрес загрузки"') && !html.includes('aria-label="Адрес выгрузки"'), html.slice(html.indexOf('data-pill-field'), html.indexOf('data-pill-field') + 600));
@@ -444,8 +511,11 @@ console.log('\n▶ Заявки и клиенты');
       && executor.indexOf('aria-label="Номер прицепа"') > executor.indexOf('data-order-trailer'));
     // Поиск в шапке фильтрует на клиенте — проверяем, что поля в него входят.
     const filt = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/lib/order-filters.ts'), 'utf8');
-    check('поиск заявок учитывает города и номер прицепа', ['o.loadingCity', 'o.unloadingCity', 'o.trailerPlate'].every((x) => filt.includes(x)));
-    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', loadingCity: 'Москва', unloadingCity: 'Тула', hasTrailer: false, trailerPlate: 'ВЕ 1234 50' }], { cookie: MGR1o, path: `/orders/${num}` });
+    check('поиск заявок учитывает точки маршрута и номер прицепа', ['o.loadingStops', 'o.unloadingStops', 'x.city, x.street, x.contact', 'o.trailerPlate'].every((x) => filt.includes(x)));
+    o = await action('deleteOrderStop', [uStop2.id], { cookie: MGR1o, path: `/orders/${num}` });
+    check('лишняя точка выгрузки удалена', o.data?.ok === true && o.data.order.unloadingStops.length === 1 && o.data.order.unloadingStops[0].id === uStop.id, JSON.stringify(o.data?.order?.unloadingStops));
+    await action('updateOrderStop', [lStop.id, { city: 'Москва' }], { cookie: MGR1o, path: `/orders/${num}` });
+    o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван', hasTrailer: false, trailerPlate: 'ВЕ 1234 50' }], { cookie: MGR1o, path: `/orders/${num}` });
     check('снятие «Есть прицеп» номер не стирает (0.14.3)', o.data?.ok === true && o.data.order.hasTrailer === false && o.data.order.trailerPlate === 'ВЕ 1234 50', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -581,8 +651,22 @@ console.log('\n▶ Заявки и клиенты');
     let op = await page('/orders', MGR1o);
     const table = op.html.slice(op.html.indexOf('data-orders-table'), op.html.indexOf('</table>'));
     const heads = [...table.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-    check('колонки «Заявок»: Номер, Дата создания, Продавец, Клиент, Перевозчик, Статус, Маржа, Всего',
-      heads.join('|') === 'Номер|Дата создания|Продавец|Клиент|Перевозчик|Статус|Маржа|Всего', heads.join('|'));
+    check('колонки «Заявок»: Номер, Дата создания, Продавец, Клиент, Маршрут, Перевозчик, Статус, Маржа, Всего',
+      heads.join('|') === 'Номер|Дата создания|Продавец|Клиент|Маршрут|Перевозчик|Статус|Маржа|Всего', heads.join('|'));
+    {
+      // Маршрут в списке (0.15.0): «Москва → Владимир» и плашка «+1» за вторую выгрузку.
+      const seeded = (await db.query(`select o.number from "Order" o join "OrderStop" s on s."orderId"=o.id where s.kind='UNLOADING' and s.city='Нижний Новгород' limit 1`)).rows[0]?.number;
+      const flat = table.replace(/<!-- -->/g, '');
+      const rowOf = (n) => { const i = flat.indexOf(`data-order-row="${n}"`); return i < 0 ? '' : flat.slice(i, flat.indexOf('</tr>', i)); };
+      const row2 = rowOf(seeded);
+      const rowM = rowOf(manual.number);
+      check('список: маршрут «Москва → Владимир» и «+1» за лишнюю точку (0.15.0)',
+        /data-order-row-route[\s\S]*Москва <span[^>]*>→<\/span> Владимир/.test(row2) && /data-order-row-route-extra[^>]*>\+1</.test(row2),
+        row2.slice(row2.indexOf('data-order-row-route'), row2.indexOf('data-order-row-route') + 400));
+      check('список: у заявки с одной точкой каждого вида нет «+N»', rowM.includes('data-order-row-route') && rowM.includes('→') && !rowM.includes('data-order-row-route-extra'), rowM.slice(0, 300));
+      const foot0 = flat.slice(flat.indexOf('data-orders-totals'));
+      check('итоги: colSpan учитывает колонку «Маршрут»', foot0.includes('colSpan="7"') || foot0.includes('colspan="7"'), foot0.slice(0, 200));
+    }
     check('в строке — перевозчик и дата создания', table.includes('ООО «Тест-Перевоз»') && /\d{2}\.\d{2}\.\d{4}/.test(table));
     const mine = (await db.query(`select coalesce(sum("clientRate"),0)::numeric(14,2)::text s, count(*)::int n from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1`, [m1])).rows[0];
     const sumText = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number(mine.s) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(Number(mine.s));
@@ -598,6 +682,8 @@ console.log('\n▶ Заявки и клиенты');
     o = await action('updateOrder', [manual.id, { carrierInn: '' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
     check('ИНН перевозчика можно очистить', o.data?.ok === true && o.data.order.carrierInn === null, JSON.stringify(o.data?.order?.carrierInn));
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
+    const orphan = Number((await db.query(`select count(*) from "OrderStop" where "orderId" = any($1)`, [[manual.id, auto.id]])).rows[0].count);
+    check('точки маршрута удаляются вместе с заявкой (0.15.0)', orphan === 0, orphan);
   }
 
   for (const path of ['/icon.svg', '/favicon.ico', '/apple-icon.png']) {
@@ -1258,7 +1344,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.14.5', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.14.5'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.0'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

@@ -168,8 +168,9 @@ export interface OrderDTO {
   manager: { id: string; name: string };
   /** id = null — автор удалён. */
   createdBy: { id: string | null; name: string };
-  loadingAddress: string;
-  unloadingAddress: string;
+  /** Точки загрузки и выгрузки по порядку (с 0.15.0); в каждой — хотя бы одна. */
+  loadingStops: OrderStopDTO[];
+  unloadingStops: OrderStopDTO[];
   /** Дата в формате YYYY-MM-DD */
   loadingDate: string | null;
   unloadingDate: string | null;
@@ -186,8 +187,6 @@ export interface OrderDTO {
   carrierContact: string | null;
   hasTrailer: boolean;
   trailerPlate: string | null;
-  loadingCity: string | null;
-  unloadingCity: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -195,6 +194,28 @@ export interface OrderDTO {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Вид точки маршрута: загрузка или выгрузка (с 0.15.0). */
+export type OrderStopKind = "LOADING" | "UNLOADING";
+
+/** Точка маршрута заявки: город, улица, ответственный (имя и телефон). */
+export interface OrderStopDTO {
+  id: string;
+  kind: OrderStopKind;
+  city: string | null;
+  street: string | null;
+  contact: string | null;
+}
+
+/** Поля точки маршрута (создание заявки и правка точки). */
+export interface OrderStopInput {
+  city: string | null;
+  street?: string | null;
+  contact?: string | null;
+}
+
+/** Правка точки маршрута на странице заявки: только изменённые поля. */
+export type OrderStopPatch = Partial<OrderStopInput>;
 
 /** Налог в ставке заявки (с 0.13.1). */
 export type VatRate = "VAT22" | "VAT10" | "VAT7" | "VAT5" | "VAT0" | "NONE";
@@ -204,8 +225,13 @@ export interface OrderInput {
   /** Номер заявки — только при создании; пусто — следующий по порядку (0.14). */
   number?: number | null;
   status: OrderStatus;
-  loadingAddress: string;
-  unloadingAddress: string;
+  /**
+   * Точки маршрута — только при создании (0.15.0): у первой точки загрузки и
+   * выгрузки город обязателен. На странице заявки точки правятся отдельными
+   * действиями (addOrderStop, updateOrderStop, deleteOrderStop).
+   */
+  loadingStops?: OrderStopInput[];
+  unloadingStops?: OrderStopInput[];
   loadingDate: string | null;
   unloadingDate: string | null;
   cargo: string | null;
@@ -220,11 +246,9 @@ export interface OrderInput {
   carrierName: string | null;
   carrierInn?: string | null;
   carrierContact?: string | null;
-  /** 0.14.1. Не передано — не меняется (город при создании — из адреса). */
+  /** 0.14.1. Не передано — не меняется. */
   hasTrailer?: boolean;
   trailerPlate?: string | null;
-  loadingCity?: string | null;
-  unloadingCity?: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -237,7 +261,7 @@ export interface OrderInput {
  * перетирают друг друга. Статус меняется через setOrderStatus, номер — через
  * setOrderNumber.
  */
-export type OrderPatch = Partial<Omit<OrderInput, "status" | "number">>;
+export type OrderPatch = Partial<Omit<OrderInput, "status" | "number" | "loadingStops" | "unloadingStops">>;
 
 /** Лид в списке выбора при создании заявки. */
 export interface LeadOption {

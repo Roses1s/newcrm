@@ -262,13 +262,11 @@ model Order {
   createdBy     User?   @relation("CreatedOrders", fields: [createdById], references: [id], onDelete: SetNull)
   createdByName String?
 
-  // Маршрут и сроки
-  loadingAddress   String    // Откуда (адрес загрузки)
-  unloadingAddress String    // Куда (адрес выгрузки)
-  loadingCity      String? // Город загрузки (с 0.14.1; пилюля)
-  unloadingCity    String? // Город выгрузки
-  loadingDate      DateTime? @db.Date
-  unloadingDate    DateTime? @db.Date
+  // Маршрут и сроки. Города, улицы и ответственные — точки маршрута
+  // (OrderStop, с 0.15.0; раньше — loadingAddress/loadingCity и т. п.).
+  stops         OrderStop[]
+  loadingDate   DateTime? @db.Date
+  unloadingDate DateTime? @db.Date
 
   // Груз и транспорт
   cargo       String? // Наименование груза
@@ -305,6 +303,27 @@ model Order {
 
   @@index([leadId])
   @@index([status])
+}
+
+/// Вид точки маршрута заявки.
+enum OrderStopKind {
+  LOADING   // загрузка
+  UNLOADING // выгрузка
+}
+
+/// Точка маршрута заявки (с 0.15.0): город, улица и ответственный на месте.
+/// У заявки одна или несколько точек загрузки и выгрузки (порядок — position).
+model OrderStop {
+  id       String        @id @default(cuid())
+  orderId  String
+  order    Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind     OrderStopKind
+  position Int           @default(0)
+  city     String? // Город (пилюля)
+  street   String? // Улица, дом
+  contact  String? // Ответственный: имя и телефон (одно поле)
+
+  @@index([orderId, kind, position])
 }
 
 /// Сессии, завершённые кнопкой «Выйти»: такой токен больше не принимается,

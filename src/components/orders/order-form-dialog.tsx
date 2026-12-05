@@ -15,12 +15,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createOrder } from "@/actions/orders";
-import type { LeadOption, OrderDTO, OrderInput } from "@/lib/types";
+import type { LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
+import { STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { safe } from "@/lib/safe-action";
 
 /**
- * Форма новой заявки (0.14): номер, маршрут, даты и перевозчик. Остальное
- * (груз, цены и налог, водитель, комментарий) — на странице заявки.
+ * Форма новой заявки (0.14): номер, загрузка и выгрузка (с 0.15.0 — город,
+ * улица, ответственный и дата), перевозчик. Остальное (ещё города, груз, цены
+ * и налог, водитель, комментарий) — на странице заявки.
  * - lead: создание из конкретного лида;
  * - leadOptions: создание из раздела «Заявки» с выбором лида.
  */
@@ -64,8 +66,8 @@ function OrderFormInner({
   const [leadId, setLeadId] = useState(lead?.id ?? "");
 
   const [number, setNumber] = useState("");
-  const [loadingAddress, setLoadingAddress] = useState("");
-  const [unloadingAddress, setUnloadingAddress] = useState("");
+  const [loading, setLoading] = useState<StopDraft>(EMPTY_STOP);
+  const [unloading, setUnloading] = useState<StopDraft>(EMPTY_STOP);
   const [loadingDate, setLoadingDate] = useState("");
   const [unloadingDate, setUnloadingDate] = useState("");
   const [carrierName, setCarrierName] = useState("");
@@ -97,11 +99,20 @@ function OrderFormInner({
       return;
     }
 
+    if (!loading.city.trim()) {
+      setError("Укажите город загрузки");
+      return;
+    }
+    if (!unloading.city.trim()) {
+      setError("Укажите город выгрузки");
+      return;
+    }
+
     const payload: OrderInput = {
       number: num ? Number(num) : null,
       status: "NEW",
-      loadingAddress,
-      unloadingAddress,
+      loadingStops: [loading],
+      unloadingStops: [unloading],
       loadingDate: loadingDate || null,
       unloadingDate: unloadingDate || null,
       cargo: null,
@@ -168,26 +179,15 @@ function OrderFormInner({
           />
         </Field>
 
-        <Section title="Маршрут и сроки">
-          <Field label="Откуда (адрес загрузки)" required className="sm:col-span-2">
-            <Input
-              value={loadingAddress}
-              onChange={(e) => setLoadingAddress(e.target.value)}
-              required
-              placeholder="Москва, ул. Складская, 1"
-            />
-          </Field>
-          <Field label="Куда (адрес выгрузки)" required className="sm:col-span-2">
-            <Input
-              value={unloadingAddress}
-              onChange={(e) => setUnloadingAddress(e.target.value)}
-              required
-              placeholder="Казань, ул. Промышленная, 5"
-            />
-          </Field>
+        <Section title="Загрузка">
+          <StopFields kind="LOADING" value={loading} onChange={setLoading} />
           <Field label="Дата загрузки">
             <Input type="date" value={loadingDate} onChange={(e) => setLoadingDate(e.target.value)} />
           </Field>
+        </Section>
+
+        <Section title="Выгрузка">
+          <StopFields kind="UNLOADING" value={unloading} onChange={setUnloading} />
           <Field label="Дата выгрузки">
             <Input
               type="date"
@@ -238,6 +238,56 @@ function OrderFormInner({
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+type StopDraft = { city: string; street: string; contact: string };
+const EMPTY_STOP: StopDraft = { city: "", street: "", contact: "" };
+
+/** Город*, улица и ответственный одной точки (загрузки или выгрузки). */
+function StopFields({
+  kind,
+  value,
+  onChange,
+}: {
+  kind: OrderStopKind;
+  value: StopDraft;
+  onChange: (v: StopDraft) => void;
+}) {
+  const l = STOP_LABELS[kind];
+  const set = (key: keyof StopDraft) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    onChange({ ...value, [key]: e.target.value });
+  return (
+    <>
+      <Field label="Город" required>
+        <Input
+          value={value.city}
+          onChange={set("city")}
+          required
+          maxLength={STOP_LIMITS.city}
+          aria-label={l.city}
+          placeholder={kind === "LOADING" ? "Москва" : "Казань"}
+        />
+      </Field>
+      <Field label="Улица">
+        <Input
+          value={value.street}
+          onChange={set("street")}
+          maxLength={STOP_LIMITS.street}
+          aria-label={l.street}
+          placeholder={kind === "LOADING" ? "ул. Складская, 1" : "ул. Промышленная, 5"}
+        />
+      </Field>
+      <Field label="Ответственный" className="sm:col-span-2">
+        <Input
+          value={value.contact}
+          onChange={set("contact")}
+          maxLength={STOP_LIMITS.contact}
+          aria-label={l.contact}
+          placeholder="Имя, телефон"
+        />
+      </Field>
+    </>
   );
 }
 

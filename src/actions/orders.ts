@@ -8,7 +8,17 @@ import { getSession } from "@/lib/auth";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import type { OrderDTO, OrderInput, OrderPatch, OrderStatus, VatRate } from "@/lib/types";
+import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS, formatStop } from "@/lib/order-stops";
+import type {
+  OrderDTO,
+  OrderInput,
+  OrderPatch,
+  OrderStatus,
+  OrderStopInput,
+  OrderStopKind,
+  OrderStopPatch,
+  VatRate,
+} from "@/lib/types";
 
 type OrderResult = { ok: true; order: OrderDTO } | { ok: false; error: string };
 type SimpleResult = { ok: true } | { ok: false; error: string };
@@ -28,8 +38,6 @@ const ORDER_GONE = "Заявка не найдена — возможно, её 
 
 type OrderData = {
   status: OrderStatus;
-  loadingAddress: string;
-  unloadingAddress: string;
   loadingDate: Date | null;
   unloadingDate: Date | null;
   cargo: string | null;
@@ -45,8 +53,6 @@ type OrderData = {
   carrierContact?: string | null;
   hasTrailer?: boolean;
   trailerPlate?: string | null;
-  loadingCity?: string | null;
-  unloadingCity?: string | null;
   driverName: string | null;
   driverPhone: string | null;
   vehiclePlate: string | null;
@@ -93,13 +99,6 @@ function inn(value: unknown): string | null | undefined {
   return d;
 }
 
-const MAX_CITY = 100;
-
-/** Город из адреса «Москва, ул. Складская, 1» → «Москва». */
-function cityFromAddress(address: string): string | null {
-  return address.split(",")[0].trim().slice(0, MAX_CITY) || null;
-}
-
 /** Прицеп: отметка «Есть прицеп» и номер прицепа (не переданы — не меняются). */
 function trailer(has: unknown, plate: unknown): { hasTrailer?: boolean; trailerPlate?: string | null } {
   if (has === undefined) {
@@ -139,11 +138,6 @@ function parseOrderInput(input: OrderInput): OrderData {
   if (!input || typeof input !== "object") throw new InputError("Пустые данные заявки");
   if (!isOrderStatus(input.status)) throw new InputError("Некорректный статус");
 
-  const loadingAddress = text(input.loadingAddress, "Адрес загрузки");
-  const unloadingAddress = text(input.unloadingAddress, "Адрес выгрузки");
-  if (!loadingAddress) throw new InputError("Укажите адрес загрузки");
-  if (!unloadingAddress) throw new InputError("Укажите адрес выгрузки");
-
   const loadingDate = date(input.loadingDate, "Дата загрузки");
   const unloadingDate = date(input.unloadingDate, "Дата выгрузки");
   if (loadingDate && unloadingDate && unloadingDate < loadingDate) {
@@ -152,8 +146,6 @@ function parseOrderInput(input: OrderInput): OrderData {
 
   return {
     status: input.status,
-    loadingAddress,
-    unloadingAddress,
     loadingDate,
     unloadingDate,
     cargo: text(input.cargo, "Груз"),
@@ -168,8 +160,6 @@ function parseOrderInput(input: OrderInput): OrderData {
     carrierInn: inn(input.carrierInn),
     carrierContact: input.carrierContact === undefined ? undefined : text(input.carrierContact, "Контакт перевозчика"),
     ...trailer(input.hasTrailer, input.trailerPlate),
-    loadingCity: input.loadingCity === undefined ? undefined : text(input.loadingCity, "Город загрузки", MAX_CITY),
-    unloadingCity: input.unloadingCity === undefined ? undefined : text(input.unloadingCity, "Город выгрузки", MAX_CITY),
     driverName: text(input.driverName, "Водитель"),
     driverPhone: text(input.driverPhone, "Телефон водителя", 50),
     vehiclePlate: text(input.vehiclePlate, "Госномер", 50),
@@ -177,17 +167,43 @@ function parseOrderInput(input: OrderInput): OrderData {
   };
 }
 
-/** Обязательное текстовое поле (адреса). */
-function required(value: unknown, label: string, message: string): string {
-  const clean = text(value, label);
-  if (!clean) throw new InputError(message);
-  return clean;
+// ---------------------------------------------------------------------------
+// Точки маршрута (0.15.0)
+// ---------------------------------------------------------------------------
+
+type StopData = { city: string | null; street: string | null; contact: string | null };
+
+function isStopKind(value: unknown): value is OrderStopKind {
+  return typeof value === "string" && (STOP_KINDS as string[]).includes(value);
+}
+
+/** Поля точки (правка: только переданные; при создании — все). */
+function parseStopFields(input: unknown, kind: OrderStopKind): Partial<StopData> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Некорректная точка маршрута");
+  const l = STOP_LABELS[kind];
+  const out: Partial<StopData> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    if (key === "city") out.city = text(value, l.city, STOP_LIMITS.city);
+    else if (key === "street") out.street = text(value, l.street, STOP_LIMITS.street);
+    else if (key === "contact") out.contact = text(value, l.contact, STOP_LIMITS.contact);
+    else throw new InputError("Некорректное поле точки маршрута");
+  }
+  return out;
+}
+
+/** Точки одного вида при создании заявки: хотя бы одна, у первой — город. */
+function parseStops(input: OrderStopInput[] | undefined, kind: OrderStopKind): StopData[] {
+  const message = kind === "LOADING" ? "Укажите город загрузки" : "Укажите город выгрузки";
+  if (!Array.isArray(input) || input.length === 0) throw new InputError(message);
+  if (input.length > MAX_STOPS_PER_KIND) throw new InputError(`Не больше ${MAX_STOPS_PER_KIND} точек`);
+  const stops = input.map((x) => ({ city: null, street: null, contact: null, ...parseStopFields(x, kind) }));
+  if (!stops[0].city) throw new InputError(message);
+  return stops;
 }
 
 /** Проверка каждого поля, которое можно править на странице заявки. */
 const PATCH_FIELDS: { [K in keyof OrderPatch]-?: (v: unknown) => unknown } = {
-  loadingAddress: (v) => required(v, "Адрес загрузки", "Укажите адрес загрузки"),
-  unloadingAddress: (v) => required(v, "Адрес выгрузки", "Укажите адрес выгрузки"),
   loadingDate: (v) => date(v, "Дата загрузки"),
   unloadingDate: (v) => date(v, "Дата выгрузки"),
   cargo: (v) => text(v, "Груз"),
@@ -206,8 +222,6 @@ const PATCH_FIELDS: { [K in keyof OrderPatch]-?: (v: unknown) => unknown } = {
     return v;
   },
   trailerPlate: (v) => text(v, "Номер прицепа", 50),
-  loadingCity: (v) => text(v, "Город загрузки", MAX_CITY),
-  unloadingCity: (v) => text(v, "Город выгрузки", MAX_CITY),
   driverName: (v) => text(v, "Водитель"),
   driverPhone: (v) => text(v, "Телефон водителя", 50),
   vehiclePlate: (v) => text(v, "Госномер", 50),
@@ -321,14 +335,20 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
 
   let data: OrderData;
   let number: number | null;
+  let loading: StopData[];
+  let unloading: StopData[];
   try {
     data = parseOrderInput(input);
+    loading = parseStops(input.loadingStops, "LOADING");
+    unloading = parseStops(input.unloadingStops, "UNLOADING");
     number = orderNumber(input?.number);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
   }
 
+  // Маршрут для записей в чаттере: первая точка загрузки → первая выгрузки.
+  const route = `${formatStop(loading[0])} → ${formatStop(unloading[0])}`;
   // Заявка и запись в истории лида сохраняются вместе (или не сохраняются вовсе).
   let created: { id: string; number: number };
   try {
@@ -344,26 +364,29 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
       const order = await tx.order.create({
         data: {
           ...data,
-          // Город не указан — из адреса («Москва, ул. …» → «Москва»).
-          loadingCity: data.loadingCity ?? cityFromAddress(data.loadingAddress),
-          unloadingCity: data.unloadingCity ?? cityFromAddress(data.unloadingAddress),
           number: n,
           leadId: lead.id,
           createdById: session.userId,
+          stops: {
+            create: [
+              ...loading.map((s, position) => ({ ...s, kind: "LOADING" as const, position })),
+              ...unloading.map((s, position) => ({ ...s, kind: "UNLOADING" as const, position })),
+            ],
+          },
         },
         select: { id: true, number: true },
       });
       await logLeadEvent(tx, {
         leadId: lead.id,
         authorId: session.userId,
-        text: `Создана заявка №${order.number}: ${data.loadingAddress} → ${data.unloadingAddress}`,
+        text: `Создана заявка №${order.number}: ${route}`,
       });
       // Первая запись в чаттере самой заявки.
       await logLeadEvent(tx, {
         leadId: lead.id,
         orderId: order.id,
         authorId: session.userId,
-        text: `Заявка создана: ${data.loadingAddress} → ${data.unloadingAddress}`,
+        text: `Заявка создана: ${route}`,
       });
       return order;
     });
@@ -501,4 +524,106 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
   await removeAttachmentFiles(files.map((f) => f.id));
   revalidate(own.leadId);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Точки маршрута на странице заявки (0.15.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * Блокирует строку заявки до конца транзакции: параллельные добавления и
+ * удаления точек выполняются по очереди (не останется заявки без точек).
+ */
+async function lockOrder(tx: Tx, orderId: string) {
+  await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+}
+
+/** Загружает точку маршрута и проверяет доступ к её заявке. */
+async function loadOwnStop(session: Session, stopId: unknown) {
+  if (typeof stopId !== "string" || !stopId) return "Точка маршрута не найдена";
+  const stop = await prisma.orderStop.findUnique({
+    where: { id: stopId },
+    select: { id: true, kind: true, orderId: true, order: { select: { leadId: true, lead: { select: { assignedManagerId: true } } } } },
+  });
+  if (!stop) return "Точка маршрута не найдена — обновите страницу";
+  if (!canAccessLead(session, stop.order.lead.assignedManagerId)) return "Нет доступа к этой заявке";
+  return { id: stop.id, kind: stop.kind as OrderStopKind, orderId: stop.orderId, leadId: stop.order.leadId };
+}
+
+/** «+ Добавить город»: новая пустая точка в конце загрузки или выгрузки. */
+export async function addOrderStop(orderId: string, kind: OrderStopKind): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (!isStopKind(kind)) return { ok: false, error: "Некорректная точка маршрута" };
+  const own = await loadOwnOrder(session, orderId);
+  if (typeof own === "string") return { ok: false, error: own };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, own.id);
+      const rows = await tx.orderStop.findMany({ where: { orderId: own.id, kind }, select: { position: true } });
+      if (rows.length >= MAX_STOPS_PER_KIND) throw new InputError(`Не больше ${MAX_STOPS_PER_KIND} точек`);
+      const position = rows.length ? Math.max(...rows.map((r) => r.position)) + 1 : 0;
+      await tx.orderStop.create({ data: { orderId: own.id, kind, position } });
+    });
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    if (isForeignKeyViolation(e)) return { ok: false, error: ORDER_GONE };
+    throw e;
+  }
+  revalidate(own.leadId);
+  return { ok: true, order: await loadDTO(own.id) };
+}
+
+/** Правка точки: город, улица, ответственный — только переданные поля. */
+export async function updateOrderStop(stopId: string, input: OrderStopPatch): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  const stop = await loadOwnStop(session, stopId);
+  if (typeof stop === "string") return { ok: false, error: stop };
+
+  let data: Partial<StopData>;
+  try {
+    data = parseStopFields(input, stop.kind);
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    throw e;
+  }
+  if (Object.keys(data).length > 0) {
+    try {
+      await prisma.orderStop.update({ where: { id: stop.id }, data });
+    } catch (e) {
+      if (isNotFound(e)) return { ok: false, error: "Точка маршрута не найдена — обновите страницу" };
+      throw e;
+    }
+    revalidate(stop.leadId);
+  }
+  return { ok: true, order: await loadDTO(stop.orderId) };
+}
+
+/** Удаление точки. Хотя бы одна точка загрузки и одна выгрузки остаются. */
+export async function deleteOrderStop(stopId: string): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  const stop = await loadOwnStop(session, stopId);
+  if (typeof stop === "string") return { ok: false, error: stop };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, stop.orderId);
+      const count = await tx.orderStop.count({ where: { orderId: stop.orderId, kind: stop.kind } });
+      if (count <= 1) {
+        throw new InputError(
+          stop.kind === "LOADING" ? "Должна остаться хотя бы одна точка загрузки" : "Должна остаться хотя бы одна точка выгрузки",
+        );
+      }
+      await tx.orderStop.delete({ where: { id: stop.id } });
+    });
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    if (isNotFound(e)) return { ok: false, error: "Точка маршрута не найдена — обновите страницу" };
+    throw e;
+  }
+  revalidate(stop.leadId);
+  return { ok: true, order: await loadDTO(stop.orderId) };
 }
