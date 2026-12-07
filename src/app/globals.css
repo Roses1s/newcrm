@@ -224,6 +224,14 @@
    сверху), справа чаттер без карточки, отделён вертикальной линией и прижат
    к правому и нижнему краю окна. Высота: окно − шапка (4rem) − верхний отступ
    main (1.5rem); нижний отступ main перекрывается отрицательным margin. */
+/* Прокрутка без полосы (полоса этапов лида, 0.15.2: вместо полосы — «…»). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .lead-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

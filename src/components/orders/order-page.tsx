@@ -543,6 +543,23 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
     run(`stop:${stop.id}:city`, () => deleteOrderStop(stop.id));
   }
 
+  // ---- Дата заявки (0.15.2): та же дата создания, что и в шапке ----
+  // «Сегодня» — только в браузере (сервер может быть уже в других сутках).
+  const [today, setToday] = useState<string | undefined>(undefined);
+  useEffect(() => setToday(todayKey()), []);
+
+  function saveCreatedAt(day: string) {
+    if (day === dayKeyOf(saved.createdAt)) {
+      if (error?.field === "createdAt") setError(null);
+      return;
+    }
+    if (!day) {
+      setError({ field: "createdAt", text: "Укажите дату создания" });
+      return;
+    }
+    run("createdAt", () => setOrderCreatedAt(saved.id, day));
+  }
+
   const common = { order: saved, onSave: save, error };
   const stopProps = { error, focusStop, onSave: saveStop, onAdd: addStop, onRemove: removeStop };
 
@@ -554,6 +571,19 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
             <option key={c} value={c} />
           ))}
         </datalist>
+        <Row label="Дата заявки" field="createdAt">
+          <CommitInput
+            value={dayKeyOf(saved.createdAt)}
+            onCommit={saveCreatedAt}
+            resetKey={error}
+            label="Дата заявки"
+            invalid={error?.field === "createdAt"}
+            type="date"
+            max={today}
+            maxLength={10}
+          />
+          {error?.field === "createdAt" && <FieldErrorText text={error.text} />}
+        </Row>
         <StopGroup {...stopProps} kind="LOADING" stops={saved.loadingStops} />
         <TextRow {...common} field="loadingDate" label="Дата загрузки" type="date" />
         <StopGroup {...stopProps} kind="UNLOADING" stops={saved.unloadingStops} />
@@ -710,6 +740,7 @@ function CommitInput({
   placeholder,
   multiline,
   maxLength,
+  max,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -723,6 +754,8 @@ function CommitInput({
   placeholder?: string;
   multiline?: boolean;
   maxLength: number;
+  /** Для даты — самая поздняя допустимая «YYYY-MM-DD». */
+  max?: string;
 }) {
   const handlers = {
     ...useCommitInput(value, onCommit, resetKey, multiline),
@@ -740,7 +773,7 @@ function CommitInput({
   return multiline ? (
     <textarea {...handlers} rows={3} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
   ) : (
-    <input {...handlers} type={type} inputMode={inputMode} className={cls} />
+    <input {...handlers} type={type} inputMode={inputMode} max={max} className={cls} />
   );
 }
 
@@ -749,7 +782,7 @@ function FieldErrorText({ text }: { text: string }) {
 }
 
 /** Где показать ошибку: поле заявки, поле точки маршрута или «+ Добавить город». */
-type ErrorKey = Field | VatField | "hasTrailer" | `stop:${string}:${StopKey}` | `add:${OrderStopKind}`;
+type ErrorKey = Field | VatField | "hasTrailer" | "createdAt" | `stop:${string}:${StopKey}` | `add:${OrderStopKind}`;
 type FieldError = { field: ErrorKey; text: string } | null;
 
 /** Тип кузова пилюлей (0.14.1). Города — в точках маршрута (StopGroup). */

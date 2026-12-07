@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
-import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS, formatStop } from "@/lib/order-stops";
+import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { dayKeyOf, todayKey } from "@/lib/utils";
 import type {
   OrderDTO,
@@ -369,9 +369,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     throw e;
   }
 
-  // Маршрут для записей в чаттере: первая точка загрузки → первая выгрузки.
-  const route = `${formatStop(loading[0])} → ${formatStop(unloading[0])}`;
-  // Заявка и запись в истории лида сохраняются вместе (или не сохраняются вовсе).
+  // Выбор номера и создание заявки с точками — одной транзакцией.
   let created: { id: string; number: number };
   try {
     created = await prisma.$transaction(async (tx) => {
@@ -399,18 +397,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
         },
         select: { id: true, number: true },
       });
-      await logLeadEvent(tx, {
-        leadId: lead.id,
-        authorId: session.userId,
-        text: `Создана заявка №${order.number}: ${route}`,
-      });
-      // Первая запись в чаттере самой заявки.
-      await logLeadEvent(tx, {
-        leadId: lead.id,
-        orderId: order.id,
-        authorId: session.userId,
-        text: `Заявка создана: ${route}`,
-      });
+      // Записи «заявка создана» в чаттер лида и заявки не пишутся (0.15.2).
       return order;
     });
   } catch (e) {

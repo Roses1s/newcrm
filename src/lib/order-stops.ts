@@ -29,12 +29,6 @@ export const STOP_LABELS: Record<OrderStopKind, { city: string; street: string; 
   },
 };
 
-/** Точка одной строкой: «Москва, Складская 1» (пустые части пропускаются). */
-export function formatStop(stop: { city: string | null; street?: string | null } | undefined): string {
-  if (!stop) return "—";
-  return [stop.city, stop.street].filter((x) => x && x.trim()).join(", ") || "—";
-}
-
 /**
  * Маршрут для списка заявок: первый город загрузки → первый город выгрузки,
  * плюс сколько ещё точек (обоих видов) не поместилось: «Москва → Тула», +1.

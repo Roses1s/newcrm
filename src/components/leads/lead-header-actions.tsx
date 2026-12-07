@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
@@ -63,17 +63,94 @@ export function LeadPriorityControl({ leadId, priority }: { leadId: string; prio
 /**
  * Полоса этапов (как в макете): все этапы воронки менеджера пилюлями,
  * текущий подсвечен. Клик по этапу переносит лида.
+ * Не влезают (0.15.2) — полосы прокрутки нет, слева и/или справа кнопка «…»
+ * со списком скрытых с этой стороны этапов; колесо мыши листает полосу вбок,
+ * текущий этап всегда прокручен в зону видимости.
  */
 export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageDTO[] }) {
   const router = useRouter();
   const [stageId, setStageId] = useState(lead.stage.id);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState<HiddenStages>(NO_HIDDEN);
+  const firstScroll = useRef(true);
 
   useEffect(() => setStageId(lead.stage.id), [lead.stage.id]);
 
   const known = stages.some((s) => s.id === stageId);
   const items = known ? stages : [{ id: lead.stage.id, name: lead.stage.name, color: lead.stage.color } as StageDTO, ...stages];
+  const itemsKey = items.map((s) => `${s.id}:${s.name}`).join("|");
+
+  /** Какие этапы видны не целиком — слева и справа. */
+  const measure = useCallback(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const b = box.getBoundingClientRect();
+    const left: string[] = [];
+    const right: string[] = [];
+    box.querySelectorAll<HTMLElement>("[data-stage-id]").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const id = el.dataset.stageId ?? "";
+      if (r.left < b.left - 1) left.push(id);
+      else if (r.right > b.right + 1) right.push(id);
+    });
+    setHidden((prev) =>
+      prev.left.join() === left.join() && prev.right.join() === right.join() ? prev : { left, right },
+    );
+  }, []);
+
+  /** Прокрутить полосу так, чтобы этап был виден целиком. */
+  const reveal = useCallback((id: string, behavior: ScrollBehavior) => {
+    const box = scroller.current;
+    const el = box?.querySelector<HTMLElement>(`[data-stage-id="${CSS.escape(id)}"]`);
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const pad = 8;
+    if (r.left < b.left) box.scrollBy({ left: r.left - b.left - pad, behavior });
+    else if (r.right > b.right) box.scrollBy({ left: r.right - b.right + pad, behavior });
+  }, []);
+
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const onWheel = (e: WheelEvent) => {
+      // Вертикальное колесо — прокрутка полосы вбок, пока есть куда.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = box.scrollWidth - box.clientWidth;
+      if (max <= 0) return;
+      if ((e.deltaY < 0 && box.scrollLeft <= 0) || (e.deltaY > 0 && box.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      box.scrollLeft += e.deltaY;
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    box.addEventListener("scroll", measure, { passive: true });
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      box.removeEventListener("scroll", measure);
+      box.removeEventListener("wheel", onWheel);
+    };
+  }, [measure]);
+
+  // Этапы изменились или поменяли ширину (например, догрузился шрифт) —
+  // пересчитать скрытые.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    box.querySelectorAll("[data-stage-id]").forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+  }, [itemsKey, measure]);
+
+  // Текущий этап — в зоне видимости (при открытии — сразу, потом — плавно).
+  useEffect(() => {
+    reveal(stageId, firstScroll.current ? "auto" : "smooth");
+    firstScroll.current = false;
+  }, [stageId, itemsKey, reveal]);
 
   function changeStage(next: string) {
     if (next === stageId || pending) return;
@@ -91,6 +168,13 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
     });
   }
 
+  function pick(id: string) {
+    changeStage(id);
+    reveal(id, "smooth");
+  }
+
+  const menuProps = { items, stageId, pending, onPick: pick };
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
@@ -103,42 +187,104 @@ export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageD
         <Truck className="h-4 w-4" strokeWidth={2} />
         Создать заявку
       </button>
-      <div
-        role="group"
-        aria-label="Этап воронки"
-        data-stage-strip
-        className="flex min-w-0 flex-1 items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
-      >
-        {items.map((s, i) => {
-          const active = s.id === stageId;
-          const passed = items.findIndex((x) => x.id === stageId) > i;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => changeStage(s.id)}
-              disabled={pending && !active}
-              aria-pressed={active}
-              title={active ? `Текущий этап: ${s.name}` : `Перенести на этап «${s.name}»`}
-              className={cn(
-                "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-[0.8125rem] text-xs font-semibold transition-colors disabled:cursor-wait",
-                active
-                  ? "bg-primary-soft text-primary-ink"
-                  : passed
-                    ? "text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                    : "text-ink-3 hover:bg-surface-hover hover:text-muted-foreground",
-              )}
-            >
-              <span className={cn("h-[0.4375rem] w-[0.4375rem] shrink-0 rounded-full", stageDot(s.color))} aria-hidden />
-              {s.name}
-              {active && pending && <Loader2 className="h-3 w-3 animate-spin" />}
-            </button>
-          );
-        })}
+      <div className="flex min-w-0 flex-1 items-center gap-[0.1875rem] rounded-full border bg-card p-1 shadow-xs">
+        {hidden.left.length > 0 && <StageOverflowMenu {...menuProps} side="left" ids={hidden.left} />}
+        <div
+          ref={scroller}
+          role="group"
+          aria-label="Этап воронки"
+          data-stage-strip
+          className="no-scrollbar flex min-w-0 flex-1 items-center gap-[0.1875rem] overflow-x-auto"
+        >
+          {items.map((s, i) => {
+            const active = s.id === stageId;
+            const passed = items.findIndex((x) => x.id === stageId) > i;
+            return (
+              <button
+                key={s.id}
+                data-stage-id={s.id}
+                type="button"
+                onClick={() => changeStage(s.id)}
+                disabled={pending && !active}
+                aria-pressed={active}
+                title={active ? `Текущий этап: ${s.name}` : `Перенести на этап «${s.name}»`}
+                className={cn(
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-[0.8125rem] text-xs font-semibold transition-colors disabled:cursor-wait",
+                  active
+                    ? "bg-primary-soft text-primary-ink"
+                    : passed
+                      ? "text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                      : "text-ink-3 hover:bg-surface-hover hover:text-muted-foreground",
+                )}
+              >
+                <span className={cn("h-[0.4375rem] w-[0.4375rem] shrink-0 rounded-full", stageDot(s.color))} aria-hidden />
+                {s.name}
+                {active && pending && <Loader2 className="h-3 w-3 animate-spin" />}
+              </button>
+            );
+          })}
+        </div>
+        {hidden.right.length > 0 && <StageOverflowMenu {...menuProps} side="right" ids={hidden.right} />}
       </div>
       </div>
       {error && <p className="px-2 text-sm font-medium text-destructive">{error}</p>}
     </div>
+  );
+}
+
+type HiddenStages = { left: string[]; right: string[] };
+const NO_HIDDEN: HiddenStages = { left: [], right: [] };
+
+/** «…» у края полосы этапов: список этапов, скрытых с этой стороны. */
+function StageOverflowMenu({
+  side,
+  ids,
+  items,
+  stageId,
+  pending,
+  onPick,
+}: {
+  side: "left" | "right";
+  ids: string[];
+  items: StageDTO[];
+  stageId: string;
+  pending: boolean;
+  onPick: (id: string) => void;
+}) {
+  const list = items.filter((s) => ids.includes(s.id));
+  const where = side === "left" ? "слева" : "справа";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-stage-more={side}
+          aria-label={`Ещё этапы ${where}: ${list.length}`}
+          title={`Ещё этапы ${where}`}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-foreground data-[state=open]:bg-surface-hover data-[state=open]:text-foreground"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={side === "left" ? "start" : "end"} className="max-h-[20rem] min-w-[12rem] overflow-y-auto">
+        {list.map((s) => {
+          const active = s.id === stageId;
+          return (
+            <DropdownMenuItem
+              key={s.id}
+              onSelect={() => onPick(s.id)}
+              disabled={pending && !active}
+              data-stage-more-item={s.id}
+              className={cn("gap-2 text-[0.8125rem]", active && "font-semibold text-primary-ink")}
+            >
+              <span className={cn("h-[0.4375rem] w-[0.4375rem] shrink-0 rounded-full", stageDot(s.color))} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{s.name}</span>
+              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

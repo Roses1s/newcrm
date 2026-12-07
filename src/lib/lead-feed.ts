@@ -71,6 +71,10 @@ function parseChanges(value: unknown): FieldChange[] {
  * видимым изменением (этап, ответственный, статус заявки).
  * Фильтр в SQL — чтобы постраничная загрузка не «спотыкалась» о скрытые записи.
  */
+/** Старые записи о создании заявки (до 0.15.2) — в ленте скрыты. */
+const ORDER_CREATED_LEAD = "Создана заявка №%";
+const ORDER_CREATED_ORDER = "Заявка создана%";
+
 async function visibleEventIds(
   leadId: string,
   before: FeedCursor | null,
@@ -88,11 +92,13 @@ async function visibleEventIds(
   const statusField = orderId
     ? Prisma.sql`OR c->>'field' LIKE ${prefix}`
     : Prisma.empty;
+  // Записи «Создана заявка №N» (лид) и «Заявка создана» (заявка) не
+  // показываются (0.15.2) — с 0.15.2 они и не пишутся, старые скрыты.
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM "LeadEvent"
     WHERE "leadId" = ${leadId} ${older} ${scope}
       AND (
-        text IS NOT NULL
+        (text IS NOT NULL AND text NOT LIKE ${ORDER_CREATED_LEAD} AND text NOT LIKE ${ORDER_CREATED_ORDER})
         OR EXISTS (
           SELECT 1 FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(changes::jsonb) = 'array' THEN changes::jsonb ELSE '[]'::jsonb END

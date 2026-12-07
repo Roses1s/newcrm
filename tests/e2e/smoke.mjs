@@ -346,7 +346,20 @@ console.log('\n▶ Заявки и клиенты');
       && ['Маршрут', 'Груз и транспорт', 'Исполнитель', 'Позиции заказа'].every((x) => op.html.includes(`data-order-section="${x}"`)) && !op.html.includes('data-order-section="Финансы"')
       && /data-pill-field="UNLOADING-city"[\s\S]{0,600}Тула/.test(op.html) && /lead-chatter["\s]/.test(op.html), op.status);
     check('смена статуса записана в историю заявки', Number((await db.query(`select count(*) from "LeadEvent" where "orderId"=$1 and changes::text like '%Статус заявки №%'`, [created.id])).rows[0].count) > 0);
-    check('чаттер заявки: «Заявка создана» и смена статуса', op.html.includes('Заявка создана: Москва, Складская 1') && op.html.includes('Машина загрузилась'));
+    check('чаттер заявки: смена статуса есть, «Заявка создана» нет (0.15.2)', !op.html.includes('Заявка создана') && op.html.includes('Машина загрузилась'));
+    check('при создании заявки записи «создана» не пишутся (0.15.2)', Number((await db.query(`select count(*) from "LeadEvent" where "leadId"=$1 and (text like 'Создана заявка №%' or text like 'Заявка создана%')`, [greb.id])).rows[0].count) === 0);
+    {
+      // Старые записи (до 0.15.2) скрыты и в чаттере заявки, и в чаттере лида.
+      await db.query(`insert into "LeadEvent" (id, "leadId", "orderId", "authorId", text, "createdAt") values
+        ('legacy-created-lead', $1, null, $3, 'Создана заявка №' || $4 || ': Москва → Тула', now()),
+        ('legacy-created-order', $1, $2, $3, 'Заявка создана: Москва → Тула', now())`, [greb.id, created.id, m1, num]);
+      const po = await page(`/orders/${num}`, MGR1o);
+      const pl0 = await page('/leads/' + greb.id, MGR1o);
+      check('старые «Заявка создана» / «Создана заявка №N» скрыты в обоих чаттерах',
+        !po.html.includes('legacy-created') && !po.html.includes('Заявка создана') && !pl0.html.includes('legacy-created') && !pl0.html.includes(`Создана заявка №${num}`) && pl0.html.includes('data-feed-id='));
+      const mo = await action('loadMoreFeed', [greb.id, { createdAt: new Date(Date.now() + 60000).toISOString(), id: 'zzzz' }], { cookie: MGR1o, path: '/leads/' + greb.id });
+      check('и при подгрузке ленты лида', mo.data?.ok === true && !mo.data.items.some((x) => String(x.id).startsWith('legacy-created')), JSON.stringify(mo.data?.items?.length));
+    }
     // Позиции заказа (0.13.1): цена, налог, «налог исключён», маржа; комментарий — во вкладке «Прочая информация».
     o = await action('updateOrder', [created.id, { clientRate: 132000, carrierRate: 104000 }], { cookie: MGR1o, path: `/orders/${num}` });
     check('новая заявка — НДС 22% у обеих сторон', o.data?.order?.clientVat === 'VAT22' && o.data.order.carrierVat === 'VAT22', JSON.stringify(o.data?.order));
@@ -721,6 +734,10 @@ console.log('\n▶ Заявки и клиенты');
       const sub = pg.html.slice(pg.html.indexOf('data-order-subtitle'), pg.html.indexOf('data-order-subtitle') + 1500).replace(/<!-- -->/g, '');
       const ruMonth = new Date(`${daysAgo(3)}T12:00:00+03:00`).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', year: 'numeric' });
       check('шапка заявки: «Создана …» — кнопка с новой датой', /<button[^>]*data-order-created[^>]*>Создана /.test(sub) && sub.includes(ruMonth), `${ruMonth} ${sub.slice(0, 400)}`);
+      const route0 = pg.html.slice(pg.html.indexOf('data-order-section="Маршрут"'));
+      check('карточка «Маршрут»: первая строка «Дата заявки» с датой (0.15.2)',
+        new RegExp(`aria-label="Дата заявки"[^>]*value="${daysAgo(3)}"`).test(route0) && route0.indexOf('data-row="Дата заявки"') > 0 && route0.indexOf('data-row="Дата заявки"') < route0.indexOf('data-row="Город загрузки"'),
+        route0.slice(0, 600));
       pg = await page('/orders', MGR1o);
       const flat = pg.html.replace(/<!-- -->/g, '');
       const at = flat.indexOf(`data-order-row="${manual.number}"`);
@@ -753,6 +770,12 @@ console.log('\n▶ Страница лида');
   check('справа — чаттер с историей', pl.html.includes('Лог примечания') && pl.html.includes('Запишите внутреннюю запись') && pl.html.includes('data-chatter-tab') && (!cm || pl.html.includes(cm.text.slice(0, 20))));
   check('под информацией — заявки клиента', pl.html.includes('Заявки клиента') && pl.html.includes('Нижний Новгород'));
   check('кнопка «Назад» ведёт на доску', pl.html.includes('href="/leads"'));
+  {
+    const at = pl.html.indexOf('data-stage-strip');
+    const tagStart = pl.html.lastIndexOf('<div', at);
+    const tag = pl.html.slice(tagStart, pl.html.indexOf('>', at));
+    check('полоса этапов без полосы прокрутки, этапы с data-stage-id (0.15.2)', /no-scrollbar/.test(tag) && /overflow-x-auto/.test(tag) && pl.html.includes('data-stage-id='), tag);
+  }
   check('этапы — полосой (v0.11), текущий отмечен', pl.html.includes('data-stage-strip') && pl.html.includes('aria-label="Этап воронки"') && /aria-pressed="true"[^>]*title="Текущий этап: /.test(pl.html));
   pl = await page('/leads/' + l.id + '?from=clients', MGR1p);
   check('из «Клиентов» — «Назад» ведёт в «Клиенты»', pl.html.includes('href="/clients"'));
@@ -1090,7 +1113,7 @@ console.log('\n▶ Страница лида');
   check('этапа с таким названием нет у менеджера — ошибка', r2.data?.ok === false && String(r2.data.error).includes('нет этапа'), JSON.stringify(r2.data));
   await action('setLeadStage', [ag.id, ag.stageId], { cookie: ADMd, path: '/leads/' + ag.id });
 
-  check('создание заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Создана заявка №%'`)).rows[0].count) > 0);
+  check('новые записи «Создана заявка №N» не пишутся (0.15.2)', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Создана заявка №%' and id <> 'legacy-created-lead'`)).rows[0].count) === 0);
   check('удаление заявки записано в историю', Number((await db.query(`select count(*) from "LeadEvent" where text like 'Удалена заявка №%'`)).rows[0].count) > 0);
 
   // Файлы
@@ -1391,7 +1414,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.1'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.2'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

@@ -202,7 +202,7 @@ model LeadEvent {
   author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
   authorName String?
 
-  /// Событие текстом: «Лид создан», «Создана заявка №12» (если не изменение полей)
+  /// Событие текстом: «Лид создан», «Удалена заявка №12» (если не изменение полей)
   text    String?
   /// Изменения полей: [{ field: "Этап", from: "Новый", to: "Перезвонить" }]
   changes Json?
