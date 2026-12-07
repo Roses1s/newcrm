@@ -9,6 +9,7 @@ import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS, formatStop } from "@/lib/order-stops";
+import { dayKeyOf, todayKey } from "@/lib/utils";
 import type {
   OrderDTO,
   OrderInput,
@@ -132,6 +133,25 @@ function date(value: unknown, label: string): Date | null {
   const year = d.getUTCFullYear();
   if (year < 2000 || year > 2100) throw new InputError(`«${label}» — некорректная дата`);
   return d;
+}
+
+/** Смещение МСК от UTC: +3 часа круглый год (перехода на летнее время нет с 2014). */
+const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Дата создания заявки (0.15.1): день «YYYY-MM-DD» по МСК, не позже сегодня.
+ * Время суток берётся из `keepTimeOf` (при создании — текущее, при правке —
+ * прежнее), чтобы порядок заявок одного дня не путался.
+ * Пусто — null (при создании — «сейчас»).
+ */
+function createdAtFrom(value: unknown, keepTimeOf: Date): Date | null {
+  const day = date(value, "Дата создания");
+  if (!day) return null;
+  const key = day.toISOString().slice(0, 10);
+  if (key > todayKey()) throw new InputError("Дата создания не может быть позже сегодняшней");
+  if (key === dayKeyOf(keepTimeOf)) return keepTimeOf;
+  const mskTime = new Date(keepTimeOf.getTime() + MSK_OFFSET_MS).toISOString().slice(10); // «T14:05:12.345Z»
+  return new Date(Date.parse(`${key}${mskTime}`) - MSK_OFFSET_MS);
 }
 
 function parseOrderInput(input: OrderInput): OrderData {
@@ -335,6 +355,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
 
   let data: OrderData;
   let number: number | null;
+  let createdAt: Date | null;
   let loading: StopData[];
   let unloading: StopData[];
   try {
@@ -342,6 +363,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     loading = parseStops(input.loadingStops, "LOADING");
     unloading = parseStops(input.unloadingStops, "UNLOADING");
     number = orderNumber(input?.number);
+    createdAt = createdAtFrom(input.createdAt, new Date());
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
@@ -365,6 +387,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
         data: {
           ...data,
           number: n,
+          ...(createdAt ? { createdAt } : {}),
           leadId: lead.id,
           createdById: session.userId,
           stops: {
@@ -492,6 +515,40 @@ export async function setOrderNumber(id: string, number: number): Promise<OrderR
     await prisma.order.update({ where: { id: own.id }, data: { number: n } });
   } catch (e) {
     if (isUniqueViolation(e)) return { ok: false, error: `Заявка №${n} уже есть — укажите другой номер` };
+    if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
+    throw e;
+  }
+  revalidate(own.leadId);
+  return { ok: true, order: await loadDTO(own.id) };
+}
+
+/**
+ * Смена даты создания заявки со страницы заявки (0.15.1): день по МСК, не
+ * позже сегодня; время суток остаётся прежним. В чаттер не пишется (как и
+ * смена номера).
+ */
+export async function setOrderCreatedAt(id: string, day: string): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const own = await loadOwnOrder(session, id);
+  if (typeof own === "string") return { ok: false, error: own };
+  const current = await prisma.order.findUnique({ where: { id: own.id }, select: { createdAt: true } });
+  if (!current) return { ok: false, error: ORDER_GONE };
+
+  let createdAt: Date | null;
+  try {
+    createdAt = createdAtFrom(day, current.createdAt);
+  } catch (e) {
+    if (e instanceof InputError) return { ok: false, error: e.message };
+    throw e;
+  }
+  if (!createdAt) return { ok: false, error: "Укажите дату создания" };
+  if (createdAt.getTime() === current.createdAt.getTime()) return { ok: true, order: await loadDTO(own.id) };
+
+  try {
+    await prisma.order.update({ where: { id: own.id }, data: { createdAt } });
+  } catch (e) {
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
     throw e;
   }

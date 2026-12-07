@@ -48,7 +48,7 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
-  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop'];
+  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -681,6 +681,53 @@ console.log('\n▶ Заявки и клиенты');
     check('страница заявки: ИНН и контакт перевозчика', /aria-label="ИНН перевозчика"[^>]*value="7701234567"/.test(op.html) && /aria-label="Контакт перевозчика"[^>]*value="Олег, \+7 900 000-00-01"/.test(op.html));
     o = await action('updateOrder', [manual.id, { carrierInn: '' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
     check('ИНН перевозчика можно очистить', o.data?.ok === true && o.data.order.carrierInn === null, JSON.stringify(o.data?.order?.carrierInn));
+
+    // Дата создания заявки (0.15.1): при создании и на странице заявки.
+    {
+      const mskDay = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+      const mskTime = (d) => new Date(d).toLocaleTimeString('sv-SE', { timeZone: 'Europe/Moscow' });
+      const daysAgo = (n) => mskDay(Date.now() - n * 86400000);
+      const ru = (day) => day.split('-').reverse().join('.');
+      const today = daysAgo(0);
+      check('без даты создания — сегодня (0.15.1)', mskDay(manual.createdAt) === today, manual.createdAt);
+      r = await action('createOrder', [greb.id, { ...base, createdAt: daysAgo(20) }], { cookie: MGR1o, path: '/orders' });
+      const dated = r.data?.order;
+      check('заявка с датой создания в прошлом', r.data?.ok === true && mskDay(dated.createdAt) === daysAgo(20), JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      r = await action('createOrder', [greb.id, { ...base, createdAt: daysAgo(-1) }], { cookie: MGR1o, path: '/orders' });
+      check('дата создания позже сегодняшней — ошибка', r.data?.error === 'Дата создания не может быть позже сегодняшней', JSON.stringify(r.data));
+      for (const bad of ['2026-02-30', '03.12.2026', 5]) {
+        r = await action('createOrder', [greb.id, { ...base, createdAt: bad }], { cookie: MGR1o, path: '/orders' });
+        check(`некорректная дата создания ${JSON.stringify(bad)} — ошибка`, r.data?.error === '«Дата создания» — некорректная дата', JSON.stringify(r.data));
+      }
+      const timeBefore = mskTime(manual.createdAt);
+      const eventsBefore = Number((await db.query('select count(*) from "LeadEvent" where "orderId"=$1', [manual.id])).rows[0].count);
+      r = await action('setOrderCreatedAt', [manual.id, daysAgo(5)], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      check('дату создания можно изменить; время суток прежнее', r.data?.ok === true && mskDay(r.data.order.createdAt) === daysAgo(5) && mskTime(r.data.order.createdAt) === timeBefore, JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      const eventsAfter = Number((await db.query('select count(*) from "LeadEvent" where "orderId"=$1', [manual.id])).rows[0].count);
+      check('смена даты создания не пишется в чаттер', eventsAfter === eventsBefore, `${eventsBefore} → ${eventsAfter}`);
+      r = await action('setOrderCreatedAt', [manual.id, daysAgo(-2)], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      check('новая дата создания в будущем — ошибка', r.data?.error === 'Дата создания не может быть позже сегодняшней', JSON.stringify(r.data));
+      r = await action('setOrderCreatedAt', [manual.id, ''], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      check('пустая дата создания — ошибка', r.data?.error === 'Укажите дату создания', JSON.stringify(r.data));
+      r = await action('setOrderCreatedAt', [manual.id, daysAgo(1)], { cookie: MGR2o, path: `/orders/${manual.number}` });
+      check('чужой менеджер не меняет дату создания', r.data?.error === 'Нет доступа к этой заявке', JSON.stringify(r.data));
+      r = await action('setOrderCreatedAt', [manual.id, daysAgo(3)], { cookie: ADMIN, path: `/orders/${manual.number}` });
+      check('Admin меняет дату создания', r.data?.ok === true && mskDay(r.data.order.createdAt) === daysAgo(3), JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      r = await action('updateOrder', [manual.id, { createdAt: daysAgo(1) }], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      check('дата создания через updateOrder — ошибка', r.data?.error === 'Некорректное поле заявки', JSON.stringify(r.data));
+      const dbDay = mskDay((await db.query('select "createdAt" c from "Order" where id=$1', [manual.id])).rows[0].c);
+      check('дата создания сохранена в БД', dbDay === daysAgo(3), dbDay);
+      let pg = await page(`/orders/${manual.number}`, MGR1o);
+      const sub = pg.html.slice(pg.html.indexOf('data-order-subtitle'), pg.html.indexOf('data-order-subtitle') + 1500).replace(/<!-- -->/g, '');
+      const ruMonth = new Date(`${daysAgo(3)}T12:00:00+03:00`).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', year: 'numeric' });
+      check('шапка заявки: «Создана …» — кнопка с новой датой', /<button[^>]*data-order-created[^>]*>Создана /.test(sub) && sub.includes(ruMonth), `${ruMonth} ${sub.slice(0, 400)}`);
+      pg = await page('/orders', MGR1o);
+      const flat = pg.html.replace(/<!-- -->/g, '');
+      const at = flat.indexOf(`data-order-row="${manual.number}"`);
+      const row = at < 0 ? '' : flat.slice(at, flat.indexOf('</tr>', at));
+      check('список: «Дата создания» — новая дата', row.includes(ru(daysAgo(3))), row.slice(0, 400));
+      if (dated) await action('deleteOrder', [dated.id], { cookie: MGR1o, path: '/orders' });
+    }
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
     const orphan = Number((await db.query(`select count(*) from "OrderStop" where "orderId" = any($1)`, [[manual.id, auto.id]])).rows[0].count);
     check('точки маршрута удаляются вместе с заявкой (0.15.0)', orphan === 0, orphan);
@@ -1344,7 +1391,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.0'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.1'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

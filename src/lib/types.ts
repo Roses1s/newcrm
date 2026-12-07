@@ -224,6 +224,11 @@ export type VatRate = "VAT22" | "VAT10" | "VAT7" | "VAT5" | "VAT0" | "NONE";
 export interface OrderInput {
   /** Номер заявки — только при создании; пусто — следующий по порядку (0.14). */
   number?: number | null;
+  /**
+   * Дата создания — только при создании (0.15.1): «YYYY-MM-DD» по МСК, не
+   * позже сегодня; пусто — сегодня. На странице заявки — setOrderCreatedAt.
+   */
+  createdAt?: string | null;
   status: OrderStatus;
   /**
    * Точки маршрута — только при создании (0.15.0): у первой точки загрузки и
@@ -261,7 +266,7 @@ export interface OrderInput {
  * перетирают друг друга. Статус меняется через setOrderStatus, номер — через
  * setOrderNumber.
  */
-export type OrderPatch = Partial<Omit<OrderInput, "status" | "number" | "loadingStops" | "unloadingStops">>;
+export type OrderPatch = Partial<Omit<OrderInput, "status" | "number" | "createdAt" | "loadingStops" | "unloadingStops">>;
 
 /** Лид в списке выбора при создании заявки. */
 export interface LeadOption {

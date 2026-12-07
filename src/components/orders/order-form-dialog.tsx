@@ -18,9 +18,10 @@ import { createOrder } from "@/actions/orders";
 import type { LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
 import { STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { safe } from "@/lib/safe-action";
+import { todayKey } from "@/lib/utils";
 
 /**
- * Форма новой заявки (0.14): номер, загрузка и выгрузка (с 0.15.0 — город,
+ * Форма новой заявки (0.14): номер и дата создания (с 0.15.1), загрузка и выгрузка (с 0.15.0 — город,
  * улица, ответственный и дата), перевозчик. Остальное (ещё города, груз, цены
  * и налог, водитель, комментарий) — на странице заявки.
  * - lead: создание из конкретного лида;
@@ -66,6 +67,9 @@ function OrderFormInner({
   const [leadId, setLeadId] = useState(lead?.id ?? "");
 
   const [number, setNumber] = useState("");
+  // Дата создания (0.15.1): по умолчанию — сегодня по МСК.
+  const [today] = useState(todayKey);
+  const [createdAt, setCreatedAt] = useState(today);
   const [loading, setLoading] = useState<StopDraft>(EMPTY_STOP);
   const [unloading, setUnloading] = useState<StopDraft>(EMPTY_STOP);
   const [loadingDate, setLoadingDate] = useState("");
@@ -93,6 +97,10 @@ function OrderFormInner({
       setError("Номер заявки — целое число (или оставьте пустым)");
       return;
     }
+    if (createdAt && createdAt > today) {
+      setError("Дата создания не может быть позже сегодняшней");
+      return;
+    }
     const inn = carrierInn.replace(/\s/g, "");
     if (inn && !/^(\d{10}|\d{12})$/.test(inn)) {
       setError("ИНН перевозчика — 10 или 12 цифр");
@@ -110,6 +118,7 @@ function OrderFormInner({
 
     const payload: OrderInput = {
       number: num ? Number(num) : null,
+      createdAt: createdAt || null,
       status: "NEW",
       loadingStops: [loading],
       unloadingStops: [unloading],
@@ -167,17 +176,27 @@ function OrderFormInner({
           </Field>
         )}
 
-        <Field label="Номер заявки">
-          <Input
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-            inputMode="numeric"
-            maxLength={10}
-            placeholder="Пусто — следующий по порядку"
-            className="sm:w-64"
-            autoFocus={!pickLead}
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Номер заявки">
+            <Input
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+              inputMode="numeric"
+              maxLength={10}
+              placeholder="Пусто — следующий по порядку"
+              autoFocus={!pickLead}
+            />
+          </Field>
+          <Field label="Дата создания">
+            <Input
+              type="date"
+              value={createdAt}
+              max={today}
+              onChange={(e) => setCreatedAt(e.target.value)}
+              aria-label="Дата создания"
+            />
+          </Field>
+        </div>
 
         <Section title="Загрузка">
           <StopFields kind="LOADING" value={loading} onChange={setLoading} />

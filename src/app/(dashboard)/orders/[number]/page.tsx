@@ -6,9 +6,9 @@ import { prisma } from "@/lib/db";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { getCitySuggestions } from "@/lib/orders-data";
-import { formatDate } from "@/lib/utils";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
+  OrderCreatedDate,
   OrderHeaderActions,
   OrderInfoCards,
   OrderNumberTitle,
@@ -84,7 +84,7 @@ export default async function OrderPage({
                 {order.client.company}
               </Link>
               <span>Менеджер: {order.manager.name}</span>
-              <span suppressHydrationWarning>Создана {formatDate(order.createdAt)}</span>
+              <OrderCreatedDate orderId={order.id} createdAt={order.createdAt} />
             </div>
           </div>
         </div>

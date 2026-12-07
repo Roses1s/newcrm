@@ -13,7 +13,12 @@ export const APP_TIME_ZONE = "Europe/Moscow";
 
 /** Сегодня «YYYY-MM-DD» по времени CRM (одинаково на сервере и в браузере). */
 export function todayKey(): string {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
+  return dayKeyOf(new Date());
+}
+
+/** День момента «YYYY-MM-DD» по времени CRM: 2026-12-02T22:30Z → «2026-12-03». */
+export function dayKeyOf(at: Date | string): string {
+  return new Date(at).toLocaleDateString("sv-SE", { timeZone: APP_TIME_ZONE });
 }
 
 /** Форматирует ISO-строку в локализованную дату/время (ru-RU, МСК). */
