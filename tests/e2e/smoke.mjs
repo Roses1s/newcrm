@@ -862,6 +862,43 @@ console.log('\n▶ Заявки и клиенты');
           new RegExp(`data-order-margin[^>]*>\\+ ${want} ₽`).test(flat(rp.html)) && new RegExp(`data-order-row-margin[^>]*>${want} ₽`).test(rrow), rrow.slice(rrow.indexOf('data-order-row-margin'), rrow.indexOf('data-order-row-margin') + 200));
         if (rm) await action('deleteOrder', [rm.id], { cookie: MGR1o, path: '/orders' });
       }
+      // Итоги маржи как СУММ в реестре (0.15.8): точные маржи, одно округление.
+      // 4 заявки 130 000 (НДС 22%) / 100 000 (Без НДС): строка 4 918,0328 → 4 918,03;
+      // сумма строк 19 672,12, точный итог 19 672,1311 → 19 672,13.
+      {
+        r = await action('createLead', [{ company: 'ООО «Итоги маржи»', phone: '+7 900 111-22-33' }], { cookie: MGR1o });
+        const tl = r.data?.lead;
+        const made = [];
+        for (let i = 0; i < 4; i++) {
+          r = await action('createOrder', [tl?.id, { ...base, clientRate: 130000, carrierRate: 100000, carrierVat: 'NONE' }], { cookie: MGR1o, path: '/orders' });
+          if (r.data?.order) made.push(r.data.order);
+        }
+        const lp = flat((await page('/leads/' + tl?.id, MGR1o)).html);
+        check('итог маржи клиента — точный (19 672,13 при строках по 4 918,03, 0.15.8)', made.length === 4
+          && (lp.match(/data-order-row-margin[^>]*>4\u00a0918,03 ₽/g) ?? []).length === 4 && />19\u00a0672,13 ₽</.test(lp), lp.slice(lp.indexOf('Маржа'), lp.indexOf('Маржа') + 300));
+        const cp = flat((await page('/clients', MGR1o)).html);
+        const crow = cp.slice(cp.indexOf('ООО «Итоги маржи»'), cp.indexOf('</tr>', cp.indexOf('ООО «Итоги маржи»')));
+        check('«Клиенты»: маржа клиента 19 672,13 ₽', crow.includes('>19\u00a0672,13 ₽<'), crow.slice(-600));
+        // Итог «Заявок» менеджера — точная сумма по всем его заявкам.
+        const VP = { VAT22: 22n, NONE: 0n, VAT10: 10n, VAT7: 7n, VAT5: 5n, VAT0: 0n };
+        const rows = (await db.query(`select o."clientRate"::text c, o."carrierRate"::text k, o."clientVat"::text cv, o."carrierVat"::text kv from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1 and o."clientRate" is not null and o."carrierRate" is not null`, [m1])).rows;
+        let N = 0n, D = 1n;
+        for (const x of rows) {
+          const c = BigInt(Math.round(Number(x.c) * 100)), k = BigInt(Math.round(Number(x.k) * 100));
+          const p1 = 100n + VP[x.cv], p2 = 100n + VP[x.kv];
+          let n = 100n * (c * p2 - k * p1), d = p1 * p2;
+          if (n > 0n) { n *= 75n; d *= 100n; }
+          N = N * d + n * D; D = D * d;
+        }
+        const absN = N < 0n ? -N : N;
+        const kopTotal = (N < 0n ? -1n : 1n) * ((2n * absN + D) / (2n * D));
+        const want = (Number(kopTotal) / 100).toLocaleString('ru-RU', { minimumFractionDigits: kopTotal % 100n === 0n ? 0 : 2, maximumFractionDigits: 2 }).replace(/\s/g, '\u00a0');
+        const op2 = flat((await page('/orders', MGR1o)).html);
+        const foot2 = op2.slice(op2.indexOf('data-orders-totals'));
+        check(`итог маржи «Заявок» — точная сумма (${want.replace(/\u00a0/g, ' ')} ₽)`, foot2.includes(`>${want} ₽`) || new RegExp(`data-orders-total-margin[^>]*>${want} ₽`).test(foot2), foot2.slice(0, 600));
+        for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
+        if (tl) await action('deleteLead', [tl.id], { cookie: MGR1o });
+      }
       check('пейджер лида по-прежнему на месте', pp.html.includes('data-lead-pager') && pp.html.includes('aria-label="Соседние лиды"'));
     }
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
@@ -1533,7 +1570,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.7', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.7'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.8', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.8'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

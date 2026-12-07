@@ -303,6 +303,8 @@ export interface ClientRow {
   turnover: number | null;
   /** Сумма маржи по всем заявкам (где указаны обе ставки) */
   margin: number | null;
+  /** Та же сумма точно, «n/d» в копейках — для итога таблицы (0.15.8). */
+  marginExact: string | null;
   lastOrderAt: string | null;
 }
 

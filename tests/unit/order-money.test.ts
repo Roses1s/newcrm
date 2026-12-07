@@ -1,7 +1,19 @@
 // Маржа заявки как в рабочем реестре (0.15.7). Запуск: npm run test:unit
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { orderMargin, orderMoney } from "../../src/lib/order-money";
+import {
+  exactOrderMargin,
+  fracFromString,
+  fracToRub,
+  fracToString,
+  orderMargin,
+  orderMoney,
+  sumExactMargins,
+  totalMargin,
+  type OrderMoneyInput,
+} from "../../src/lib/order-money";
+import { computeTotals } from "../../src/lib/order-filters";
+import type { OrderDTO } from "../../src/lib/types";
 import type { VatRate } from "../../src/lib/types";
 
 const m = (client: number, carrier: number, clientVat: VatRate = "VAT22", carrierVat: VatRate = "VAT22") =>
@@ -47,4 +59,42 @@ test("совпадает с точным расчётом на случайны�
     const want = Number((n < 0n ? -1n : 1n) * ((2n * abs + d) / (2n * d))) / 100;
     assert.equal(m(c / 100, k / 100, v1, v2), want, `${c} ${k} ${v1} ${v2}`);
   }
+});
+
+test("итог маржи — как СУММ в реестре: точные маржи, одно округление в конце (0.15.8)", () => {
+  const o: OrderMoneyInput = { clientRate: 130000, carrierRate: 100000, clientVat: "VAT22", carrierVat: "NONE" };
+  assert.equal(orderMargin(o), 4918.03); // 4 918,0328…
+  const four = [o, o, o, o];
+  assert.equal(totalMargin(four), 19672.13); // сумма строк была бы 19 672,12
+  assert.equal(computeTotals(four.map((x) => x as unknown as OrderDTO)).margin, 19672.13);
+  // Заявки без одной из ставок в итог не входят.
+  assert.equal(totalMargin([o, { clientRate: 5000, carrierRate: null }]), 4918.03);
+  assert.equal(totalMargin([]), 0);
+});
+
+test("20 заявок со скриншота: строки дают 251 704,91, точный итог — 251 704,92", () => {
+  // Цены подобраны так, чтобы маржа каждой строки совпала со скриншотом
+  // (НДС 22 % у заказчика, перевозчик Без НДС; точная маржа строки при целых
+  // рублях однозначна, поэтому итог от выбора цен не зависит).
+  const rows: [number, number][] = [
+    [124000, 96000], [9000, 0], [30000, 0], [124000, 89000], [19000, 0], [5000, 0], [30000, 0], [12000, 6000],
+    [87000, 40000], [87000, 40000], [87000, 40000], [13000, 0], [13000, 0], [10000, 0], [30000, 0], [10000, 0],
+    [30000, 0], [40000, 0], [49000, 23000], [25000, 14000],
+  ];
+  const orders = rows.map(([c, k]): OrderMoneyInput => ({ clientRate: c, carrierRate: k, clientVat: "VAT22", carrierVat: "NONE" }));
+  const shown = [4229.51, 5532.79, 18442.62, 9479.51, 11680.33, 3073.77, 18442.62, 2877.05, 23483.61, 23483.61, 23483.61, 7991.8, 7991.8, 6147.54, 18442.62, 6147.54, 18442.62, 24590.16, 12872.95, 4868.85];
+  assert.deepEqual(orders.map(orderMargin), shown);
+  const rowSum = shown.reduce((a, b) => a + Math.round(b * 100), 0) / 100;
+  assert.equal(rowSum, 251704.91);
+  assert.equal(totalMargin(orders), 251704.92); // 251 704,918…
+});
+
+test("точная сумма передаётся строкой без потерь («Клиенты»)", () => {
+  const a = exactOrderMargin({ clientRate: 130000, carrierRate: 100000, carrierVat: "NONE" })!;
+  const b = exactOrderMargin({ clientRate: 0.3, carrierRate: 0.1 })!;
+  const back = fracFromString(fracToString(sumExactMargins([a, b])))!;
+  assert.equal(fracToRub(back), fracToRub(sumExactMargins([a, b])));
+  assert.equal(fracFromString("1/0"), null);
+  assert.equal(fracFromString("abc"), null);
+  assert.equal(fracToRub(sumExactMargins([fracFromString(fracToString(a)), null, a, a, a])), 19672.13);
 });

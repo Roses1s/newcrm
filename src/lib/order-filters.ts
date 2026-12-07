@@ -1,5 +1,6 @@
 import { getOrderStatusMeta } from "@/lib/constants";
-import { fromKopecks, orderMargin, toKopecks } from "@/lib/utils";
+import { fromKopecks, toKopecks } from "@/lib/utils";
+import { totalMargin } from "@/lib/order-money";
 import type { OrderDTO, OrderStatus } from "@/lib/types";
 
 /** «all» — все, «active» — в работе (машина ещё не выгрузилась), либо конкретный статус. */
@@ -81,14 +82,11 @@ export interface OrderTotals {
 }
 
 export function computeTotals(orders: OrderDTO[]): OrderTotals {
-  // Считаем в копейках — без ошибок округления.
+  // «Всего» — в копейках (точно); маржа — как СУММ в реестре: точные маржи
+  // заявок, одно округление в конце (0.15.8).
   let turnover = 0;
-  let margin = 0;
-  for (const o of orders) {
-    turnover += toKopecks(o.clientRate ?? 0);
-    margin += toKopecks(orderMargin(o) ?? 0);
-  }
-  return { count: orders.length, turnover: fromKopecks(turnover), margin: fromKopecks(margin) };
+  for (const o of orders) turnover += toKopecks(o.clientRate ?? 0);
+  return { count: orders.length, turnover: fromKopecks(turnover), margin: totalMargin(orders) };
 }
 
 /** Число из поля ввода: «250 000», «1,5». Пусто — null, мусор — NaN. */

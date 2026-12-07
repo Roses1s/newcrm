@@ -21,6 +21,10 @@
 // «Налог исключён» (clientNet / carrierNet) показывается округлённым до копеек
 // отдельно; маржу из этих округлённых чисел НЕ считаем — иначе бывает ±1 коп.
 // (0.15.5 округлял маржу вверх — это давало 7 991,81 вместо 7 991,80.)
+//
+// Итоги маржи (0.15.8) — тоже как СУММ в реестре: складываются ТОЧНЫЕ маржи
+// заявок (дроби), округление — один раз в конце. Поэтому итог может
+// отличаться от суммы округлённых строк на 1–2 копейки — так же, как в Excel.
 
 import { OVERHEAD_RATE, VAT_RATES } from "@/lib/constants";
 import type { VatRate } from "@/lib/types";
@@ -42,6 +46,29 @@ const rub = (k: number) => k / 100;
 
 /** Ставка в целых процентах (22 % → 22n). */
 const pct = (vat: VatRate | undefined) => BigInt(Math.round(vatRate(vat) * 100));
+
+/** Точная сумма в копейках: n / d (d > 0, дробь несократима). */
+export interface MoneyFrac {
+  n: bigint;
+  d: bigint;
+}
+
+function gcd(a: bigint, b: bigint): bigint {
+  if (a < 0n) a = -a;
+  while (b) [a, b] = [b, a % b];
+  return a || 1n;
+}
+
+function frac(n: bigint, d: bigint): MoneyFrac {
+  const g = gcd(n, d);
+  return { n: n / g, d: d / g };
+}
+
+const ZERO: MoneyFrac = { n: 0n, d: 1n };
+
+function addFrac(a: MoneyFrac, b: MoneyFrac): MoneyFrac {
+  return frac(a.n * b.d + b.n * a.d, a.d * b.d);
+}
 
 /** num / den, округлённое до целого; половина — от нуля (как ОКРУГЛ в Excel). den > 0. */
 function roundDiv(num: bigint, den: bigint): number {
@@ -79,16 +106,9 @@ export function orderMoney(o: OrderMoneyInput): OrderMoney | null {
   const carrierTotal = kop(o.carrierRate);
   const clientNet = Math.round(clientTotal / (1 + vatRate(o.clientVat)));
   const carrierNet = Math.round(carrierTotal / (1 + vatRate(o.carrierVat)));
-  // Точная прибыль в копейках — дробь profitNum / profitDen (0.15.7):
-  // c·100/(100+p₁) − k·100/(100+p₂).
-  const p1 = 100n + pct(o.clientVat);
-  const p2 = 100n + pct(o.carrierVat);
-  const profitNum = 100n * (BigInt(clientTotal) * p2 - BigInt(carrierTotal) * p1);
-  const profitDen = p1 * p2;
-  const profit = roundDiv(profitNum, profitDen);
-  // Маржа = 75 % точной прибыли, одно округление в конце; при убытке — вся прибыль.
-  const share = BigInt(Math.round((1 - OVERHEAD_RATE) * 100));
-  const margin = profitNum > 0n ? roundDiv(profitNum * share, profitDen * 100n) : profit;
+  const exact = exactMoney(clientTotal, carrierTotal, o);
+  const profit = roundDiv(exact.profit.n, exact.profit.d);
+  const margin = roundDiv(exact.margin.n, exact.margin.d);
   const overhead = profit - margin;
   return {
     clientTotal: rub(clientTotal),
@@ -101,6 +121,59 @@ export function orderMoney(o: OrderMoneyInput): OrderMoney | null {
     overhead: rub(overhead),
     margin: rub(margin),
   };
+}
+
+/**
+ * Точные прибыль и маржа в копейках (0.15.7): прибыль = c·100/(100+p₁) −
+ * k·100/(100+p₂); маржа = 75 % прибыли (при убытке — вся прибыль).
+ */
+function exactMoney(clientKop: number, carrierKop: number, o: OrderMoneyInput) {
+  const p1 = 100n + pct(o.clientVat);
+  const p2 = 100n + pct(o.carrierVat);
+  const profitNum = 100n * (BigInt(clientKop) * p2 - BigInt(carrierKop) * p1);
+  const profitDen = p1 * p2;
+  const share = BigInt(Math.round((1 - OVERHEAD_RATE) * 100));
+  return {
+    profit: frac(profitNum, profitDen),
+    margin: profitNum > 0n ? frac(profitNum * share, profitDen * 100n) : frac(profitNum, profitDen),
+  };
+}
+
+/** Точная (неокруглённая) маржа заявки — для итогов; нет ставки — null. */
+export function exactOrderMargin(o: OrderMoneyInput): MoneyFrac | null {
+  if (o.clientRate == null || o.carrierRate == null) return null;
+  return exactMoney(kop(o.clientRate), kop(o.carrierRate), o).margin;
+}
+
+/** Сумма точных маржей (заявки без ставок не считаются). */
+export function sumExactMargins(list: Iterable<MoneyFrac | null | undefined>): MoneyFrac {
+  let sum = ZERO;
+  for (const m of list) if (m) sum = addFrac(sum, m);
+  return sum;
+}
+
+/** Итог маржи по заявкам — как СУММ в реестре: точно, одно округление в конце (0.15.8). */
+export function totalMargin(orders: Iterable<OrderMoneyInput>): number {
+  const parts: (MoneyFrac | null)[] = [];
+  for (const o of orders) parts.push(exactOrderMargin(o));
+  return fracToRub(sumExactMargins(parts));
+}
+
+/** Рубли из точной суммы (до копеек, половина — от нуля). */
+export function fracToRub(f: MoneyFrac): number {
+  return rub(roundDiv(f.n, f.d));
+}
+
+/** Точная сумма — строкой «n/d» (для передачи с сервера в браузер). */
+export function fracToString(f: MoneyFrac): string {
+  return `${f.n}/${f.d}`;
+}
+
+/** Обратно из «n/d»; некорректная строка — null. */
+export function fracFromString(s: string | null | undefined): MoneyFrac | null {
+  const m = /^(-?\d+)\/(\d+)$/.exec(s ?? "");
+  if (!m || m[2] === "0") return null;
+  return frac(BigInt(m[1]), BigInt(m[2]));
 }
 
 /** Маржа заявки (после НДС и издержек) — только если указаны обе ставки. */

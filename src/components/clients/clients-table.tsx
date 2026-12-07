@@ -7,6 +7,7 @@ import { useBoardSearch } from "@/components/board-search";
 import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
+import { fracFromString, fracToRub, sumExactMargins } from "@/lib/order-money";
 import { CompanyLogo } from "@/components/leads/company-logo";
 
 type Scope = "all" | "mine" | "withOrders";
@@ -55,16 +56,18 @@ export function ClientsTable({
   }, [clients, query, scope]);
 
   // Итоги — только по своим клиентам (по чужим данных нет).
+  // Итог маржи — как СУММ в реестре: точные суммы клиентов, одно округление (0.15.8).
   const totals = useMemo(
-    () =>
-      visible.reduce(
+    () => ({
+      ...visible.reduce(
         (acc, c) => ({
           orders: acc.orders + (c.ordersCount ?? 0),
           turnover: acc.turnover + (c.turnover ?? 0),
-          margin: acc.margin + (c.margin ?? 0),
         }),
-        { orders: 0, turnover: 0, margin: 0 },
+        { orders: 0, turnover: 0 },
       ),
+      margin: fracToRub(sumExactMargins(visible.map((c) => fracFromString(c.marginExact)))),
+    }),
     [visible],
   );
 

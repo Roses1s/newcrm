@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
-import { orderMargin } from "@/lib/order-money";
+import { exactOrderMargin, fracToRub, fracToString, sumExactMargins, type MoneyFrac } from "@/lib/order-money";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
 
 /**
@@ -144,12 +144,13 @@ export async function getClients(
         activeOrdersCount: null,
         turnover: null,
         margin: null,
+        marginExact: null,
         lastOrderAt: null,
       };
     }
 
     let turnover = 0;
-    let margin = 0;
+    const margins: (MoneyFrac | null)[] = [];
     let active = 0;
     let last: Date | null = null;
     for (const o of l.orders) {
@@ -160,14 +161,17 @@ export async function getClients(
       const client = moneyOrNull(o.clientRate);
       const carrier = moneyOrNull(o.carrierRate);
       turnover += toKopecks(client ?? 0);
-      const m = orderMargin({
-        clientRate: client,
-        carrierRate: carrier,
-        clientVat: o.clientVat as VatRate,
-        carrierVat: o.carrierVat as VatRate,
-      });
-      if (m != null) margin += toKopecks(m);
+      margins.push(
+        exactOrderMargin({
+          clientRate: client,
+          carrierRate: carrier,
+          clientVat: o.clientVat as VatRate,
+          carrierVat: o.carrierVat as VatRate,
+        }),
+      );
     }
+    // Маржа клиента — как СУММ в реестре: точно, одно округление (0.15.8).
+    const margin = sumExactMargins(margins);
     return {
       id: l.id,
       company: l.company,
@@ -180,7 +184,8 @@ export async function getClients(
       ordersCount: l.orders.length,
       activeOrdersCount: active,
       turnover: fromKopecks(turnover),
-      margin: fromKopecks(margin),
+      margin: fracToRub(margin),
+      marginExact: fracToString(margin),
       lastOrderAt: last ? last.toISOString() : null,
     };
   });
