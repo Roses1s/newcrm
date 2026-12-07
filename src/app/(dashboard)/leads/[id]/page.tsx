@@ -137,6 +137,7 @@ export default async function LeadPage({
             <Stat label="Заявок" value={String(totals.count)} />
             <Stat label="В работе" value={String(activeCount)} />
             <Stat label="Оборот" value={`${formatMoney(totals.turnover)} ₽`} />
+            {/* Маржа клиента — итог «по месяцам», как в реестре (0.16.0, computeTotals) */}
             <Stat
               label="Маржа"
               value={`${formatMoney(totals.margin)} ₽`}

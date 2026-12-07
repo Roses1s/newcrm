@@ -67,8 +67,6 @@ function frac(n: bigint, d: bigint): MoneyFrac {
   return { n: n / g, d: d / g };
 }
 
-const ZERO: MoneyFrac = { n: 0n, d: 1n };
-
 function addFrac(a: MoneyFrac, b: MoneyFrac): MoneyFrac {
   return frac(a.n * b.d + b.n * a.d, a.d * b.d);
 }
@@ -146,13 +144,6 @@ function exactMoney(clientKop: number, carrierKop: number, o: OrderMoneyInput) {
 export function exactOrderMargin(o: OrderMoneyInput): MoneyFrac | null {
   if (o.clientRate == null || o.carrierRate == null) return null;
   return exactMoney(kop(o.clientRate), kop(o.carrierRate), o).margin;
-}
-
-/** Сумма точных маржей (заявки без ставок не считаются). */
-export function sumExactMargins(list: Iterable<MoneyFrac | null | undefined>): MoneyFrac {
-  let sum = ZERO;
-  for (const m of list) if (m) sum = addFrac(sum, m);
-  return sum;
 }
 
 /** Месяц «YYYY-MM» по времени CRM (МСК) — как лист месяца в реестре. */

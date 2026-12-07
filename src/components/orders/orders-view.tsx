@@ -243,7 +243,7 @@ export function OrdersView({
                 );
               })}
             </tbody>
-            {/* Итоги — внизу таблицы (0.14) */}
+            {/* Итоги — внизу таблицы (0.14); маржа — «по месяцам», как в реестре (0.16.0, computeTotals) */}
             <tfoot data-orders-totals>
               <tr className="bg-surface-2/60 text-muted-foreground">
                 <td colSpan={cols - 2} className="px-3.5 py-3 text-xs">

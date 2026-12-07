@@ -14,7 +14,6 @@ import {
   monthlyToStrings,
   orderMargin,
   orderMoney,
-  sumExactMargins,
   totalMargin,
   type OrderForTotals,
 } from "../../src/lib/order-money";
@@ -100,7 +99,9 @@ test("реестр: строки как в реестре, итоги месяц
     { "2026-08": 4868.85, "2026-09": 94635.25, "2026-10": 99762.3, "2026-11": 42676.23, "2026-12": 9762.3 },
   );
   assert.equal(totalMargin(orders), 251704.93); // как в реестре
-  assert.equal(fracToRub(sumExactMargins(Object.values(byMonth))), 251704.92); // одна СУММ на всё
+  // Для сравнения: одна СУММ на все 20 заявок (как будто один месяц) дала бы ,92.
+  const oneMonth = exactMarginsByMonth(orders.map((o) => ({ ...o, createdAt: "2026-09-15T12:00:00+03:00" })));
+  assert.equal(monthlyMarginTotal(oneMonth), 251704.92);
   assert.equal(computeTotals(orders as unknown as OrderDTO[]).margin, 251704.93);
 });
 

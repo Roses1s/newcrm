@@ -892,9 +892,10 @@ console.log('\n▶ Заявки и клиенты');
           new RegExp(`data-order-margin[^>]*>\\+ ${want} ₽`).test(flat(rp.html)) && new RegExp(`data-order-row-margin[^>]*>${want} ₽`).test(rrow), rrow.slice(rrow.indexOf('data-order-row-margin'), rrow.indexOf('data-order-row-margin') + 200));
         if (rm) await action('deleteOrder', [rm.id], { cookie: MGR1o, path: '/orders' });
       }
-      // Итоги маржи как СУММ в реестре (0.15.8): точные маржи, одно округление.
-      // 4 заявки 130 000 (НДС 22%) / 100 000 (Без НДС): строка 4 918,0328 → 4 918,03;
-      // сумма строк 19 672,12, точный итог 19 672,1311 → 19 672,13.
+      // Итоги маржи (с 0.15.8; в 0.16.0 — «по месяцам»): внутри месяца точные
+      // маржи складываются и округляются один раз. 4 заявки 130 000 (НДС 22%) /
+      // 100 000 (Без НДС), все сегодня (один месяц): строка 4 918,0328 → 4 918,03;
+      // сумма строк 19 672,12, итог месяца 19 672,1311 → 19 672,13.
       {
         r = await action('createLead', [{ company: 'ООО «Итоги маржи»', phone: '+7 900 111-22-33' }], { cookie: MGR1o });
         const tl = r.data?.lead;
@@ -904,7 +905,7 @@ console.log('\n▶ Заявки и клиенты');
           if (r.data?.order) made.push(r.data.order);
         }
         const lp = flat((await page('/leads/' + tl?.id, MGR1o)).html);
-        check('итог маржи клиента — точный (19 672,13 при строках по 4 918,03, 0.15.8)', made.length === 4
+        check('итог маржи клиента за месяц — точный (19 672,13 при строках по 4 918,03)', made.length === 4
           && (lp.match(/data-order-row-margin[^>]*>4\u00a0918,03 ₽/g) ?? []).length === 4 && />19\u00a0672,13 ₽</.test(lp), lp.slice(lp.indexOf('Маржа'), lp.indexOf('Маржа') + 300));
         const cp = flat((await page('/clients', MGR1o)).html);
         const crow = cp.slice(cp.indexOf('ООО «Итоги маржи»'), cp.indexOf('</tr>', cp.indexOf('ООО «Итоги маржи»')));
