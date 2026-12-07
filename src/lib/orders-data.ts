@@ -4,7 +4,8 @@ import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
-import { exactOrderMargin, fracToRub, fracToString, sumExactMargins, type MoneyFrac } from "@/lib/order-money";
+import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, type OrderForTotals } from "@/lib/order-money";
+import { buildMonthlyStats, type MonthStat } from "@/lib/monthly-stats";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
 
 /**
@@ -32,6 +33,23 @@ export async function getOrders(
     orderBy: { number: "desc" },
   })) as unknown as OrderWithRelations[];
   return raw.map(toOrderDTO);
+}
+
+/** Итоги по месяцам для «Аналитики» (0.16.0); managerId — как в getOrders. */
+export async function getMonthlyStats(managerId: string | null): Promise<MonthStat[]> {
+  const rows = await prisma.order.findMany({
+    where: managerId ? { lead: { assignedManagerId: managerId } } : {},
+    select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
+  });
+  return buildMonthlyStats(
+    rows.map((o) => ({
+      clientRate: moneyOrNull(o.clientRate),
+      carrierRate: moneyOrNull(o.carrierRate),
+      clientVat: o.clientVat as VatRate,
+      carrierVat: o.carrierVat as VatRate,
+      createdAt: o.createdAt,
+    })),
+  );
 }
 
 /** Подсказки для пилюль городов — города точек маршрута всех заявок (0.15.0). */
@@ -144,13 +162,13 @@ export async function getClients(
         activeOrdersCount: null,
         turnover: null,
         margin: null,
-        marginExact: null,
+        marginByMonth: null,
         lastOrderAt: null,
       };
     }
 
     let turnover = 0;
-    const margins: (MoneyFrac | null)[] = [];
+    const forTotals: OrderForTotals[] = [];
     let active = 0;
     let last: Date | null = null;
     for (const o of l.orders) {
@@ -161,17 +179,16 @@ export async function getClients(
       const client = moneyOrNull(o.clientRate);
       const carrier = moneyOrNull(o.carrierRate);
       turnover += toKopecks(client ?? 0);
-      margins.push(
-        exactOrderMargin({
-          clientRate: client,
-          carrierRate: carrier,
-          clientVat: o.clientVat as VatRate,
-          carrierVat: o.carrierVat as VatRate,
-        }),
-      );
+      forTotals.push({
+        clientRate: client,
+        carrierRate: carrier,
+        clientVat: o.clientVat as VatRate,
+        carrierVat: o.carrierVat as VatRate,
+        createdAt: o.createdAt,
+      });
     }
-    // Маржа клиента — как СУММ в реестре: точно, одно округление (0.15.8).
-    const margin = sumExactMargins(margins);
+    // Маржа клиента — по правилу реестра «по месяцам» (0.16.0).
+    const byMonth = exactMarginsByMonth(forTotals);
     return {
       id: l.id,
       company: l.company,
@@ -184,8 +201,8 @@ export async function getClients(
       ordersCount: l.orders.length,
       activeOrdersCount: active,
       turnover: fromKopecks(turnover),
-      margin: fracToRub(margin),
-      marginExact: fracToString(margin),
+      margin: monthlyMarginTotal(byMonth),
+      marginByMonth: monthlyToStrings(byMonth),
       lastOrderAt: last ? last.toISOString() : null,
     };
   });

@@ -118,6 +118,36 @@ async function page(path, cookie) {
   return { status: res.status, location: res.headers.get('location'), html: res.status === 200 ? await res.text() : '' };
 }
 
+// Маржа «по месяцам» (0.16.0) из БД: в каждом месяце (по дате заявки, МСК)
+// точная сумма маржей, округлённая до копеек; итог — сумма месяцев.
+const VAT_PCT = { VAT22: 22n, NONE: 0n, VAT10: 10n, VAT7: 7n, VAT5: 5n, VAT0: 0n };
+const mskMonth = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7);
+async function marginByMonthFromDb(whereSql, params) {
+  const rows = (await db.query(`select o."clientRate"::text c, o."carrierRate"::text k, o."clientVat"::text cv, o."carrierVat"::text kv, o."createdAt" t
+    from "Order" o join "Lead" l on l.id=o."leadId" where ${whereSql} and o."clientRate" is not null and o."carrierRate" is not null`, params)).rows;
+  const acc = new Map(); // месяц → [N, D]
+  for (const x of rows) {
+    const c = BigInt(Math.round(Number(x.c) * 100)), k = BigInt(Math.round(Number(x.k) * 100));
+    const p1 = 100n + VAT_PCT[x.cv], p2 = 100n + VAT_PCT[x.kv];
+    let n = 100n * (c * p2 - k * p1), d = p1 * p2;
+    if (n > 0n) { n *= 75n; d *= 100n; }
+    const m = mskMonth(x.t);
+    const [N, D] = acc.get(m) ?? [0n, 1n];
+    acc.set(m, [N * d + n * D, D * d]);
+  }
+  const byMonth = new Map();
+  let total = 0n;
+  for (const [m, [N, D]] of acc) {
+    const a = N < 0n ? -N : N;
+    const kop = (N < 0n ? -1n : 1n) * ((2n * a + D) / (2n * D));
+    byMonth.set(m, kop);
+    total += kop;
+  }
+  return { byMonth, total };
+}
+/** Копейки → текст как formatMoney («251\u00a0704,93», целые — без «,00»). */
+const kopText = (kop) => (Number(kop) / 100).toLocaleString('ru-RU', { minimumFractionDigits: BigInt(kop) % 100n === 0n ? 0 : 2, maximumFractionDigits: 2 }).replace(/\s/g, '\u00a0');
+
 async function userId(email) {
   return (await db.query('select id from "User" where email=$1', [email])).rows[0]?.id;
 }
@@ -879,25 +909,72 @@ console.log('\n▶ Заявки и клиенты');
         const cp = flat((await page('/clients', MGR1o)).html);
         const crow = cp.slice(cp.indexOf('ООО «Итоги маржи»'), cp.indexOf('</tr>', cp.indexOf('ООО «Итоги маржи»')));
         check('«Клиенты»: маржа клиента 19 672,13 ₽', crow.includes('>19\u00a0672,13 ₽<'), crow.slice(-600));
-        // Итог «Заявок» менеджера — точная сумма по всем его заявкам.
-        const VP = { VAT22: 22n, NONE: 0n, VAT10: 10n, VAT7: 7n, VAT5: 5n, VAT0: 0n };
-        const rows = (await db.query(`select o."clientRate"::text c, o."carrierRate"::text k, o."clientVat"::text cv, o."carrierVat"::text kv from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1 and o."clientRate" is not null and o."carrierRate" is not null`, [m1])).rows;
-        let N = 0n, D = 1n;
-        for (const x of rows) {
-          const c = BigInt(Math.round(Number(x.c) * 100)), k = BigInt(Math.round(Number(x.k) * 100));
-          const p1 = 100n + VP[x.cv], p2 = 100n + VP[x.kv];
-          let n = 100n * (c * p2 - k * p1), d = p1 * p2;
-          if (n > 0n) { n *= 75n; d *= 100n; }
-          N = N * d + n * D; D = D * d;
-        }
-        const absN = N < 0n ? -N : N;
-        const kopTotal = (N < 0n ? -1n : 1n) * ((2n * absN + D) / (2n * D));
-        const want = (Number(kopTotal) / 100).toLocaleString('ru-RU', { minimumFractionDigits: kopTotal % 100n === 0n ? 0 : 2, maximumFractionDigits: 2 }).replace(/\s/g, '\u00a0');
-        const op2 = flat((await page('/orders', MGR1o)).html);
-        const foot2 = op2.slice(op2.indexOf('data-orders-totals'));
-        check(`итог маржи «Заявок» — точная сумма (${want.replace(/\u00a0/g, ' ')} ₽)`, foot2.includes(`>${want} ₽`) || new RegExp(`data-orders-total-margin[^>]*>${want} ₽`).test(foot2), foot2.slice(0, 600));
         for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
         if (tl) await action('deleteLead', [tl.id], { cookie: MGR1o });
+      }
+
+      // Итоги «по месяцам» (0.16.0) на 20 заявках рабочего реестра (только суммы):
+      // месяцы 4 868,85 / 94 635,25 / 99 762,30 / 42 676,23 / 9 762,30 → 251 704,93.
+      {
+        const REG = {
+          '2026-08': [['NONE', 86000, 64000]],
+          '2026-09': [['NONE', 110000, 73000], ['VAT22', 250000, 210000], ['VAT22', 230000, 200000], ['VAT22', 100000, 90000], ['VAT22', 230000, 200000], ['VAT22', 80000, 70000], ['VAT22', 80000, 67000]],
+          '2026-10': [['VAT22', 80000, 67000], ['NONE', 270000, 190000], ['NONE', 270000, 190000], ['NONE', 270000, 190000], ['NONE', 12000, 6000], ['VAT22', 230000, 200000]],
+          '2026-11': [['VAT22', 45000, 40000], ['VAT22', 149000, 130000], ['NONE', 185000, 139000], ['VAT22', 170000, 140000]],
+          '2026-12': [['VAT22', 16000, 7000], ['NONE', 63000, 46000]],
+        };
+        const WANT = { '2026-08': '4\u00a0868,85', '2026-09': '94\u00a0635,25', '2026-10': '99\u00a0762,30', '2026-11': '42\u00a0676,23', '2026-12': '9\u00a0762,30' };
+        r = await action('createLead', [{ company: 'ООО «Реестр»', phone: '+7 900 222-33-44' }], { cookie: MGR1o });
+        const rl = r.data?.lead;
+        const made = [];
+        for (const [month, rows] of Object.entries(REG)) {
+          for (const [i, [kv, cr, kr]] of rows.entries()) {
+            r = await action('createOrder', [rl?.id, { ...base, clientRate: cr, carrierRate: kr, carrierVat: kv, createdAt: `${month}-0${i + 1}` }], { cookie: MGR1o, path: '/orders' });
+            if (r.data?.order) made.push(r.data.order);
+          }
+        }
+        check('20 заявок реестра созданы с датами авг.–дек. 2026', made.length === 20 && made.every((o) => /^2026-(08|09|10|11|12)/.test(mskMonth(o.createdAt))), JSON.stringify(made.map((o) => o.createdAt).slice(0, 3)));
+        const lp = flat((await page('/leads/' + rl?.id, MGR1o)).html);
+        check('карточка клиента: маржа «по месяцам» 251 704,93 (сумма строк — 251 704,91)', />251\u00a0704,93 ₽</.test(lp), lp.slice(lp.indexOf('>Маржа<'), lp.indexOf('>Маржа<') + 200));
+        const cp = flat((await page('/clients', MGR1o)).html);
+        const crow = cp.slice(cp.indexOf('ООО «Реестр»'), cp.indexOf('</tr>', cp.indexOf('ООО «Реестр»')));
+        check('«Клиенты»: маржа клиента 251 704,93 ₽', crow.includes('>251\u00a0704,93 ₽<'), crow.slice(-500));
+        const ctotal = await marginByMonthFromDb(`l."assignedManagerId"=$1`, [m1]);
+        check('«Клиенты»: итог маржи — «по месяцам»', cp.includes(`>${kopText(ctotal.total)} ₽<`), kopText(ctotal.total));
+        // «Заявки»: итог по всем заявкам менеджера — «по месяцам».
+        const op2 = flat((await page('/orders', MGR1o)).html);
+        const foot2 = op2.slice(op2.indexOf('data-orders-totals'));
+        check(`итог маржи «Заявок» — «по месяцам» (${kopText(ctotal.total).replace(/\u00a0/g, ' ')} ₽)`, new RegExp(`data-orders-total-margin[^>]*>${kopText(ctotal.total)} ₽`).test(foot2), foot2.slice(0, 400));
+        // «Аналитика»: строки месяцев и итог.
+        const an = flat((await page('/analytics', MGR1o)).html);
+        const rowOf = (h, m) => { const i = h.indexOf(`data-month-row="${m}"`); return i < 0 ? '' : h.slice(i, h.indexOf('</tr>', i)); };
+        check('«Аналитика»: таблица по месяцам, новые сверху', an.includes('data-monthly-table') && an.indexOf('data-month-row="2026-12"') < an.indexOf('data-month-row="2026-11"') && an.indexOf('data-month-row="2026-09"') < an.indexOf('data-month-row="2026-08"') && an.includes('>Сентябрь 2026<'));
+        const okMonths = ['2026-08', '2026-09', '2026-10', '2026-11'].every((m) => {
+          const row = rowOf(an, m);
+          return new RegExp(`data-month-margin[^>]*>${WANT[m]} ₽`).test(row) && new RegExp(`data-month-count[^>]*>${REG[m].length}<`).test(row);
+        });
+        check('«Аналитика»: маржа и число заявок авг.–ноя. как в листах реестра', okMonths, ['2026-08', '2026-09', '2026-10', '2026-11'].map((m) => `${m}: ` + rowOf(an, m).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).join(' || '));
+        const sep = rowOf(an, '2026-09');
+        check('«Аналитика»: оборот и % маржи месяца (сентябрь: 1 080 000 ₽, 8,8 %)', /data-month-turnover[^>]*>1\u00a0080\u00a0000 ₽/.test(sep) && /data-month-percent[^>]*>8,8 %/.test(sep), sep);
+        const dec = rowOf(an, '2026-12');
+        check('«Аналитика»: декабрь и итог — «по месяцам» по всем заявкам менеджера', new RegExp(`data-month-margin[^>]*>${kopText(ctotal.byMonth.get('2026-12'))} ₽`).test(dec) && new RegExp(`data-total-margin[^>]*>${kopText(ctotal.total)} ₽`).test(an), `${kopText(ctotal.byMonth.get('2026-12'))} ${kopText(ctotal.total)} ${an.slice(an.indexOf('data-monthly-totals'), an.indexOf('data-monthly-totals') + 500)}`);
+        check('«Аналитика»: месяц ведёт в «Заявки» за этот месяц', an.includes('href="/orders?month=2026-09"'));
+        const sepOrders = flat((await page('/orders?month=2026-09', MGR1o)).html);
+        const sepFoot = sepOrders.slice(sepOrders.indexOf('data-orders-totals'));
+        check('«Заявки» за сентябрь: 7 заявок, маржа 94 635,25, плашка месяца со сбросом', sepOrders.includes('data-orders-month="2026-09"') && sepOrders.includes('Месяц: Сентябрь 2026') && sepOrders.includes('aria-label="Показать все месяцы"')
+          && (sepOrders.match(/data-order-row="/g) ?? []).length === 7 && /data-orders-total-margin[^>]*>94\u00a0635,25 ₽/.test(sepFoot), sepFoot.slice(0, 300));
+        const badMonth = await page('/orders?month=2026-13', MGR1o);
+        check('некорректный месяц — все заявки без плашки', badMonth.status === 200 && !badMonth.html.includes('data-orders-month='));
+        const anAdmin = flat((await page(`/analytics?manager=${m1}`, ADMIN)).html);
+        check('Admin: «Аналитика» менеджера — тот же итог, ссылки с ?manager', new RegExp(`data-total-margin[^>]*>${kopText(ctotal.total)} ₽`).test(anAdmin) && anAdmin.includes(`href="/orders?month=2026-09&amp;manager=${m1}"`) && anAdmin.includes('id="manager-filter"'));
+        const all = await marginByMonthFromDb('true', []);
+        const anAll = flat((await page('/analytics', ADMIN)).html);
+        check('Admin: «Аналитика» всех менеджеров — итог «по месяцам»', new RegExp(`data-total-margin[^>]*>${kopText(all.total)} ₽`).test(anAll), kopText(all.total));
+        const anM2 = flat((await page('/analytics', MGR2o)).html);
+        check('менеджер видит в «Аналитике» только свои заявки', anM2.includes('data-monthly-table') ? !anM2.includes('data-month-row="2026-09"') : anM2.includes('Заявок пока нет'));
+        check('поиск в шапке «Аналитики» ищет месяцы', an.includes('Поиск: месяц, год…'));
+        for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
+        if (rl) await action('deleteLead', [rl.id], { cookie: MGR1o });
       }
       check('пейджер лида по-прежнему на месте', pp.html.includes('data-lead-pager') && pp.html.includes('aria-label="Соседние лиды"'));
     }
@@ -1570,7 +1647,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.8', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.8'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.0'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

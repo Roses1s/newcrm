@@ -82,8 +82,8 @@ export interface OrderTotals {
 }
 
 export function computeTotals(orders: OrderDTO[]): OrderTotals {
-  // «Всего» — в копейках (точно); маржа — как СУММ в реестре: точные маржи
-  // заявок, одно округление в конце (0.15.8).
+  // «Всего» — в копейках (точно); маржа — по правилу реестра «по месяцам»
+  // (0.16.0): итог каждого месяца округляется, итоги месяцев складываются.
   let turnover = 0;
   for (const o of orders) turnover += toKopecks(o.clientRate ?? 0);
   return { count: orders.length, turnover: fromKopecks(turnover), margin: totalMargin(orders) };

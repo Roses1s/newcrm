@@ -22,11 +22,14 @@
 // отдельно; маржу из этих округлённых чисел НЕ считаем — иначе бывает ±1 коп.
 // (0.15.5 округлял маржу вверх — это давало 7 991,81 вместо 7 991,80.)
 //
-// Итоги маржи (0.15.8) — тоже как СУММ в реестре: складываются ТОЧНЫЕ маржи
-// заявок (дроби), округление — один раз в конце. Поэтому итог может
-// отличаться от суммы округлённых строк на 1–2 копейки — так же, как в Excel.
+// Итоги маржи (0.16.0) — «по месяцам», как в реестре: в каждом месяце (по
+// «Дате заявки», МСК) точные маржи заявок складываются и округляются до
+// копеек (= `=SUM(P2:P28)` листа месяца), общий итог — сумма округлённых итогов
+// месяцев. Поэтому итог может отличаться от суммы строк на 1–2 копейки —
+// ровно как в реестре (20 заявок авг.–дек. 2026 → 251 704,93).
 
 import { OVERHEAD_RATE, VAT_RATES } from "@/lib/constants";
+import { dayKeyOf } from "@/lib/utils";
 import type { VatRate } from "@/lib/types";
 
 export interface OrderMoneyInput {
@@ -152,11 +155,63 @@ export function sumExactMargins(list: Iterable<MoneyFrac | null | undefined>): M
   return sum;
 }
 
-/** Итог маржи по заявкам — как СУММ в реестре: точно, одно округление в конце (0.15.8). */
-export function totalMargin(orders: Iterable<OrderMoneyInput>): number {
-  const parts: (MoneyFrac | null)[] = [];
-  for (const o of orders) parts.push(exactOrderMargin(o));
-  return fracToRub(sumExactMargins(parts));
+/** Месяц «YYYY-MM» по времени CRM (МСК) — как лист месяца в реестре. */
+export function monthKeyOf(at: Date | string): string {
+  return dayKeyOf(at).slice(0, 7);
+}
+
+/** Заявка для итогов: ставки, налоги и «Дата заявки». */
+export type OrderForTotals = OrderMoneyInput & { createdAt: Date | string };
+
+/** Точные маржи по месяцам: «YYYY-MM» → сумма (заявки без ставок не входят). */
+export type MonthlyMargins = Record<string, MoneyFrac>;
+
+export function exactMarginsByMonth(orders: Iterable<OrderForTotals>): MonthlyMargins {
+  const out: MonthlyMargins = {};
+  for (const o of orders) {
+    const m = exactOrderMargin(o);
+    if (!m) continue;
+    const key = monthKeyOf(o.createdAt);
+    out[key] = out[key] ? addFrac(out[key], m) : m;
+  }
+  return out;
+}
+
+/** Сложить помесячные суммы (например, нескольких клиентов). */
+export function mergeMonthlyMargins(list: Iterable<MonthlyMargins | null | undefined>): MonthlyMargins {
+  const out: MonthlyMargins = {};
+  for (const rec of list) {
+    if (!rec) continue;
+    for (const [key, f] of Object.entries(rec)) out[key] = out[key] ? addFrac(out[key], f) : f;
+  }
+  return out;
+}
+
+/** Итог «по месяцам»: каждый месяц округляется до копеек, итоги месяцев складываются. */
+export function monthlyMarginTotal(rec: MonthlyMargins): number {
+  let kop = 0;
+  for (const f of Object.values(rec)) kop += roundDiv(f.n, f.d);
+  return rub(kop);
+}
+
+/** Итог маржи по заявкам — по правилу реестра «по месяцам» (0.16.0). */
+export function totalMargin(orders: Iterable<OrderForTotals>): number {
+  return monthlyMarginTotal(exactMarginsByMonth(orders));
+}
+
+/** Помесячные суммы — строками «n/d» (для передачи с сервера в браузер). */
+export function monthlyToStrings(rec: MonthlyMargins): Record<string, string> {
+  return Object.fromEntries(Object.entries(rec).map(([k, f]) => [k, fracToString(f)]));
+}
+
+/** Обратно из строк; некорректные записи пропускаются. */
+export function monthlyFromStrings(rec: Record<string, string> | null | undefined): MonthlyMargins {
+  const out: MonthlyMargins = {};
+  for (const [k, v] of Object.entries(rec ?? {})) {
+    const f = fracFromString(v);
+    if (f && /^\d{4}-\d{2}$/.test(k)) out[k] = f;
+  }
+  return out;
 }
 
 /** Рубли из точной суммы (до копеек, половина — от нуля). */

@@ -2,19 +2,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  exactMarginsByMonth,
   exactOrderMargin,
   fracFromString,
   fracToRub,
   fracToString,
+  mergeMonthlyMargins,
+  monthKeyOf,
+  monthlyFromStrings,
+  monthlyMarginTotal,
+  monthlyToStrings,
   orderMargin,
   orderMoney,
   sumExactMargins,
   totalMargin,
-  type OrderMoneyInput,
+  type OrderForTotals,
 } from "../../src/lib/order-money";
 import { computeTotals } from "../../src/lib/order-filters";
-import type { OrderDTO } from "../../src/lib/types";
-import type { VatRate } from "../../src/lib/types";
+import type { OrderDTO, VatRate } from "../../src/lib/types";
 
 const m = (client: number, carrier: number, clientVat: VatRate = "VAT22", carrierVat: VatRate = "VAT22") =>
   orderMargin({ clientRate: client, carrierRate: carrier, clientVat, carrierVat });
@@ -61,40 +66,65 @@ test("совпадает с точным расчётом на случайны�
   }
 });
 
-test("итог маржи — как СУММ в реестре: точные маржи, одно округление в конце (0.15.8)", () => {
-  const o: OrderMoneyInput = { clientRate: 130000, carrierRate: 100000, clientVat: "VAT22", carrierVat: "NONE" };
-  assert.equal(orderMargin(o), 4918.03); // 4 918,0328…
-  const four = [o, o, o, o];
-  assert.equal(totalMargin(four), 19672.13); // сумма строк была бы 19 672,12
-  assert.equal(computeTotals(four.map((x) => x as unknown as OrderDTO)).margin, 19672.13);
-  // Заявки без одной из ставок в итог не входят.
-  assert.equal(totalMargin([o, { clientRate: 5000, carrierRate: null }]), 4918.03);
+// 20 заявок рабочего реестра (авг.–дек. 2026; только суммы и способ оплаты).
+// Маржа строк совпадает с реестром; итоги месяцев — как `=SUM(P2:P28)` листов.
+const NN = "VAT22", NO = "NONE";
+const REGISTER: Record<string, [VatRate, number, number][]> = {
+  "2026-08": [[NO, 86000, 64000]],
+  "2026-09": [[NO, 110000, 73000], [NN, 250000, 210000], [NN, 230000, 200000], [NN, 100000, 90000], [NN, 230000, 200000], [NN, 80000, 70000], [NN, 80000, 67000]],
+  "2026-10": [[NN, 80000, 67000], [NO, 270000, 190000], [NO, 270000, 190000], [NO, 270000, 190000], [NO, 12000, 6000], [NN, 230000, 200000]],
+  "2026-11": [[NN, 45000, 40000], [NN, 149000, 130000], [NO, 185000, 139000], [NN, 170000, 140000]],
+  "2026-12": [[NN, 16000, 7000], [NO, 63000, 46000]],
+};
+const registerOrders = (): OrderForTotals[] =>
+  Object.entries(REGISTER).flatMap(([month, rows]) =>
+    rows.map(([carrierVat, c, k], i) => ({
+      clientRate: c,
+      carrierRate: k,
+      clientVat: "VAT22" as VatRate,
+      carrierVat,
+      // 12:00 МСК, разные дни месяца
+      createdAt: `${month}-${String(i + 2).padStart(2, "0")}T09:00:00.000Z`,
+    })),
+  );
+
+test("реестр: строки как в реестре, итоги месяцев и общий итог «по месяцам» = 251 704,93", () => {
+  const orders = registerOrders();
+  assert.equal(orders.length, 20);
+  const rows = orders.map(orderMargin);
+  assert.deepEqual(rows.slice(-2), [5532.79, 4229.51]);
+  assert.equal(rows.reduce<number>((sum, m) => sum + Math.round((m ?? 0) * 100), 0) / 100, 251704.91); // сумма строк
+  const byMonth = exactMarginsByMonth(orders);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(byMonth).map(([k, f]) => [k, fracToRub(f)])),
+    { "2026-08": 4868.85, "2026-09": 94635.25, "2026-10": 99762.3, "2026-11": 42676.23, "2026-12": 9762.3 },
+  );
+  assert.equal(totalMargin(orders), 251704.93); // как в реестре
+  assert.equal(fracToRub(sumExactMargins(Object.values(byMonth))), 251704.92); // одна СУММ на всё
+  assert.equal(computeTotals(orders as unknown as OrderDTO[]).margin, 251704.93);
+});
+
+test("месяц — по дате заявки в МСК; заявки без ставок не входят", () => {
+  assert.equal(monthKeyOf("2026-11-30T21:30:00.000Z"), "2026-12"); // 00:30 МСК 1 декабря
+  assert.equal(monthKeyOf("2026-11-30T20:59:00.000Z"), "2026-11");
+  const o: OrderForTotals = { clientRate: 130000, carrierRate: 100000, carrierVat: "NONE", createdAt: "2026-12-05T09:00:00Z" };
+  assert.equal(totalMargin([o, o, o, o]), 19672.13); // один месяц: 4 × 4 918,0328 → 19 672,13
+  // Те же 4 заявки в 4 разных месяцах: каждый месяц 4 918,03 → 19 672,12.
+  const spread = ["2026-09", "2026-10", "2026-11", "2026-12"].map((m) => ({ ...o, createdAt: `${m}-05T09:00:00Z` }));
+  assert.equal(totalMargin(spread), 19672.12);
+  assert.equal(totalMargin([o, { clientRate: 5000, carrierRate: null, createdAt: o.createdAt }]), 4918.03);
   assert.equal(totalMargin([]), 0);
 });
 
-test("20 заявок со скриншота: строки дают 251 704,91, точный итог — 251 704,92", () => {
-  // Цены подобраны так, чтобы маржа каждой строки совпала со скриншотом
-  // (НДС 22 % у заказчика, перевозчик Без НДС; точная маржа строки при целых
-  // рублях однозначна, поэтому итог от выбора цен не зависит).
-  const rows: [number, number][] = [
-    [124000, 96000], [9000, 0], [30000, 0], [124000, 89000], [19000, 0], [5000, 0], [30000, 0], [12000, 6000],
-    [87000, 40000], [87000, 40000], [87000, 40000], [13000, 0], [13000, 0], [10000, 0], [30000, 0], [10000, 0],
-    [30000, 0], [40000, 0], [49000, 23000], [25000, 14000],
-  ];
-  const orders = rows.map(([c, k]): OrderMoneyInput => ({ clientRate: c, carrierRate: k, clientVat: "VAT22", carrierVat: "NONE" }));
-  const shown = [4229.51, 5532.79, 18442.62, 9479.51, 11680.33, 3073.77, 18442.62, 2877.05, 23483.61, 23483.61, 23483.61, 7991.8, 7991.8, 6147.54, 18442.62, 6147.54, 18442.62, 24590.16, 12872.95, 4868.85];
-  assert.deepEqual(orders.map(orderMargin), shown);
-  const rowSum = shown.reduce((a, b) => a + Math.round(b * 100), 0) / 100;
-  assert.equal(rowSum, 251704.91);
-  assert.equal(totalMargin(orders), 251704.92); // 251 704,918…
-});
-
-test("точная сумма передаётся строкой без потерь («Клиенты»)", () => {
-  const a = exactOrderMargin({ clientRate: 130000, carrierRate: 100000, carrierVat: "NONE" })!;
-  const b = exactOrderMargin({ clientRate: 0.3, carrierRate: 0.1 })!;
-  const back = fracFromString(fracToString(sumExactMargins([a, b])))!;
-  assert.equal(fracToRub(back), fracToRub(sumExactMargins([a, b])));
-  assert.equal(fracFromString("1/0"), null);
+test("помесячные суммы клиентов складываются без потерь («Клиенты»)", () => {
+  const orders = registerOrders();
+  // Разбиваем 20 заявок на «клиентов» по 3 заявки, передаём строками и собираем обратно.
+  const clients: Record<string, string>[] = [];
+  for (let i = 0; i < orders.length; i += 3) clients.push(monthlyToStrings(exactMarginsByMonth(orders.slice(i, i + 3))));
+  const merged = mergeMonthlyMargins(clients.map(monthlyFromStrings));
+  assert.equal(monthlyMarginTotal(merged), 251704.93);
+  assert.deepEqual(monthlyFromStrings({ "2026-12": "1/0", bad: "1/2" }), {});
   assert.equal(fracFromString("abc"), null);
-  assert.equal(fracToRub(sumExactMargins([fracFromString(fracToString(a)), null, a, a, a])), 19672.13);
+  const a = exactOrderMargin({ clientRate: 0.3, carrierRate: 0.1 })!;
+  assert.equal(fracToRub(fracFromString(fracToString(a))!), 0.12);
 });

@@ -7,7 +7,7 @@ import { useBoardSearch } from "@/components/board-search";
 import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
-import { fracFromString, fracToRub, sumExactMargins } from "@/lib/order-money";
+import { mergeMonthlyMargins, monthlyFromStrings, monthlyMarginTotal } from "@/lib/order-money";
 import { CompanyLogo } from "@/components/leads/company-logo";
 
 type Scope = "all" | "mine" | "withOrders";
@@ -56,7 +56,8 @@ export function ClientsTable({
   }, [clients, query, scope]);
 
   // Итоги — только по своим клиентам (по чужим данных нет).
-  // Итог маржи — как СУММ в реестре: точные суммы клиентов, одно округление (0.15.8).
+  // Итог маржи — по правилу реестра «по месяцам» (0.16.0): точные маржи всех
+  // показанных клиентов складываются по месяцам, каждый месяц округляется.
   const totals = useMemo(
     () => ({
       ...visible.reduce(
@@ -66,7 +67,7 @@ export function ClientsTable({
         }),
         { orders: 0, turnover: 0 },
       ),
-      margin: fracToRub(sumExactMargins(visible.map((c) => fracFromString(c.marginExact)))),
+      margin: monthlyMarginTotal(mergeMonthlyMargins(visible.map((c) => monthlyFromStrings(c.marginByMonth)))),
     }),
     [visible],
   );
