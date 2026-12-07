@@ -365,11 +365,11 @@ console.log('\n▶ Заявки и клиенты');
     check('новая заявка — НДС 22% у обеих сторон', o.data?.order?.clientVat === 'VAT22' && o.data.order.carrierVat === 'VAT22', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     const items = op.html.slice(op.html.indexOf('data-order-items'), op.html.indexOf('data-order-other'));
-    check('позиции заказа: продукт, цены, «налог исключён», маржа + 17 213,11 ₽',
+    check('позиции заказа: продукт, цены, «налог исключён», маржа + 17 213,12 ₽ (копейки вверх, 0.15.5)',
       items.includes('Транспортно-экспедиционное обслуживание') && items.includes('Заказчик') && items.includes('Перевозчик')
       && /value="132000"/.test(items) && /value="104000"/.test(items)
       && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
-      && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && [...items.matchAll(/>(НДС \d+%|Без НДС)<\/option>/g)].map((m) => m[1]).slice(0, 6).join() === 'НДС 22%,Без НДС,НДС 10%,НДС 7%,НДС 5%,НДС 0%',
+      && /data-order-margin[^>]*>\+ 17\u00a0213,12 ₽/.test(items) && [...items.matchAll(/>(НДС \d+%|Без НДС)<\/option>/g)].map((m) => m[1]).slice(0, 6).join() === 'НДС 22%,Без НДС,НДС 10%,НДС 7%,НДС 5%,НДС 0%',
       items.slice(0, 300));
     check('расшифровки маржи нет (0.14.1) — только итог «Маржа»', !op.html.includes('data-order-calc') && !items.includes('Издержки компании') && !items.includes('Налоговый вычет'));
     const other = op.html.slice(op.html.indexOf('data-order-other'));
@@ -819,6 +819,46 @@ console.log('\n▶ Заявки и клиенты');
       const pgc = await page(`/orders/${manual.number}`, MGR1o);
       check('кнопка «Копировать заявку» слева от статусов', pgc.html.includes('data-order-copy') && pgc.html.indexOf('data-order-copy') < pgc.html.indexOf('data-order-status-strip') && pgc.html.includes('Копировать заявку'));
       if (copy) await action('deleteOrder', [copy.id], { cookie: MGR1o, path: '/orders' });
+    }
+
+    // Листание заявок «‹ N из M ›» (0.15.5): как в «Заявках» (новые сверху).
+    {
+      const nums = (await db.query(`select o.number from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1 order by o.number desc`, [m1])).rows.map((x) => x.number);
+      const flat = (h) => h.replace(/<!-- -->/g, '');
+      const pagerOf = (h) => { const f = flat(h); const i = f.indexOf('data-order-pager'); return i < 0 ? '' : f.slice(f.lastIndexOf('<div', i), f.indexOf('</div>', i) + 6); };
+      const mid = Math.min(1, nums.length - 1);
+      let pp = await page(`/orders/${nums[mid]}`, MGR1o);
+      let pg = pagerOf(pp.html);
+      check(`заявки листаются: «${mid + 1} из ${nums.length}» и соседи (0.15.5)`, nums.length >= 3 && pg.includes(`${mid + 1} из ${nums.length}`)
+        && pg.includes(`href="/orders/${nums[mid - 1]}"`) && pg.includes(`href="/orders/${nums[mid + 1]}"`) && pg.includes('aria-label="Соседние заявки"')
+        && pg.includes(`title="Предыдущая заявка: №${nums[mid - 1]}"`), pg);
+      pp = await page(`/orders/${nums[0]}`, MGR1o);
+      pg = pagerOf(pp.html);
+      check('на первой (самой новой) заявке «‹» неактивна', pg.includes(`1 из ${nums.length}`) && !pg.includes('data-pager="prev"') && pg.includes('title="Это первая заявка"') && pg.includes(`href="/orders/${nums[1]}"`), pg);
+      pp = await page(`/orders/${nums[nums.length - 1]}`, MGR1o);
+      pg = pagerOf(pp.html);
+      check('на последней заявке «›» неактивна', pg.includes(`${nums.length} из ${nums.length}`) && !pg.includes('data-pager="next"') && pg.includes('title="Это последняя заявка"'), pg);
+      pp = await page(`/orders/${nums[mid]}`, ADMIN);
+      check('Admin листает заявки менеджера этой заявки', pagerOf(pp.html).includes(`${mid + 1} из ${nums.length}`), pagerOf(pp.html));
+      pp = await page(`/orders/${nums[mid]}`, MGR2o);
+      check('чужой менеджер: нет доступа и нет листания', pp.html.includes('Нет доступа к заявке') && !pp.html.includes('data-order-pager'));
+      const lid = (await db.query(`select o."leadId" id, count(*) over (partition by o."leadId") c from "Order" o join "Lead" l on l.id=o."leadId" where l."assignedManagerId"=$1 order by c desc, o.number desc limit 1`, [m1])).rows[0].id;
+      const ln = (await db.query(`select number from "Order" where "leadId"=$1 order by number desc`, [lid])).rows.map((x) => x.number);
+      pp = await page(`/orders/${ln[0]}?from=lead`, MGR1o);
+      pg = pagerOf(pp.html);
+      check(`из карточки лида — только заявки клиента («1 из ${ln.length}»), ссылки с ?from=lead`, pg.includes(`1 из ${ln.length}`)
+        && (ln.length < 2 || pg.includes(`href="/orders/${ln[1]}?from=lead"`)) && ln.length < nums.length, `${ln.join()} | ${pg}`);
+      pp = await page('/leads/' + greb.id, MGR1o);
+      // Маржа: копейки в большую сторону (0.15.5): 124 000 (НДС 22%) / 96 000 (Без НДС) → 4 229,51.
+      r = await action('createOrder', [greb.id, { ...base, clientRate: 124000, carrierRate: 96000, carrierVat: 'NONE' }], { cookie: MGR1o, path: '/orders' });
+      const rm = r.data?.order;
+      const rp = await page(`/orders/${rm?.number}`, MGR1o);
+      const rl = flat((await page('/orders', MGR1o)).html);
+      const rrow = rl.slice(rl.indexOf(`data-order-row="${rm?.number}"`), rl.indexOf('</tr>', rl.indexOf(`data-order-row="${rm?.number}"`)));
+      check('маржа округляется вверх: 4 229,51 ₽ на странице и в списке (0.15.5)',
+        /data-order-margin[^>]*>\+ 4\u00a0229,51 ₽/.test(flat(rp.html)) && /data-order-row-margin[^>]*>4\u00a0229,51 ₽/.test(rrow), rrow.slice(rrow.indexOf('data-order-row-margin'), rrow.indexOf('data-order-row-margin') + 200));
+      if (rm) await action('deleteOrder', [rm.id], { cookie: MGR1o, path: '/orders' });
+      check('пейджер лида по-прежнему на месте', pp.html.includes('data-lead-pager') && pp.html.includes('aria-label="Соседние лиды"'));
     }
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
     const orphan = Number((await db.query(`select count(*) from "OrderStop" where "orderId" = any($1)`, [[manual.id, auto.id]])).rows[0].count);
@@ -1489,7 +1529,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.4', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.4'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.5', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.5'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

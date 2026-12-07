@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
+import { Check, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PriorityStars } from "@/components/priority-stars";
+import { LEAD_PAGER_TEXTS, RecordPager, type RecordPagerData } from "@/components/record-pager";
 import { stageDot } from "@/lib/constants";
 import { deleteLead, setLeadPriority, setLeadStage } from "@/actions/leads";
 import type { LeadDTO, StageDTO } from "@/lib/types";
@@ -20,12 +20,7 @@ import { CREATE_ORDER_EVENT, trackSave, useSaveState } from "@/lib/save-state";
 import { cn } from "@/lib/utils";
 
 /** Соседние лиды по доске (кнопки «‹ 3 из 10 ›»). */
-export interface LeadPager {
-  index: number;
-  total: number;
-  prev: { href: string; company: string } | null;
-  next: { href: string; company: string } | null;
-}
+export type LeadPager = RecordPagerData;
 
 /** Приоритет (звёзды) в шапке страницы лида. */
 export function LeadPriorityControl({ leadId, priority }: { leadId: string; priority: number }) {
@@ -325,31 +320,6 @@ export function SaveIndicator() {
   );
 }
 
-function PagerButton({
-  to,
-  dir,
-}: {
-  to: { href: string; company: string } | null;
-  dir: "prev" | "next";
-}) {
-  const Icon = dir === "prev" ? ChevronLeft : ChevronRight;
-  const cls =
-    "grid h-9 w-9 place-items-center rounded-full border bg-card text-muted-foreground shadow-xs transition-colors";
-  if (!to) {
-    return (
-      <span className={cn(cls, "opacity-40")} aria-disabled title={dir === "prev" ? "Это первый лид" : "Это последний лид"}>
-        <Icon className="h-4 w-4" />
-      </span>
-    );
-  }
-  const label = `${dir === "prev" ? "Предыдущий" : "Следующий"} лид: ${to.company}`;
-  return (
-    <Link href={to.href} className={cn(cls, "hover:border-primary/40 hover:text-primary")} title={label} aria-label={label} data-pager={dir}>
-      <Icon className="h-4 w-4" />
-    </Link>
-  );
-}
-
 /**
  * Действия в шапке страницы лида (справа налево): соседние лиды «‹ 3 из 10 ›»,
  * меню «⋯» (удаление), «Письмо», состояние сохранения.
@@ -435,15 +405,7 @@ export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadP
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {pager && (
-          <div className="flex items-center gap-1.5" role="group" aria-label="Соседние лиды" data-lead-pager>
-            <PagerButton to={pager.prev} dir="prev" />
-            <span className="whitespace-nowrap font-mono text-[0.71875rem] tabular-nums text-muted-foreground">
-              {pager.index + 1} из {pager.total}
-            </span>
-            <PagerButton to={pager.next} dir="next" />
-          </div>
-        )}
+        {pager && <RecordPager pager={pager} texts={LEAD_PAGER_TEXTS} data-lead-pager />}
       </div>
 
       {confirmDelete && lead.ordersCount > 0 && (

@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
+import { ORDER_PAGER_TEXTS, RecordPager, type RecordPagerData } from "@/components/record-pager";
 import {
   addOrderStop,
   copyOrder,
@@ -188,11 +189,14 @@ export function OrderHeaderActions({
   orderId,
   number,
   afterDelete,
+  pager = null,
 }: {
   orderId: string;
   number: number;
   /** Куда перейти после удаления. */
   afterDelete: string;
+  /** Соседние заявки «‹ N из M ›» (0.15.5). */
+  pager?: RecordPagerData | null;
 }) {
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
@@ -240,6 +244,7 @@ export function OrderHeaderActions({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {pager && <RecordPager pager={pager} texts={ORDER_PAGER_TEXTS} data-order-pager />}
       </div>
       {confirm && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[0.8125rem] text-destructive">

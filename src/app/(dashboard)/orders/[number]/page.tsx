@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { getCitySuggestions } from "@/lib/orders-data";
+import { pagerAround } from "@/components/record-pager";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
   OrderCopyButton,
@@ -55,11 +56,24 @@ export default async function OrderPage({
   }
 
   const order = toOrderDTO(raw);
-  const [feed, cities] = await Promise.all([
+  const [feed, cities, siblings] = await Promise.all([
     getLeadFeed(order.client.id, null, order.id),
     // Подсказки для пилюль городов — города из всех заявок.
     getCitySuggestions(),
+    // Соседние заявки для «‹ N из M ›» (0.15.5), порядок — как в «Заявках»
+    // (новые сверху): все заявки ответственного менеджера, а из карточки
+    // лида — только заявки этого клиента.
+    prisma.order.findMany({
+      where: fromLead ? { leadId: raw.lead.id } : { lead: { assignedManagerId: raw.lead.assignedManager.id } },
+      select: { number: true },
+      orderBy: { number: "desc" },
+    }),
   ]);
+  const pager = pagerAround(
+    siblings,
+    siblings.findIndex((o) => o.number === order.number),
+    (o) => ({ href: `/orders/${o.number}${fromLead ? "?from=lead" : ""}`, label: `№${o.number}` }),
+  );
 
   return (
     <div className="lead-page flex flex-col gap-4" data-order-page>
@@ -89,7 +103,7 @@ export default async function OrderPage({
             </div>
           </div>
         </div>
-        <OrderHeaderActions orderId={order.id} number={order.number} afterDelete={back.href} />
+        <OrderHeaderActions orderId={order.id} number={order.number} afterDelete={back.href} pager={pager} />
       </div>
 
       {/* На широком экране: две колонки со своей прокруткой (как у лида). */}

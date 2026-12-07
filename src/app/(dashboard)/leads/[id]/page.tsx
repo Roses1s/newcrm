@@ -13,6 +13,7 @@ import { ensureManagerStages } from "@/lib/stages";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { Card } from "@/components/ui/card";
 import { OrdersView } from "@/components/orders/orders-view";
+import { pagerAround } from "@/components/record-pager";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
   LeadHeaderActions,
@@ -186,11 +187,7 @@ function buildPager(
       a.position - b.position ||
       a.id.localeCompare(b.id),
   );
-  const index = sorted.findIndex((l) => l.id === leadId);
-  if (index < 0) return null;
-  const link = (l: { id: string; company: string } | undefined) =>
-    l ? { href: `/leads/${l.id}${query}`, company: l.company } : null;
-  return { index, total: sorted.length, prev: link(sorted[index - 1]), next: link(sorted[index + 1]) };
+  return pagerAround(sorted, sorted.findIndex((l) => l.id === leadId), (l) => ({ href: `/leads/${l.id}${query}`, label: l.company }));
 }
 
 function Stat({ label, value, className }: { label: string; value: string; className?: string }) {

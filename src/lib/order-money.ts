@@ -4,11 +4,15 @@
 //   Расходы без налога    = цена перевозчика / (1 + НДС перевозчика)
 //                           (перевозчик «Без НДС» — вычета нет, расход = вся цена)
 //   Прибыль               = выручка без налога − расходы без налога
-//   Издержки компании     = 25 % прибыли (если прибыль положительная)
-//   Маржа                 = прибыль − издержки
+//   Маржа                 = 75 % прибыли, копейки — всегда в большую
+//                           сторону (с 0.15.5; если прибыль положительная)
+//   Издержки компании     = прибыль − маржа (25 %; при убытке — 0)
 //
 // Пример: 132 000 (НДС 22 %) и 104 000 (НДС 22 %) →
-//   108 196,72 − 85 245,90 = 22 950,82; издержки 5 737,71; маржа 17 213,11 ₽.
+//   108 196,72 − 85 245,90 = 22 950,82; 75 % = 17 213,115 → маржа 17 213,12 ₽,
+//   издержки 5 737,70. 124 000 (НДС 22 %) и 96 000 (Без НДС) → 5 639,34 →
+//   маржа 4 229,51 ₽ (до 0.15.5 было 4 229,50).
+// «Налог исключён» округляется до копеек обычным способом.
 // Все расчёты — в копейках (целые числа), без ошибок округления.
 
 import { OVERHEAD_RATE, VAT_RATES } from "@/lib/constants";
@@ -58,7 +62,9 @@ export function orderMoney(o: OrderMoneyInput): OrderMoney | null {
   const clientNet = Math.round(clientTotal / (1 + vatRate(o.clientVat)));
   const carrierNet = Math.round(carrierTotal / (1 + vatRate(o.carrierVat)));
   const profit = clientNet - carrierNet;
-  const overhead = profit > 0 ? Math.round(profit * OVERHEAD_RATE) : 0;
+  // Маржа — копейки в большую сторону (0.15.5); издержки — остаток.
+  const margin = profit > 0 ? Math.ceil(profit * (1 - OVERHEAD_RATE)) : profit;
+  const overhead = profit - margin;
   return {
     clientTotal: rub(clientTotal),
     clientVatAmount: rub(clientTotal - clientNet),
@@ -68,7 +74,7 @@ export function orderMoney(o: OrderMoneyInput): OrderMoney | null {
     carrierNet: rub(carrierNet),
     profit: rub(profit),
     overhead: rub(overhead),
-    margin: rub(profit - overhead),
+    margin: rub(margin),
   };
 }
 
