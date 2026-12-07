@@ -32,12 +32,15 @@ function ordersWord(n: number): string {
 }
 
 export function OrdersView({
+  userId,
   initialOrders,
   leadOptions,
   fixedLead,
   showClient = true,
   compact = false,
 }: {
+  /** Текущий пользователь (черновики формы новой заявки, 0.15.6). */
+  userId: string;
   initialOrders: OrderDTO[];
   /** Лиды для выбора при создании заявки (раздел «Заявки»). */
   leadOptions?: LeadOption[];
@@ -264,6 +267,7 @@ export function OrdersView({
 
       <OrderFormDialog
         open={form.open}
+        userId={userId}
         lead={fixedLead}
         leadOptions={leadOptions}
         onSaved={handleSaved}

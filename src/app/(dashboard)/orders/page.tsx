@@ -55,6 +55,7 @@ export default async function OrdersPage({
       </div>
 
       <OrdersView
+        userId={session.userId}
         key={managerId ?? "all"}
         initialOrders={orders}
         leadOptions={leadOptions}

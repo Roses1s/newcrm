@@ -150,6 +150,7 @@ export default async function LeadPage({
               Заявки клиента
             </h2>
             <OrdersView
+              userId={session.userId}
               initialOrders={orders}
               fixedLead={leadOption}
               showManager={false}

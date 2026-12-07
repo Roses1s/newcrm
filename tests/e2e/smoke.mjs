@@ -1529,7 +1529,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.5', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.5'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.6', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.6'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
@@ -1747,6 +1747,27 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
 const nf = await fetch(BASE + '/leads/no-such-lead', { headers: { Cookie: ADMIN } });
 const nfHtml = await nf.text();
 check('несуществующий лид — 404 «Страница не найдена»', nf.status === 404 && nfHtml.includes('Страница не найдена'), nf.status);
+
+// 0.15.6: черновик формы «Новая заявка», «Очистить форму», закрытие только
+// кнопкой, сообщение «Сайт обновился…» для страниц старой версии.
+// (Логика черновика — в tests/unit/order-draft.test.ts.)
+console.log('\n▶ 0.15.6: черновик новой заявки и устаревшая страница');
+{
+  const stale = await fetch(BASE + '/orders', {
+    method: 'POST',
+    headers: { 'Next-Action': '00'.repeat(20) + 'ab', 'Content-Type': 'text/plain;charset=UTF-8', Accept: 'text/x-component', Cookie: ADMIN },
+    body: '[]',
+  });
+  check('неизвестное действие (страница старой версии) — 404 + x-nextjs-action-not-found', stale.status === 404 && stale.headers.get('x-nextjs-action-not-found') === '1', `${stale.status} ${stale.headers.get('x-nextjs-action-not-found')}`);
+  const STATIC = path.resolve(APP, '../../static/chunks');
+  const files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.js')) files.push(p); } };
+  walk(STATIC);
+  const form = files.map((f) => fs.readFileSync(f, 'utf8')).find((t) => t.includes('detroid:order-draft:')) ?? '';
+  check('форма новой заявки: черновик, «Восстановлен черновик», «Очистить форму» с подтверждением', form.includes('Восстановлен черновик от') && form.includes('Очистить форму') && form.includes('Очистить все поля?') && form.includes('data-order-clear') && form.includes('3e5'));
+  check('окно не закрывается кликом мимо и по Esc', /onInteractOutside:\w+=>\w+\.preventDefault\(\),onEscapeKeyDown:\w+=>\w+\.preventDefault\(\)/.test(form));
+  check('«Сайт обновился — обновите страницу (F5)…» в клиентском коде', files.some((f) => fs.readFileSync(f, 'utf8').includes('Сайт обновился — обновите страницу (F5) и повторите.')) && form.includes('Введённые данные сохранятся.'));
+}
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);
 await db.end();

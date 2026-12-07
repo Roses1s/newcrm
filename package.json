@@ -1,6 +1,6 @@
 {
   "name": "crmdetroid",
-  "version": "0.15.5",
+  "version": "0.15.6",
   "private": true,
   "description": "CRM для логистической компании «Детроид»",
   "scripts": {
@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p prisma/tsconfig.json",
+    "test:unit": "tsx --test tests/unit/*.test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

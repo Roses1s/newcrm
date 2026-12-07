@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Eraser, History, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +17,19 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { createOrder } from "@/actions/orders";
 import type { LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
 import { STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
-import { safe } from "@/lib/safe-action";
+import { ACTION_STALE, safe } from "@/lib/safe-action";
+import {
+  browserDraftStorage,
+  clearOrderDraft,
+  emptyOrderDraft,
+  isEmptyOrderDraft,
+  loadOrderDraft,
+  orderDraftKey,
+  purgeOrderDrafts,
+  saveOrderDraft,
+  type OrderDraftFields,
+  type StopDraft,
+} from "@/lib/order-draft";
 import { todayKey } from "@/lib/utils";
 
 /**
@@ -26,9 +38,14 @@ import { todayKey } from "@/lib/utils";
  * и налог, водитель, комментарий) — на странице заявки.
  * - lead: создание из конкретного лида;
  * - leadOptions: создание из раздела «Заявки» с выбором лида.
+ * С 0.15.6: введённое сохраняется черновиком на 5 минут (`@/lib/order-draft`),
+ * есть кнопка «Очистить форму»; окно закрывается только «Отменой» или «×»
+ * (клик мимо окна и Esc его не закрывают).
  */
 export function OrderFormDialog(props: {
   open: boolean;
+  /** Текущий пользователь — у каждого свои черновики. */
+  userId: string;
   mode?: "create";
   lead?: LeadOption;
   leadOptions?: LeadOption[];
@@ -53,37 +70,70 @@ export function OrderFormDialog(props: {
 }
 
 function OrderFormInner({
+  userId,
   lead,
   leadOptions,
   onSaved,
   onCancel,
 }: {
+  userId: string;
   lead?: LeadOption;
   leadOptions?: LeadOption[];
   onSaved: (order: OrderDTO) => void;
   onCancel: () => void;
 }) {
   const options = useMemo(() => leadOptions ?? [], [leadOptions]);
-  const [leadId, setLeadId] = useState(lead?.id ?? "");
-
-  const [number, setNumber] = useState("");
   // Дата создания (0.15.1): по умолчанию — сегодня по МСК.
   const [today] = useState(todayKey);
-  const [createdAt, setCreatedAt] = useState(today);
-  const [loading, setLoading] = useState<StopDraft>(EMPTY_STOP);
-  const [unloading, setUnloading] = useState<StopDraft>(EMPTY_STOP);
-  const [loadingDate, setLoadingDate] = useState("");
-  const [unloadingDate, setUnloadingDate] = useState("");
-  const [carrierName, setCarrierName] = useState("");
-  const [carrierInn, setCarrierInn] = useState("");
-  const [carrierContact, setCarrierContact] = useState("");
-  const [carrierEmail, setCarrierEmail] = useState("");
+  const draftKey = orderDraftKey(userId, lead?.id);
+  const empty = useMemo(() => emptyOrderDraft(today, lead?.id), [today, lead?.id]);
+
+  // Черновик (0.15.6): восстанавливается при открытии, если ему ≤ 5 минут.
+  const [initial] = useState(() => {
+    const storage = browserDraftStorage();
+    if (!storage) return null;
+    const now = Date.now();
+    purgeOrderDrafts(storage, now);
+    const d = loadOrderDraft(storage, draftKey, now);
+    if (!d) return null;
+    const leadId = lead ? lead.id : options.some((l) => l.id === d.fields.leadId) ? d.fields.leadId : "";
+    return { fields: { ...d.fields, leadId }, savedAt: d.savedAt };
+  });
+  const [f, setFields] = useState<OrderDraftFields>(initial?.fields ?? empty);
+  const [restoredAt, setRestoredAt] = useState<number | null>(initial?.savedAt ?? null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const changed = useRef(false);
+  const set = <K extends keyof OrderDraftFields>(key: K) => (value: OrderDraftFields[K]) => {
+    changed.current = true;
+    setFields((prev) => ({ ...prev, [key]: value }));
+  };
+  const isEmpty = isEmptyOrderDraft(f, empty);
+
+  // Сохраняем при каждом изменении (открытие без правок срок не продлевает).
+  useEffect(() => {
+    if (!changed.current) return;
+    const storage = browserDraftStorage();
+    if (!storage) return;
+    if (isEmpty) clearOrderDraft(storage, draftKey);
+    else saveOrderDraft(storage, draftKey, f, Date.now());
+  }, [f, isEmpty, draftKey]);
 
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const pickLead = !lead;
-  const selectedLead = lead ?? options.find((l) => l.id === leadId);
+  const selectedLead = lead ?? options.find((l) => l.id === f.leadId);
+  const { number, createdAt, loading, unloading, loadingDate, unloadingDate, carrierName, carrierInn, carrierContact, carrierEmail } = f;
+
+  function clearForm() {
+    const storage = browserDraftStorage();
+    if (storage) clearOrderDraft(storage, draftKey);
+    changed.current = false;
+    setFields(empty);
+    setRestoredAt(null);
+    setConfirmClear(false);
+    setError(null);
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -149,13 +199,25 @@ function OrderFormInner({
 
     startTransition(async () => {
       const res = await safe(createOrder)(selectedLead.id, payload);
-      if (res.ok) onSaved(res.order);
-      else setError(res.error);
+      if (res.ok) {
+        const storage = browserDraftStorage();
+        if (storage) clearOrderDraft(storage, draftKey);
+        changed.current = false;
+        onSaved(res.order);
+      } else {
+        setError(res.error === ACTION_STALE ? `${ACTION_STALE} Введённые данные сохранятся.` : res.error);
+      }
     });
   }
 
   return (
-    <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+    <DialogContent
+      className="max-h-[92vh] max-w-2xl overflow-y-auto"
+      // Закрыть — только «Отмена» или «×» (0.15.6).
+      onInteractOutside={(e) => e.preventDefault()}
+      onEscapeKeyDown={(e) => e.preventDefault()}
+      data-order-dialog
+    >
       <DialogHeader>
         <DialogTitle>Новая заявка</DialogTitle>
         <DialogDescription>
@@ -165,10 +227,20 @@ function OrderFormInner({
         </DialogDescription>
       </DialogHeader>
 
+      {restoredAt !== null && (
+        <p
+          className="flex items-center gap-2 rounded-xl bg-primary/10 px-3 py-2 text-[0.8125rem] text-primary"
+          data-order-draft-restored
+        >
+          <History className="h-4 w-4 shrink-0" />
+          Восстановлен черновик от {new Date(restoredAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+        </p>
+      )}
+
       <form onSubmit={submit} className="space-y-5" data-order-form>
         {pickLead && (
           <Field label="Лид (клиент)" required>
-            <NativeSelect value={leadId} onChange={(e) => setLeadId(e.target.value)} required autoFocus>
+            <NativeSelect value={f.leadId} onChange={(e) => set("leadId")(e.target.value)} required autoFocus>
               <option value="">— выберите лида —</option>
               {options.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -188,7 +260,7 @@ function OrderFormInner({
           <Field label="Номер заявки">
             <Input
               value={number}
-              onChange={(e) => setNumber(e.target.value)}
+              onChange={(e) => set("number")(e.target.value)}
               inputMode="numeric"
               maxLength={10}
               placeholder="Пусто — следующий по порядку"
@@ -200,27 +272,27 @@ function OrderFormInner({
               type="date"
               value={createdAt}
               max={today}
-              onChange={(e) => setCreatedAt(e.target.value)}
+              onChange={(e) => set("createdAt")(e.target.value)}
               aria-label="Дата создания"
             />
           </Field>
         </div>
 
         <Section title="Загрузка">
-          <StopFields kind="LOADING" value={loading} onChange={setLoading} />
+          <StopFields kind="LOADING" value={loading} onChange={set("loading")} />
           <Field label="Дата загрузки">
-            <Input type="date" value={loadingDate} onChange={(e) => setLoadingDate(e.target.value)} />
+            <Input type="date" value={loadingDate} onChange={(e) => set("loadingDate")(e.target.value)} />
           </Field>
         </Section>
 
         <Section title="Выгрузка">
-          <StopFields kind="UNLOADING" value={unloading} onChange={setUnloading} />
+          <StopFields kind="UNLOADING" value={unloading} onChange={set("unloading")} />
           <Field label="Дата выгрузки">
             <Input
               type="date"
               value={unloadingDate}
               min={loadingDate || undefined}
-              onChange={(e) => setUnloadingDate(e.target.value)}
+              onChange={(e) => set("unloadingDate")(e.target.value)}
             />
           </Field>
         </Section>
@@ -229,14 +301,14 @@ function OrderFormInner({
           <Field label="Перевозчик" className="sm:col-span-2">
             <Input
               value={carrierName}
-              onChange={(e) => setCarrierName(e.target.value)}
+              onChange={(e) => set("carrierName")(e.target.value)}
               placeholder="ООО «Перевозчик»"
             />
           </Field>
           <Field label="ИНН перевозчика">
             <Input
               value={carrierInn}
-              onChange={(e) => setCarrierInn(e.target.value)}
+              onChange={(e) => set("carrierInn")(e.target.value)}
               inputMode="numeric"
               maxLength={14}
               placeholder="10 или 12 цифр"
@@ -245,7 +317,7 @@ function OrderFormInner({
           <Field label="Контакт перевозчика">
             <Input
               value={carrierContact}
-              onChange={(e) => setCarrierContact(e.target.value)}
+              onChange={(e) => set("carrierContact")(e.target.value)}
               maxLength={300}
               placeholder="Имя, телефон"
             />
@@ -255,7 +327,7 @@ function OrderFormInner({
               type="email"
               inputMode="email"
               value={carrierEmail}
-              onChange={(e) => setCarrierEmail(e.target.value)}
+              onChange={(e) => set("carrierEmail")(e.target.value)}
               maxLength={254}
               placeholder="mail@company.ru"
               aria-label="E-mail перевозчика"
@@ -265,7 +337,30 @@ function OrderFormInner({
 
         {error && <p className="text-sm font-medium text-destructive">{error}</p>}
 
-        <DialogFooter>
+        <DialogFooter className="gap-2 sm:space-x-0">
+          {confirmClear ? (
+            <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] sm:mr-auto" data-order-clear-confirm>
+              <span className="font-medium">Очистить все поля?</span>
+              <Button type="button" variant="destructive" size="sm" onClick={clearForm} data-order-clear-yes>
+                Да
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setConfirmClear(false)}>
+                Нет
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isEmpty || pending}
+              onClick={() => setConfirmClear(true)}
+              className="text-muted-foreground sm:mr-auto"
+              data-order-clear
+            >
+              <Eraser className="h-4 w-4" />
+              Очистить форму
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={onCancel}>
             Отмена
           </Button>
@@ -278,9 +373,6 @@ function OrderFormInner({
     </DialogContent>
   );
 }
-
-type StopDraft = { city: string; street: string; contact: string };
-const EMPTY_STOP: StopDraft = { city: "", street: "", contact: "" };
 
 /** Город*, улица и ответственный одной точки (загрузки или выгрузки). */
 function StopFields({
