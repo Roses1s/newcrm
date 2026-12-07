@@ -313,8 +313,9 @@ console.log('\n▶ Заявки и клиенты');
   check('ставки в БД — numeric с копейками', dbRates.t === 'numeric' && dbRates.c === '1234.57' && dbRates.k === '0.10', JSON.stringify(dbRates));
   o = await action('updateOrder', [created.id, { clientRate: 0.3, carrierRate: 0.1 }], { cookie: MGR1o, path: '/orders' });
   p1 = await page('/orders', MGR1o);
-  // 0,30 и 0,10 с НДС 22%: 0,25 − 0,08 = 0,17; издержки 25% — 0,04; маржа 0,13 (0.14).
-  check('маржа 0,30 / 0,10 → 0,13 (НДС и издержки, без ошибок округления)', o.data?.ok === true && /data-order-row-margin[^>]*>0,13 ₽/.test(p1.html) && !p1.html.includes('0,1299'), JSON.stringify(o.data?.order?.clientRate));
+  // 0,30 и 0,10 с НДС 22%: точно 0,20 / 1,22 = 0,1639… × 75 % = 0,1229… → 0,12
+  // (как в реестре, 0.15.7; раньше из округлённых 0,25 − 0,08 выходило 0,13).
+  check('маржа 0,30 / 0,10 → 0,12 (НДС и издержки, без ошибок округления)', o.data?.ok === true && /data-order-row-margin[^>]*>0,12 ₽/.test(p1.html) && !p1.html.includes('0,1299'), JSON.stringify(o.data?.order?.clientRate));
   o = await action('updateOrder', [created.id, { clientRate: 90000, driverName: 'Иван' }], { cookie: MGR1o, path: '/orders' });
   o = await action('updateOrder', [created.id, { cargo: 'Чужая правка' }], { cookie: MGR2o, path: '/orders' });
   check('чужой менеджер не редактирует', o.data?.error === 'Нет доступа к этой заявке', JSON.stringify(o.data));
@@ -365,11 +366,11 @@ console.log('\n▶ Заявки и клиенты');
     check('новая заявка — НДС 22% у обеих сторон', o.data?.order?.clientVat === 'VAT22' && o.data.order.carrierVat === 'VAT22', JSON.stringify(o.data?.order));
     op = await page(`/orders/${num}`, MGR1o);
     const items = op.html.slice(op.html.indexOf('data-order-items'), op.html.indexOf('data-order-other'));
-    check('позиции заказа: продукт, цены, «налог исключён», маржа + 17 213,12 ₽ (копейки вверх, 0.15.5)',
+    check('позиции заказа: продукт, цены, «налог исключён», маржа + 17 213,11 ₽ (как в реестре, 0.15.7)',
       items.includes('Транспортно-экспедиционное обслуживание') && items.includes('Заказчик') && items.includes('Перевозчик')
       && /value="132000"/.test(items) && /value="104000"/.test(items)
       && /data-order-net="client"[^>]*>108\u00a0197 ₽/.test(items) && /data-order-net="carrier"[^>]*>85\u00a0246 ₽/.test(items)
-      && /data-order-margin[^>]*>\+ 17\u00a0213,12 ₽/.test(items) && [...items.matchAll(/>(НДС \d+%|Без НДС)<\/option>/g)].map((m) => m[1]).slice(0, 6).join() === 'НДС 22%,Без НДС,НДС 10%,НДС 7%,НДС 5%,НДС 0%',
+      && /data-order-margin[^>]*>\+ 17\u00a0213,11 ₽/.test(items) && [...items.matchAll(/>(НДС \d+%|Без НДС)<\/option>/g)].map((m) => m[1]).slice(0, 6).join() === 'НДС 22%,Без НДС,НДС 10%,НДС 7%,НДС 5%,НДС 0%',
       items.slice(0, 300));
     check('расшифровки маржи нет (0.14.1) — только итог «Маржа»', !op.html.includes('data-order-calc') && !items.includes('Издержки компании') && !items.includes('Налоговый вычет'));
     const other = op.html.slice(op.html.indexOf('data-order-other'));
@@ -849,15 +850,18 @@ console.log('\n▶ Заявки и клиенты');
       check(`из карточки лида — только заявки клиента («1 из ${ln.length}»), ссылки с ?from=lead`, pg.includes(`1 из ${ln.length}`)
         && (ln.length < 2 || pg.includes(`href="/orders/${ln[1]}?from=lead"`)) && ln.length < nums.length, `${ln.join()} | ${pg}`);
       pp = await page('/leads/' + greb.id, MGR1o);
-      // Маржа: копейки в большую сторону (0.15.5): 124 000 (НДС 22%) / 96 000 (Без НДС) → 4 229,51.
-      r = await action('createOrder', [greb.id, { ...base, clientRate: 124000, carrierRate: 96000, carrierVat: 'NONE' }], { cookie: MGR1o, path: '/orders' });
-      const rm = r.data?.order;
-      const rp = await page(`/orders/${rm?.number}`, MGR1o);
-      const rl = flat((await page('/orders', MGR1o)).html);
-      const rrow = rl.slice(rl.indexOf(`data-order-row="${rm?.number}"`), rl.indexOf('</tr>', rl.indexOf(`data-order-row="${rm?.number}"`)));
-      check('маржа округляется вверх: 4 229,51 ₽ на странице и в списке (0.15.5)',
-        /data-order-margin[^>]*>\+ 4\u00a0229,51 ₽/.test(flat(rp.html)) && /data-order-row-margin[^>]*>4\u00a0229,51 ₽/.test(rrow), rrow.slice(rrow.indexOf('data-order-row-margin'), rrow.indexOf('data-order-row-margin') + 200));
-      if (rm) await action('deleteOrder', [rm.id], { cookie: MGR1o, path: '/orders' });
+      // Маржа как в рабочем реестре (0.15.7): точно, без промежуточных
+      // округлений, одно округление до копеек в конце.
+      for (const [cr, kr, kv, want] of [[124000, 96000, 'NONE', '4\u00a0229,51'], [80000, 67000, 'VAT22', '7\u00a0991,80']]) {
+        r = await action('createOrder', [greb.id, { ...base, clientRate: cr, carrierRate: kr, carrierVat: kv }], { cookie: MGR1o, path: '/orders' });
+        const rm = r.data?.order;
+        const rp = await page(`/orders/${rm?.number}`, MGR1o);
+        const rl = flat((await page('/orders', MGR1o)).html);
+        const rrow = rl.slice(rl.indexOf(`data-order-row="${rm?.number}"`), rl.indexOf('</tr>', rl.indexOf(`data-order-row="${rm?.number}"`)));
+        check(`маржа ${cr} / ${kr} (${kv}) = ${want.replace('\u00a0', ' ')} ₽ на странице и в списке (как в реестре, 0.15.7)`,
+          new RegExp(`data-order-margin[^>]*>\\+ ${want} ₽`).test(flat(rp.html)) && new RegExp(`data-order-row-margin[^>]*>${want} ₽`).test(rrow), rrow.slice(rrow.indexOf('data-order-row-margin'), rrow.indexOf('data-order-row-margin') + 200));
+        if (rm) await action('deleteOrder', [rm.id], { cookie: MGR1o, path: '/orders' });
+      }
       check('пейджер лида по-прежнему на месте', pp.html.includes('data-lead-pager') && pp.html.includes('aria-label="Соседние лиды"'));
     }
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
@@ -1529,7 +1533,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.6', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.6'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.7', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.7'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

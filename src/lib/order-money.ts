@@ -4,16 +4,23 @@
 //   Расходы без налога    = цена перевозчика / (1 + НДС перевозчика)
 //                           (перевозчик «Без НДС» — вычета нет, расход = вся цена)
 //   Прибыль               = выручка без налога − расходы без налога
-//   Маржа                 = 75 % прибыли, копейки — всегда в большую
-//                           сторону (с 0.15.5; если прибыль положительная)
+//   Маржа                 = 75 % прибыли (при убытке — вся прибыль)
 //   Издержки компании     = прибыль − маржа (25 %; при убытке — 0)
 //
-// Пример: 132 000 (НДС 22 %) и 104 000 (НДС 22 %) →
-//   108 196,72 − 85 245,90 = 22 950,82; 75 % = 17 213,115 → маржа 17 213,12 ₽,
-//   издержки 5 737,70. 124 000 (НДС 22 %) и 96 000 (Без НДС) → 5 639,34 →
-//   маржа 4 229,51 ₽ (до 0.15.5 было 4 229,50).
-// «Налог исключён» округляется до копеек обычным способом.
-// Все расчёты — в копейках (целые числа), без ошибок округления.
+// С 0.15.7 маржа и прибыль считаются как в рабочем реестре (Excel): точно,
+// БЕЗ промежуточных округлений, и округляются до копеек один раз в конце
+// (обычным способом: от половины копейки — от нуля, как ОКРУГЛ в Excel).
+// Расчёт — точными дробями в целых числах (BigInt), без ошибок float.
+// Примеры (сверены с реестром):
+//   80 000 и 67 000 (оба НДС 22 %): 13 000 / 1,22 = 10 655,7377… × 75 % =
+//     7 991,8032… → маржа 7 991,80 ₽;
+//   124 000 (НДС 22 %) и 96 000 (Без НДС): 5 639,3442… × 75 % = 4 229,5081…
+//     → 4 229,51 ₽;
+//   132 000 и 104 000 (оба НДС 22 %): 22 950,8196… × 75 % = 17 213,1147… →
+//     17 213,11 ₽.
+// «Налог исключён» (clientNet / carrierNet) показывается округлённым до копеек
+// отдельно; маржу из этих округлённых чисел НЕ считаем — иначе бывает ±1 коп.
+// (0.15.5 округлял маржу вверх — это давало 7 991,81 вместо 7 991,80.)
 
 import { OVERHEAD_RATE, VAT_RATES } from "@/lib/constants";
 import type { VatRate } from "@/lib/types";
@@ -32,6 +39,17 @@ export function vatRate(vat: VatRate | undefined): number {
 
 const kop = (rub: number) => Math.round(rub * 100);
 const rub = (k: number) => k / 100;
+
+/** Ставка в целых процентах (22 % → 22n). */
+const pct = (vat: VatRate | undefined) => BigInt(Math.round(vatRate(vat) * 100));
+
+/** num / den, округлённое до целого; половина — от нуля (как ОКРУГЛ в Excel). den > 0. */
+function roundDiv(num: bigint, den: bigint): number {
+  const neg = num < 0n;
+  const abs = neg ? -num : num;
+  const q = (2n * abs + den) / (2n * den);
+  return Number(neg ? -q : q);
+}
 
 /** Сумма без налога (цена включает налог), до копеек. */
 export function withoutVat(price: number | null, vat: VatRate | undefined): number | null {
@@ -61,9 +79,16 @@ export function orderMoney(o: OrderMoneyInput): OrderMoney | null {
   const carrierTotal = kop(o.carrierRate);
   const clientNet = Math.round(clientTotal / (1 + vatRate(o.clientVat)));
   const carrierNet = Math.round(carrierTotal / (1 + vatRate(o.carrierVat)));
-  const profit = clientNet - carrierNet;
-  // Маржа — копейки в большую сторону (0.15.5); издержки — остаток.
-  const margin = profit > 0 ? Math.ceil(profit * (1 - OVERHEAD_RATE)) : profit;
+  // Точная прибыль в копейках — дробь profitNum / profitDen (0.15.7):
+  // c·100/(100+p₁) − k·100/(100+p₂).
+  const p1 = 100n + pct(o.clientVat);
+  const p2 = 100n + pct(o.carrierVat);
+  const profitNum = 100n * (BigInt(clientTotal) * p2 - BigInt(carrierTotal) * p1);
+  const profitDen = p1 * p2;
+  const profit = roundDiv(profitNum, profitDen);
+  // Маржа = 75 % точной прибыли, одно округление в конце; при убытке — вся прибыль.
+  const share = BigInt(Math.round((1 - OVERHEAD_RATE) * 100));
+  const margin = profitNum > 0n ? roundDiv(profitNum * share, profitDen * 100n) : profit;
   const overhead = profit - margin;
   return {
     clientTotal: rub(clientTotal),
