@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   Minus,
   Plus,
   Printer,
@@ -15,7 +16,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type ViewerImage = { id: string; url: string; fileName: string };
+/** Файл для просмотра: картинка или PDF (0.15.3). */
+export type ViewerImage = { id: string; url: string; fileName: string; kind?: "image" | "pdf" };
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 8;
@@ -26,6 +28,9 @@ const STEP = 1.25;
  * Сверху имя файла и «Скачать», снизу панель: увеличить, по размеру окна,
  * уменьшить, повернуть, печать, скачать. Закрыть — «×», Esc или клик по фону;
  * ←/→ и стрелки по краям — соседние картинки чаттера.
+ * PDF (0.15.3) открываются так же — во фрейме со встроенным просмотрщиком
+ * браузера (листание и масштаб — его средствами); снизу — «Открыть в новой
+ * вкладке», печать и «Скачать».
  */
 export function ImageViewer({
   images,
@@ -39,6 +44,8 @@ export function ImageViewer({
   onClose: () => void;
 }) {
   const img = images[index];
+  const isPdf = img?.kind === "pdf";
+  const pdfFrame = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(1);
   const [rotate, setRotate] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -68,6 +75,7 @@ export function ImageViewer({
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
+      else if (isPdf) return; // масштаб PDF — у просмотрщика браузера
       else if (e.key === "+" || e.key === "=") zoom(STEP);
       else if (e.key === "-") zoom(1 / STEP);
       else if (e.key === "0") fit();
@@ -81,9 +89,19 @@ export function ImageViewer({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose, prev, next, zoom, fit]);
+  }, [onClose, prev, next, zoom, fit, isPdf]);
 
   function print() {
+    if (isPdf) {
+      // PDF печатается из своего фрейма; не вышло — открываем во вкладке.
+      try {
+        pdfFrame.current?.contentWindow?.focus();
+        pdfFrame.current?.contentWindow?.print();
+      } catch {
+        window.open(img.url, "_blank", "noopener");
+      }
+      return;
+    }
     const frame = document.createElement("iframe");
     frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
     document.body.appendChild(frame);
@@ -155,10 +173,22 @@ export function ImageViewer({
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        onWheel={(e) => zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1)}
+        onWheel={(e) => {
+          if (!isPdf) zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+        }}
         data-viewer-backdrop
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {isPdf ? (
+          <iframe
+            key={img.id}
+            ref={pdfFrame}
+            src={img.url}
+            title={img.fileName}
+            className="h-[calc(100%-5rem)] w-[calc(100%-7rem)] max-w-[75rem] rounded-md border-0 bg-white shadow-2xl"
+            data-viewer-pdf
+          />
+        ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
         <img
           key={img.id}
           src={img.url}
@@ -183,6 +213,7 @@ export function ImageViewer({
           )}
           data-viewer-image
         />
+        )}
 
         {count > 1 && (
           <>
@@ -190,8 +221,8 @@ export function ImageViewer({
               type="button"
               onClick={prev}
               className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white/85 hover:bg-black/70 hover:text-white"
-              title="Предыдущая (←)"
-              aria-label="Предыдущая картинка"
+              title="Предыдущий файл (←)"
+              aria-label="Предыдущий файл"
               data-viewer-prev
             >
               <ChevronLeft className="h-6 w-6" />
@@ -200,8 +231,8 @@ export function ImageViewer({
               type="button"
               onClick={next}
               className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white/85 hover:bg-black/70 hover:text-white"
-              title="Следующая (→)"
-              aria-label="Следующая картинка"
+              title="Следующий файл (→)"
+              aria-label="Следующий файл"
               data-viewer-next
             >
               <ChevronRight className="h-6 w-6" />
@@ -214,6 +245,20 @@ export function ImageViewer({
           className="absolute bottom-3 left-1/2 flex -translate-x-1/2 overflow-hidden rounded-lg bg-black/70 shadow-lg"
           data-viewer-toolbar
         >
+          {isPdf ? (
+            <a
+              href={img.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={tool}
+              title="Открыть в новой вкладке"
+              aria-label="Открыть в новой вкладке"
+              data-viewer-open-tab
+            >
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          ) : (
+          <>
           <button type="button" className={tool} onClick={() => zoom(STEP)} title="Увеличить (+)" aria-label="Увеличить">
             <Plus className="h-4 w-4" />
           </button>
@@ -232,6 +277,8 @@ export function ImageViewer({
           >
             <RotateCw className="h-4 w-4" />
           </button>
+          </>
+          )}
           <button type="button" className={tool} onClick={print} title="Печать" aria-label="Печать">
             <Printer className="h-4 w-4" />
           </button>

@@ -154,6 +154,16 @@ function createdAtFrom(value: unknown, keepTimeOf: Date): Date | null {
   return new Date(Date.parse(`${key}${mskTime}`) - MSK_OFFSET_MS);
 }
 
+/** Следующий свободный номер заявки (занятые вручную номера пропускаются). */
+async function nextOrderNumber(tx: Tx): Promise<number> {
+  for (;;) {
+    const [row] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT nextval(pg_get_serial_sequence('"Order"', 'number'))::int AS n`;
+    const taken = await tx.order.findUnique({ where: { number: row.n }, select: { id: true } });
+    if (!taken) return row.n;
+  }
+}
+
 function parseOrderInput(input: OrderInput): OrderData {
   if (!input || typeof input !== "object") throw new InputError("Пустые данные заявки");
   if (!isOrderStatus(input.status)) throw new InputError("Некорректный статус");
@@ -374,13 +384,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
   try {
     created = await prisma.$transaction(async (tx) => {
       // Номер не указан — следующий по порядку, пропуская занятые вручную.
-      let n = number;
-      while (n === null) {
-        const [row] = await tx.$queryRaw<{ n: number }[]>`
-          SELECT nextval(pg_get_serial_sequence('"Order"', 'number'))::int AS n`;
-        const taken = await tx.order.findUnique({ where: { number: row.n }, select: { id: true } });
-        if (!taken) n = row.n;
-      }
+      const n = number ?? (await nextOrderNumber(tx));
       const order = await tx.order.create({
         data: {
           ...data,
@@ -541,6 +545,76 @@ export async function setOrderCreatedAt(id: string, day: string): Promise<OrderR
   }
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
+}
+
+/**
+ * Копия заявки (0.15.3, кнопка «Копировать заявку» на странице заявки):
+ * тот же клиент, все поля и точки маршрута; новый номер — следующий по
+ * порядку, дата создания — сейчас, статус «Новая». Чаттер и файлы не
+ * копируются, в чаттеры ничего не пишется.
+ */
+export async function copyOrder(id: string): Promise<OrderResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+
+  const own = await loadOwnOrder(session, id);
+  if (typeof own === "string") return { ok: false, error: own };
+  const src = await prisma.order.findUnique({
+    where: { id: own.id },
+    include: { stops: { orderBy: [{ kind: "asc" }, { position: "asc" }, { id: "asc" }] } },
+  });
+  if (!src) return { ok: false, error: ORDER_GONE };
+
+  let created: { id: string };
+  try {
+    created = await prisma.$transaction(async (tx) =>
+      tx.order.create({
+        data: {
+          number: await nextOrderNumber(tx),
+          status: "NEW",
+          leadId: src.leadId,
+          createdById: session.userId,
+          loadingDate: src.loadingDate,
+          unloadingDate: src.unloadingDate,
+          cargo: src.cargo,
+          weightTons: src.weightTons,
+          volumeM3: src.volumeM3,
+          vehicleType: src.vehicleType,
+          clientRate: src.clientRate,
+          carrierRate: src.carrierRate,
+          clientVat: src.clientVat,
+          carrierVat: src.carrierVat,
+          carrierName: src.carrierName,
+          carrierInn: src.carrierInn,
+          carrierContact: src.carrierContact,
+          hasTrailer: src.hasTrailer,
+          trailerPlate: src.trailerPlate,
+          driverName: src.driverName,
+          driverPhone: src.driverPhone,
+          vehiclePlate: src.vehiclePlate,
+          comment: src.comment,
+          stops: {
+            create: src.stops.map((s) => ({
+              kind: s.kind,
+              position: s.position,
+              city: s.city,
+              street: s.street,
+              contact: s.contact,
+            })),
+          },
+        },
+        select: { id: true },
+      }),
+    );
+  } catch (e) {
+    // Лид удалили, пока копировали.
+    if (isForeignKeyViolation(e)) return { ok: false, error: "Лид не найден — возможно, его удалили" };
+    if (isUniqueViolation(e)) return { ok: false, error: "Не удалось присвоить номер — попробуйте ещё раз" };
+    throw e;
+  }
+
+  revalidate(own.leadId);
+  return { ok: true, order: await loadDTO(created.id) };
 }
 
 export async function deleteOrder(id: string): Promise<SimpleResult> {

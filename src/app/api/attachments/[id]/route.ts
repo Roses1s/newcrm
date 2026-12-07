@@ -64,9 +64,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(att.fileName)}`,
       "X-Content-Type-Options": "nosniff",
       // Встроенный просмотрщик PDF не работает в песочнице — для остального она включена.
+      // Встроить файл во фрейм можно только на страницах CRM (просмотрщик, 0.15.3).
       ...(type === "application/pdf"
-        ? {}
-        : { "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }),
+        ? { "Content-Security-Policy": "frame-ancestors 'self'" }
+        : { "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'" }),
       // Не кэшируем: после потери доступа (лид передан другому менеджеру,
       // файл удалён) браузер не должен открывать файл из своего кэша.
       "Cache-Control": "private, no-store",

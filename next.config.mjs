@@ -27,7 +27,13 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // Файлы чаттера (PDF) открываются в просмотрщике CRM во фрейме (0.15.3) —
+      // только на своих страницах; чужие сайты встроить их по-прежнему не могут.
+      // Более позднее правило с тем же заголовком заменяет «DENY».
+      { source: "/api/attachments/:id", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
   },
 };
 

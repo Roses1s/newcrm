@@ -48,7 +48,7 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
-  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt'];
+  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt', 'copyOrder'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -581,6 +581,29 @@ console.log('\n▶ Заявки и клиенты');
     check('просмотрщик закрыт до клика', !html.includes('data-image-viewer'));
     await action('deleteFeedItem', [greb.id, 'note', o.data?.item?.id, created.id], { cookie: MGR1o, path: `/orders/${num}` });
 
+    // PDF открывается в том же просмотрщике (0.15.3): во фрейме, только на страницах CRM.
+    {
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+      const fdp = new FormData();
+      fdp.append('file', new Blob([pdf], { type: 'application/pdf' }), 'Договор.pdf');
+      fdp.append('orderId', created.id);
+      const upp = await (await fetch(`${BASE}/api/leads/${greb.id}/attachments`, { method: 'POST', body: fdp, headers: { Cookie: MGR1o } })).json();
+      const pc = await action('addComment', [greb.id, 'Договор', [upp.attachment?.id], created.id], { cookie: MGR1o, path: `/orders/${num}` });
+      op = await page(`/orders/${num}`, MGR1o);
+      const ph = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
+      const ptile = ph.slice(ph.lastIndexOf('<a', ph.indexOf('data-pdf-tile')), ph.indexOf('data-pdf-tile') + 40);
+      check('PDF в чаттере — плитка просмотрщика (0.15.3)', pc.data?.ok === true && ptile.includes(`/api/attachments/${upp.attachment?.id}`) && ptile.includes('cursor-zoom-in'), ptile || JSON.stringify(upp));
+      const fr = await fetch(`${BASE}/api/attachments/${upp.attachment?.id}`, { headers: { Cookie: MGR1o } });
+      check('PDF отдаётся для фрейма: inline, SAMEORIGIN, frame-ancestors self',
+        fr.status === 200 && fr.headers.get('content-type') === 'application/pdf' && (fr.headers.get('content-disposition') ?? '').startsWith('inline')
+          && fr.headers.get('x-frame-options') === 'SAMEORIGIN' && (fr.headers.get('content-security-policy') ?? '').includes("frame-ancestors 'self'"),
+        `${fr.status} ${fr.headers.get('content-type')} ${fr.headers.get('x-frame-options')} ${fr.headers.get('content-security-policy')}`);
+      const fr2 = await fetch(`${BASE}/api/attachments/${upp.attachment?.id}`, { headers: { Cookie: MGR2o } });
+      check('чужой менеджер PDF не видит', fr2.status === 404, fr2.status);
+      check('страницы CRM по-прежнему нельзя встроить (DENY)', op.headers?.get?.('x-frame-options') === 'DENY' || (await fetch(`${BASE}/orders/${num}`, { headers: { Cookie: MGR1o } })).headers.get('x-frame-options') === 'DENY');
+      await action('deleteFeedItem', [greb.id, 'note', pc.data?.item?.id, created.id], { cookie: MGR1o, path: `/orders/${num}` });
+    }
+
     console.log('\n▶ Аватар компании (0.14.2)');
     const logoForm = (blob, name) => { const f = new FormData(); f.append('file', blob, name); return f; };
     const postLogo = (cookie, blob, name = 'logo.png') => fetch(`${BASE}/api/leads/${greb.id}/logo`, { method: 'POST', body: logoForm(blob, name), headers: { Cookie: cookie } });
@@ -744,6 +767,40 @@ console.log('\n▶ Заявки и клиенты');
       const row = at < 0 ? '' : flat.slice(at, flat.indexOf('</tr>', at));
       check('список: «Дата создания» — новая дата', row.includes(ru(daysAgo(3))), row.slice(0, 400));
       if (dated) await action('deleteOrder', [dated.id], { cookie: MGR1o, path: '/orders' });
+    }
+
+    // Копия заявки (0.15.3): все поля и точки, новый номер, «Новая», сегодня, без чаттера.
+    {
+      await action('updateOrder', [manual.id, { cargo: 'Плитка', weightTons: 12.5, volumeM3: 40, vehicleType: 'Тент', clientRate: 132000, carrierRate: 104000, carrierVat: 'NONE', driverName: 'Иван', driverPhone: '+7 900 111-22-33', vehiclePlate: 'А001АА 77', hasTrailer: true, trailerPlate: 'АВ 1234 77', comment: 'Хрупкое', loadingDate: '2026-12-10', unloadingDate: '2026-12-11' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      await action('setOrderStatus', [manual.id, 'LOADED'], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      const src = (await action('addOrderStop', [manual.id, 'UNLOADING'], { cookie: MGR1o, path: `/orders/${manual.number}` })).data?.order;
+      const extra = src?.unloadingStops?.[1];
+      if (extra) await action('updateOrderStop', [extra.id, { city: 'Ясногорск', street: 'Лесная 3', contact: 'Анна' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      const before = (await action('updateOrder', [manual.id, {}], { cookie: MGR1o, path: `/orders/${manual.number}` })).data?.order;
+      const leadEvents0 = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [greb.id])).rows[0].count);
+      const maxBefore = Number((await db.query('select max(number) m from "Order"')).rows[0].m);
+      r = await action('copyOrder', [manual.id], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      const copy = r.data?.order;
+      const pick = (o) => o && JSON.stringify({
+        f: ['cargo', 'weightTons', 'volumeM3', 'vehicleType', 'clientRate', 'carrierRate', 'clientVat', 'carrierVat', 'carrierName', 'carrierInn', 'carrierContact', 'hasTrailer', 'trailerPlate', 'driverName', 'driverPhone', 'vehiclePlate', 'comment', 'loadingDate', 'unloadingDate'].map((k) => o[k]),
+        l: o.loadingStops.map((x) => [x.city, x.street, x.contact]),
+        u: o.unloadingStops.map((x) => [x.city, x.street, x.contact]),
+        c: o.client.id,
+      });
+      check('копия заявки: новый номер, «Новая», сегодня (0.15.3)', r.data?.ok === true && copy.id !== manual.id && copy.number > maxBefore && copy.status === 'NEW'
+        && new Date(copy.createdAt).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }), JSON.stringify(r.data?.order ? { n: copy.number, s: copy.status, c: copy.createdAt } : r.data));
+      check('копия: все поля, точки маршрута по порядку и клиент совпадают', before && copy && pick(copy) === pick(before) && copy.unloadingStops.length === 2, `${pick(before)}\n${pick(copy)}`);
+      const copyEvents = Number((await db.query('select (select count(*) from "LeadEvent" where "orderId"=$1) + (select count(*) from "Comment" where "orderId"=$1) + (select count(*) from "Attachment" where "orderId"=$1) n', [copy?.id])).rows[0].n);
+      const leadEvents1 = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [greb.id])).rows[0].count);
+      check('копия: чаттер и файлы не копируются, в чаттеры ничего не пишется', copyEvents === 0 && leadEvents1 === leadEvents0, `${copyEvents} ${leadEvents0}→${leadEvents1}`);
+      check('исходная заявка не изменилась', pick((await action('updateOrder', [manual.id, {}], { cookie: MGR1o, path: `/orders/${manual.number}` })).data?.order) === pick(before));
+      r = await action('copyOrder', [manual.id], { cookie: MGR2o, path: `/orders/${manual.number}` });
+      check('чужой менеджер не копирует заявку', r.data?.error === 'Нет доступа к этой заявке', JSON.stringify(r.data));
+      r = await action('copyOrder', ['nope'], { cookie: MGR1o, path: '/orders' });
+      check('копия несуществующей заявки — ошибка', r.data?.error === 'Заявка не найдена', JSON.stringify(r.data));
+      const pgc = await page(`/orders/${manual.number}`, MGR1o);
+      check('кнопка «Копировать заявку» слева от статусов', pgc.html.includes('data-order-copy') && pgc.html.indexOf('data-order-copy') < pgc.html.indexOf('data-order-status-strip') && pgc.html.includes('Копировать заявку'));
+      if (copy) await action('deleteOrder', [copy.id], { cookie: MGR1o, path: '/orders' });
     }
     for (const x of [manual, auto]) await action('deleteOrder', [x.id], { cookie: MGR1o, path: '/orders' });
     const orphan = Number((await db.query(`select count(*) from "OrderStop" where "orderId" = any($1)`, [[manual.id, auto.id]])).rows[0].count);
@@ -1414,7 +1471,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.2'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.3'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

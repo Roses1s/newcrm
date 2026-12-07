@@ -8,6 +8,7 @@ import { getLeadFeed } from "@/lib/lead-feed";
 import { getCitySuggestions } from "@/lib/orders-data";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
+  OrderCopyButton,
   OrderCreatedDate,
   OrderHeaderActions,
   OrderInfoCards,
@@ -95,7 +96,7 @@ export default async function OrderPage({
       <div className="lead-layout">
         <div className="lead-main flex min-w-0 flex-col">
           <div className="lead-stagebar pb-4">
-            <OrderStatusStrip orderId={order.id} status={order.status} />
+            <OrderStatusStrip orderId={order.id} status={order.status} leading={<OrderCopyButton orderId={order.id} />} />
           </div>
           <OrderInfoCards order={order} cities={cities} />
         </div>

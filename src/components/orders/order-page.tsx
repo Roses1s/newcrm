@@ -7,7 +7,7 @@
 
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, Copy, Loader2, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -19,6 +19,7 @@ import {
 import { SaveIndicator } from "@/components/leads/lead-header-actions";
 import {
   addOrderStop,
+  copyOrder,
   deleteOrder,
   deleteOrderStop,
   setOrderCreatedAt,
@@ -59,8 +60,58 @@ const INPUT =
 // Полоса статусов
 // ---------------------------------------------------------------------------
 
+/**
+ * «Копировать заявку» (0.15.3) — слева от статусов, как «Создать заявку» у
+ * этапов лида. Копия (все поля и точки, новый номер, статус «Новая», дата —
+ * сегодня) сразу открывается своей страницей.
+ */
+export function OrderCopyButton({ orderId }: { orderId: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function copy() {
+    if (pending) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await safe(copyOrder)(orderId);
+      if (!res.ok || !("order" in res) || !res.order) {
+        setError(("error" in res && res.error) || "Не удалось скопировать заявку");
+        return;
+      }
+      router.push(`/orders/${res.order.number}`);
+    });
+  }
+
+  return (
+    <div className="flex shrink-0 flex-col gap-1">
+      <button
+        type="button"
+        onClick={copy}
+        disabled={pending}
+        data-order-copy
+        title="Создать копию этой заявки с новым номером"
+        className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-full bg-grad px-4 text-[0.8125rem] font-semibold text-white shadow-accent transition-[filter,transform] hover:brightness-105 active:translate-y-px disabled:cursor-wait disabled:opacity-80"
+      >
+        {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" strokeWidth={2} />}
+        Копировать заявку
+      </button>
+      {error && <p className="px-2 text-xs font-medium text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 /** Статусы заявки пилюлями (как этапы лида); клик — сменить статус. */
-export function OrderStatusStrip({ orderId, status }: { orderId: string; status: OrderStatus }) {
+export function OrderStatusStrip({
+  orderId,
+  status,
+  leading,
+}: {
+  orderId: string;
+  status: OrderStatus;
+  /** Слева от полосы (кнопка «Копировать заявку»). */
+  leading?: React.ReactNode;
+}) {
   const router = useRouter();
   const [current, setCurrent] = useState(status);
   const [error, setError] = useState<string | null>(null);
@@ -87,11 +138,13 @@ export function OrderStatusStrip({ orderId, status }: { orderId: string; status:
   const index = ORDER_STATUSES.findIndex((s) => s.value === current);
   return (
     <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+      {leading}
       <div
         role="group"
         aria-label="Статус заявки"
         data-order-status-strip
-        className="flex min-w-0 items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
+        className="flex min-w-0 flex-1 items-center gap-[0.1875rem] overflow-x-auto rounded-full border bg-card p-1 shadow-xs"
       >
         {ORDER_STATUSES.map((s, i) => {
           const active = s.value === current;
@@ -120,6 +173,7 @@ export function OrderStatusStrip({ orderId, status }: { orderId: string; status:
             </button>
           );
         })}
+      </div>
       </div>
       {error && <p className="px-2 text-sm font-medium text-destructive">{error}</p>}
     </div>

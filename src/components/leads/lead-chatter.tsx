@@ -78,6 +78,10 @@ function isImage(a: AttachmentDTO): boolean {
   return /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
 }
 
+function isPdf(a: AttachmentDTO): boolean {
+  return a.mimeType === "application/pdf";
+}
+
 function matches(item: FeedItem, q: string): boolean {
   const parts: (string | null)[] = [item.author.name];
   if (item.kind === "note") {
@@ -212,12 +216,19 @@ export function LeadChatter({
     );
   }, [items, query, onlyFiles]);
 
-  // Картинки ленты в порядке показа — для просмотра со стрелками ← →.
+  // Картинки и PDF ленты в порядке показа — для просмотра со стрелками ← →.
   const images = useMemo<ViewerImage[]>(
     () =>
       visible.flatMap((it) =>
         it.kind === "note"
-          ? it.attachments.filter(isImage).map((a) => ({ id: a.id, url: `/api/attachments/${a.id}`, fileName: a.fileName }))
+          ? it.attachments
+              .filter((a) => isImage(a) || isPdf(a))
+              .map((a) => ({
+                id: a.id,
+                url: `/api/attachments/${a.id}`,
+                fileName: a.fileName,
+                kind: isPdf(a) ? ("pdf" as const) : ("image" as const),
+              }))
           : [],
       ),
     [visible],
@@ -736,8 +747,16 @@ function AttachmentTile({ a, onOpen }: { a: AttachmentDTO; onOpen: (id: string) 
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="min-w-0 hover:underline"
+        onClick={(e) => {
+          // PDF — в просмотрщике поверх страницы, как картинки (0.15.3);
+          // Ctrl/⌘/средняя кнопка — в новой вкладке.
+          if (!isPdf(a) || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpen(a.id);
+        }}
+        className={cn("min-w-0 hover:underline", isPdf(a) && "cursor-zoom-in")}
         title={a.fileName}
+        data-pdf-tile={isPdf(a) || undefined}
       >
         <div className="max-w-[14rem] truncate font-medium">{a.fileName}</div>
         <div className="text-xs text-muted-foreground">{formatSize(a.size)}</div>
