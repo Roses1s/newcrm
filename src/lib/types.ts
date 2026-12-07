@@ -185,6 +185,8 @@ export interface OrderDTO {
   carrierName: string | null;
   carrierInn: string | null;
   carrierContact: string | null;
+  /** E-mail перевозчика (0.15.4). */
+  carrierEmail: string | null;
   hasTrailer: boolean;
   trailerPlate: string | null;
   driverName: string | null;
@@ -251,6 +253,8 @@ export interface OrderInput {
   carrierName: string | null;
   carrierInn?: string | null;
   carrierContact?: string | null;
+  /** 0.15.4. Не передано — не меняется; пусто — очистить. */
+  carrierEmail?: string | null;
   /** 0.14.1. Не передано — не меняется. */
   hasTrailer?: boolean;
   trailerPlate?: string | null;

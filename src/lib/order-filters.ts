@@ -57,6 +57,7 @@ export function createOrderMatcher(
       o.carrierName,
       o.carrierInn,
       o.carrierContact,
+      o.carrierEmail,
       o.driverName,
       o.driverPhone,
       o.vehiclePlate,

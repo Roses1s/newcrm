@@ -285,6 +285,7 @@ model Order {
   carrierName    String? // Перевозчик
   carrierInn     String? // ИНН перевозчика (с 0.14)
   carrierContact String? // Контакт перевозчика: имя, телефон (с 0.14)
+  carrierEmail   String? // E-mail перевозчика (с 0.15.4)
   hasTrailer     Boolean @default(false) // Есть прицеп (с 0.14.1)
   trailerPlate   String? // Номер прицепа
   driverName   String? // Водитель

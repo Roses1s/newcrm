@@ -77,6 +77,7 @@ function OrderFormInner({
   const [carrierName, setCarrierName] = useState("");
   const [carrierInn, setCarrierInn] = useState("");
   const [carrierContact, setCarrierContact] = useState("");
+  const [carrierEmail, setCarrierEmail] = useState("");
 
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -107,6 +108,12 @@ function OrderFormInner({
       return;
     }
 
+    const email = carrierEmail.trim().toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Некорректный e-mail перевозчика");
+      return;
+    }
+
     if (!loading.city.trim()) {
       setError("Укажите город загрузки");
       return;
@@ -133,6 +140,7 @@ function OrderFormInner({
       carrierName,
       carrierInn: inn || null,
       carrierContact,
+      carrierEmail: email || null,
       driverName: null,
       driverPhone: null,
       vehiclePlate: null,
@@ -240,6 +248,17 @@ function OrderFormInner({
               onChange={(e) => setCarrierContact(e.target.value)}
               maxLength={300}
               placeholder="Имя, телефон"
+            />
+          </Field>
+          <Field label="E-mail перевозчика" className="sm:col-span-2">
+            <Input
+              type="email"
+              inputMode="email"
+              value={carrierEmail}
+              onChange={(e) => setCarrierEmail(e.target.value)}
+              maxLength={254}
+              placeholder="mail@company.ru"
+              aria-label="E-mail перевозчика"
             />
           </Field>
         </Section>

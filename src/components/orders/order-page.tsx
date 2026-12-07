@@ -655,6 +655,7 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
         <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
         <TextRow {...common} field="carrierInn" label="ИНН перевозчика" inputMode="decimal" mono placeholder="10 или 12 цифр" />
         <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
+        <TextRow {...common} field="carrierEmail" label="E-mail перевозчика" type="email" inputMode="email" placeholder="mail@company.ru" />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
         <TextRow {...common} field="driverPhone" label="Телефон водителя" type="tel" inputMode="tel" mono placeholder="+7 900 000-00-00" />
         <TextRow {...common} field="vehiclePlate" label="Госномер" mono placeholder="А123ВС 777" />
@@ -754,9 +755,9 @@ function TextRow({
   label: string;
   onSave: (field: Field, value: string) => void;
   error: FieldError;
-  type?: "text" | "tel" | "date";
+  type?: "text" | "tel" | "date" | "email";
   mono?: boolean;
-  inputMode?: "decimal" | "tel" | "text";
+  inputMode?: "decimal" | "tel" | "text" | "email";
   placeholder?: string;
   multiline?: boolean;
 }) {
@@ -802,9 +803,9 @@ function CommitInput({
   resetKey?: unknown;
   label: string;
   invalid?: boolean;
-  type?: "text" | "tel" | "date";
+  type?: "text" | "tel" | "date" | "email";
   mono?: boolean;
-  inputMode?: "decimal" | "tel" | "text";
+  inputMode?: "decimal" | "tel" | "text" | "email";
   placeholder?: string;
   multiline?: boolean;
   maxLength: number;

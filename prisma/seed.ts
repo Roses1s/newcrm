@@ -284,6 +284,7 @@ async function main() {
       carrierName: "ООО «Магистраль»",
       carrierInn: "7701234567",
       carrierContact: "Олег, +7 (916) 555-12-34",
+      carrierEmail: "petrov.trans@mail.ru",
       driverName: "Игорь Смирнов",
       driverPhone: "+7 (903) 222-33-44",
       vehiclePlate: "М456КР 750",

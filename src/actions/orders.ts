@@ -52,6 +52,7 @@ type OrderData = {
   carrierName: string | null;
   carrierInn?: string | null;
   carrierContact?: string | null;
+  carrierEmail?: string | null;
   hasTrailer?: boolean;
   trailerPlate?: string | null;
   driverName: string | null;
@@ -98,6 +99,16 @@ function inn(value: unknown): string | null | undefined {
   const d = clean.replace(/\s/g, "");
   if (!/^(\d{10}|\d{12})$/.test(d)) throw new InputError("ИНН перевозчика — 10 или 12 цифр");
   return d;
+}
+
+/** E-mail перевозчика (0.15.4): не передан — undefined, пусто — null; в нижнем регистре. */
+function carrierEmail(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  const clean = text(value, "E-mail перевозчика", 254);
+  if (clean === null) return null;
+  const email = clean.toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new InputError("Некорректный e-mail перевозчика");
+  return email;
 }
 
 /** Прицеп: отметка «Есть прицеп» и номер прицепа (не переданы — не меняются). */
@@ -189,6 +200,7 @@ function parseOrderInput(input: OrderInput): OrderData {
     carrierName: text(input.carrierName, "Перевозчик"),
     carrierInn: inn(input.carrierInn),
     carrierContact: input.carrierContact === undefined ? undefined : text(input.carrierContact, "Контакт перевозчика"),
+    carrierEmail: carrierEmail(input.carrierEmail),
     ...trailer(input.hasTrailer, input.trailerPlate),
     driverName: text(input.driverName, "Водитель"),
     driverPhone: text(input.driverPhone, "Телефон водителя", 50),
@@ -247,6 +259,7 @@ const PATCH_FIELDS: { [K in keyof OrderPatch]-?: (v: unknown) => unknown } = {
   carrierName: (v) => text(v, "Перевозчик"),
   carrierInn: (v) => inn(v),
   carrierContact: (v) => text(v, "Контакт перевозчика"),
+  carrierEmail: (v) => carrierEmail(v),
   hasTrailer: (v) => {
     if (typeof v !== "boolean") throw new InputError("Некорректное поле «Прицеп»");
     return v;
@@ -587,6 +600,7 @@ export async function copyOrder(id: string): Promise<OrderResult> {
           carrierName: src.carrierName,
           carrierInn: src.carrierInn,
           carrierContact: src.carrierContact,
+          carrierEmail: src.carrierEmail,
           hasTrailer: src.hasTrailer,
           trailerPlate: src.trailerPlate,
           driverName: src.driverName,

@@ -717,6 +717,24 @@ console.log('\n▶ Заявки и клиенты');
     check('страница заявки: ИНН и контакт перевозчика', /aria-label="ИНН перевозчика"[^>]*value="7701234567"/.test(op.html) && /aria-label="Контакт перевозчика"[^>]*value="Олег, \+7 900 000-00-01"/.test(op.html));
     o = await action('updateOrder', [manual.id, { carrierInn: '' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
     check('ИНН перевозчика можно очистить', o.data?.ok === true && o.data.order.carrierInn === null, JSON.stringify(o.data?.order?.carrierInn));
+    // E-mail перевозчика (0.15.4).
+    {
+      r = await action('createOrder', [greb.id, { ...base, carrierEmail: '  Info@Perevoz.RU ' }], { cookie: MGR1o, path: '/orders' });
+      const em = r.data?.order;
+      check('E-mail перевозчика при создании (в нижнем регистре) (0.15.4)', r.data?.ok === true && em.carrierEmail === 'info@perevoz.ru', JSON.stringify(r.data?.order?.carrierEmail ?? r.data));
+      r = await action('createOrder', [greb.id, { ...base, carrierEmail: 'не почта' }], { cookie: MGR1o, path: '/orders' });
+      check('некорректный e-mail перевозчика при создании — ошибка', r.data?.error === 'Некорректный e-mail перевозчика', JSON.stringify(r.data));
+      r = await action('updateOrder', [em.id, { carrierEmail: 'a@b' }], { cookie: MGR1o, path: `/orders/${em.number}` });
+      check('некорректный e-mail перевозчика при правке — ошибка', r.data?.error === 'Некорректный e-mail перевозчика', JSON.stringify(r.data));
+      r = await action('updateOrder', [em.id, { carrierEmail: 'Logist@Carrier.ru' }], { cookie: MGR1o, path: `/orders/${em.number}` });
+      check('E-mail перевозчика меняется на странице заявки', r.data?.ok === true && r.data.order.carrierEmail === 'logist@carrier.ru', JSON.stringify(r.data?.order?.carrierEmail ?? r.data));
+      const pe = await page(`/orders/${em.number}`, MGR1o);
+      const ex = pe.html.slice(pe.html.indexOf('data-order-section="Исполнитель"'));
+      check('строка «E-mail перевозчика» в «Исполнителе» под контактом', /aria-label="E-mail перевозчика"[^>]*value="logist@carrier.ru"/.test(ex) && ex.indexOf('data-row="E-mail перевозчика"') > ex.indexOf('data-row="Контакт перевозчика"'), ex.slice(0, 300));
+      r = await action('updateOrder', [em.id, { carrierEmail: '' }], { cookie: MGR1o, path: `/orders/${em.number}` });
+      check('E-mail перевозчика можно очистить', r.data?.ok === true && r.data.order.carrierEmail === null, JSON.stringify(r.data?.order?.carrierEmail ?? r.data));
+      await action('deleteOrder', [em.id], { cookie: MGR1o, path: '/orders' });
+    }
 
     // Дата создания заявки (0.15.1): при создании и на странице заявки.
     {
@@ -771,7 +789,7 @@ console.log('\n▶ Заявки и клиенты');
 
     // Копия заявки (0.15.3): все поля и точки, новый номер, «Новая», сегодня, без чаттера.
     {
-      await action('updateOrder', [manual.id, { cargo: 'Плитка', weightTons: 12.5, volumeM3: 40, vehicleType: 'Тент', clientRate: 132000, carrierRate: 104000, carrierVat: 'NONE', driverName: 'Иван', driverPhone: '+7 900 111-22-33', vehiclePlate: 'А001АА 77', hasTrailer: true, trailerPlate: 'АВ 1234 77', comment: 'Хрупкое', loadingDate: '2026-12-10', unloadingDate: '2026-12-11' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
+      await action('updateOrder', [manual.id, { carrierEmail: 'oleg@perevoz.ru', cargo: 'Плитка', weightTons: 12.5, volumeM3: 40, vehicleType: 'Тент', clientRate: 132000, carrierRate: 104000, carrierVat: 'NONE', driverName: 'Иван', driverPhone: '+7 900 111-22-33', vehiclePlate: 'А001АА 77', hasTrailer: true, trailerPlate: 'АВ 1234 77', comment: 'Хрупкое', loadingDate: '2026-12-10', unloadingDate: '2026-12-11' }], { cookie: MGR1o, path: `/orders/${manual.number}` });
       await action('setOrderStatus', [manual.id, 'LOADED'], { cookie: MGR1o, path: `/orders/${manual.number}` });
       const src = (await action('addOrderStop', [manual.id, 'UNLOADING'], { cookie: MGR1o, path: `/orders/${manual.number}` })).data?.order;
       const extra = src?.unloadingStops?.[1];
@@ -782,7 +800,7 @@ console.log('\n▶ Заявки и клиенты');
       r = await action('copyOrder', [manual.id], { cookie: MGR1o, path: `/orders/${manual.number}` });
       const copy = r.data?.order;
       const pick = (o) => o && JSON.stringify({
-        f: ['cargo', 'weightTons', 'volumeM3', 'vehicleType', 'clientRate', 'carrierRate', 'clientVat', 'carrierVat', 'carrierName', 'carrierInn', 'carrierContact', 'hasTrailer', 'trailerPlate', 'driverName', 'driverPhone', 'vehiclePlate', 'comment', 'loadingDate', 'unloadingDate'].map((k) => o[k]),
+        f: ['cargo', 'weightTons', 'volumeM3', 'vehicleType', 'clientRate', 'carrierRate', 'clientVat', 'carrierVat', 'carrierName', 'carrierInn', 'carrierContact', 'carrierEmail', 'hasTrailer', 'trailerPlate', 'driverName', 'driverPhone', 'vehiclePlate', 'comment', 'loadingDate', 'unloadingDate'].map((k) => o[k]),
         l: o.loadingStops.map((x) => [x.city, x.street, x.contact]),
         u: o.unloadingStops.map((x) => [x.city, x.street, x.contact]),
         c: o.client.id,
@@ -1471,7 +1489,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.3'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.15.4', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.15.4'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
