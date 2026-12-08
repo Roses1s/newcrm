@@ -35,4 +35,23 @@ export default defineConfig({
 });
 CFG
 cp "$SB_SCRIPTS/start-pg.mjs" "$SB_SCRIPTS/q.mjs" "$CRM_SANDBOX/"
+
+# 3) Зависимости самого репозитория — для tsc и unit-тестов (node_modules не
+#    сохраняется между сессиями). Без `prisma generate` tsc падает на типах Prisma;
+#    движки скачать нельзя, поэтому генерация — с пустыми «движками».
+cd "$REPO"
+LOCK_SUM="$(sha256sum package-lock.json | cut -c1-64)"
+if [ ! -d node_modules ] || [ "$(cat "$CRM_SANDBOX/repo-lock-sum" 2>/dev/null)" != "$LOCK_SUM" ]; then
+  echo "==> npm ci в репозитории (для tsc и unit-тестов)"
+  npm ci --no-audit --no-fund --silent
+  echo "$LOCK_SUM" > "$CRM_SANDBOX/repo-lock-sum"
+fi
+# После npm ci там лежит заглушка без schema.prisma; заново — и при изменении схемы.
+SCHEMA_SUM="$(sha256sum prisma/schema.prisma | cut -c1-64)"
+if [ ! -f node_modules/.prisma/client/schema.prisma ] || [ "$(cat "$CRM_SANDBOX/repo-schema-sum" 2>/dev/null)" != "$SCHEMA_SUM" ]; then
+  echo "==> prisma generate в репозитории"
+  env $FAKE_ENGINES npx prisma generate > "$CRM_SANDBOX/repo-generate.log" 2>&1 \
+    || { tail -20 "$CRM_SANDBOX/repo-generate.log"; exit 1; }
+  echo "$SCHEMA_SUM" > "$CRM_SANDBOX/repo-schema-sum"
+fi
 echo "setup-ok: $CRM_SANDBOX"

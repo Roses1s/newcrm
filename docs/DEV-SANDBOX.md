@@ -13,7 +13,7 @@
 
 | Шаг | Команда | Как запускать | Время | Признак успеха |
 |---|---|---|---|---|
-| 1 | `bash scripts/sandbox/setup.sh` | bash | ~20 с | `setup-ok` |
+| 1 | `bash scripts/sandbox/setup.sh` | bash, таймаут 600 | ~40 с в новой сессии, повторно ~1 с | `setup-ok` |
 | 2 | `bash scripts/sandbox/pg.sh` | **start_process** (долгий процесс) | ~2 с | `PG READY on 5433` |
 | 3 | `bash scripts/sandbox/build.sh` | bash, таймаут 1200 | ~65 с (с `npm ci` дольше) | `build-ok` |
 | 4 | `bash scripts/sandbox/reset-db.sh` | bash | ~24 с | `reset-ok` |
@@ -39,6 +39,10 @@
   - `embedded-postgres`, `pg` и `@prisma/adapter-pg@5.22.0`;
   - в подпапку `push/` — Prisma 6 (нужна только для `migrate diff`);
   - пустые «движки» в `fake/`.
+
+  Кроме того, в самом репозитории он запускает `npm ci` (если нет
+  `node_modules` или изменился `package-lock.json`) и `prisma generate` (если
+  изменилась схема). Без этого `tsc` падает на типах Prisma.
 
   Повторный запуск безопасен.
 - `pg.sh` → `start-pg.mjs` — встроенный Postgres 19. Данные лежат в

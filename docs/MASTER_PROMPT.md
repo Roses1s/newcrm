@@ -22,25 +22,28 @@
   git fetch origin '+refs/heads/arena/*:refs/remotes/origin/arena/*'
   git for-each-ref --sort=-committerdate refs/remotes/origin/arena --format='%(refname:short) %(committerdate:short) %(subject)' | head -5
 Ветка с кодом — та, что указана выше. Если по дате свежее другая ветка arena/*,
-в которой есть AGENTS.md, сообщи об этом в отчёте (шаг 5) и спроси, какую брать.
-Затем:
+в которой есть AGENTS.md, ничего не подтягивай: сразу дай отчёт (шаг 6) и
+спроси, какую ветку брать. Иначе:
   git merge --ff-only origin/<ветка с кодом>
   git push origin <текущая ветка>
 Если ff-only не проходит, остановись и опиши ситуацию. Не делай merge с
 конфликтами, rebase или force.
 
-ШАГ 2. Прочитай по порядку: AGENTS.md → docs/STATUS.md → docs/HANDOVER.md →
+ШАГ 2. Подготовь песочницу: bash scripts/sandbox/setup.sh. Он ставит
+зависимости; без него tsc не работает.
+
+ШАГ 3. Прочитай по порядку: AGENTS.md → docs/STATUS.md → docs/HANDOVER.md →
 docs/DEV-SANDBOX.md. README.md, docs/CHANGELOG.md и docs/DEPLOY.md читай по мере
 необходимости.
 
-ШАГ 3. Проверь git: git status, git log --oneline -5. Сверь последний коммит с
+ШАГ 4. Проверь git: git status, git log --oneline -5. Сверь последний коммит с
 тем, что записано в docs/STATUS.md и docs/HANDOVER.md.
 
-ШАГ 4. Если в docs/HANDOVER.md есть незакрытая задача, она — первая в работе.
+ШАГ 5. Если в docs/HANDOVER.md есть незакрытая задача, она — первая в работе.
 
-ШАГ 5. Дай отчёт в 5–7 строк: ветка, версия, последний коммит, на чём
+ШАГ 6. Дай отчёт в 5–7 строк: ветка, версия, последний коммит, на чём
 остановились, незакрытая задача и открытые вопросы к заказчику. Затем ЖДИ
-задания. Ничего не меняй до ответа.
+задания. Кроме шагов 1–2, ничего не меняй до ответа.
 
 Стиль работы:
 - Работай самостоятельно. Технических вопросов не задавай: решай сам и коротко
@@ -63,7 +66,7 @@ docs/DEV-SANDBOX.md. README.md, docs/CHANGELOG.md и docs/DEPLOY.md читай �
 
 В конце каждой задачи:
 1. tsc, unit-тесты и автотест на стенде проходят (0 ❌).
-2. Версия поднята в трёх файлах (см. AGENTS.md).
+2. Если менялся код, версия поднята в трёх файлах (см. AGENTS.md).
 3. README.md, docs/CHANGELOG.md и docs/STATUS.md обновлены; docs/HANDOVER.md
    очищен («незакрытой задачи нет»).
 4. Коммит запушен в текущую ветку.
