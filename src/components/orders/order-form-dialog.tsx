@@ -213,9 +213,7 @@ function OrderFormInner({
   return (
     <DialogContent
       className="max-h-[92vh] max-w-2xl overflow-y-auto"
-      // Закрыть — только «Отмена» или «×» (0.15.6).
-      onInteractOutside={(e) => e.preventDefault()}
-      onEscapeKeyDown={(e) => e.preventDefault()}
+      // Закрыть — только «Отмена» или «×» (0.15.6; с 0.16.4 так у всех окон, см. ui/dialog.tsx).
       data-order-dialog
     >
       <DialogHeader>

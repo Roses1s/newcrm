@@ -1919,7 +1919,15 @@ console.log('\n▶ 0.15.6: черновик новой заявки и уста�
   walk(STATIC);
   const form = files.map((f) => fs.readFileSync(f, 'utf8')).find((t) => t.includes('detroid:order-draft:')) ?? '';
   check('форма новой заявки: черновик, «Восстановлен черновик», «Очистить форму» с подтверждением', form.includes('Восстановлен черновик от') && form.includes('Очистить форму') && form.includes('Очистить все поля?') && form.includes('data-order-clear') && form.includes('3e5'));
-  check('окно не закрывается кликом мимо и по Esc', /onInteractOutside:\w+=>\w+\.preventDefault\(\),onEscapeKeyDown:\w+=>\w+\.preventDefault\(\)/.test(form));
+  // С 0.16.4 запрет закрытия — в общем DialogContent (ui/dialog.tsx), он встраивается в чанк страницы.
+  const DLG = /onInteractOutside:(\w+)=>\{null==\w+\|\|\w+\(\1\),\1\.preventDefault\(\)\},onEscapeKeyDown:(\w+)=>\{null==\w+\|\|\w+\(\2\),\2\.preventDefault\(\)\}/;
+  const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
+  check('окно «Новая заявка» не закрывается кликом мимо и по Esc', texts.some((t) => t.includes('detroid:order-draft:') && DLG.test(t)));
+  // 0.16.4: все окна закрываются только кнопкой «×» / «Отмена».
+  for (const title of ['Создать лида', 'Удалить этап', 'Новый пользователь', 'Редактировать пользователя', 'Новый пароль', 'Отключить доступ?', 'Включить доступ?', 'Удалить сотрудника?']) {
+    check(`0.16.4: окно «${title}» не закрывается кликом мимо и по Esc`, texts.some((t) => t.includes(title) && DLG.test(t)));
+  }
+  check('0.16.4: просмотрщик картинок/PDF по-прежнему закрывается по Esc', texts.some((t) => t.includes('data-image-viewer') && /"Escape"===\w+\.key/.test(t)));
   check('«Сайт обновился — обновите страницу (F5)…» в клиентском коде', files.some((f) => fs.readFileSync(f, 'utf8').includes('Сайт обновился — обновите страницу (F5) и повторите.')) && form.includes('Введённые данные сохранятся.'));
 }
 

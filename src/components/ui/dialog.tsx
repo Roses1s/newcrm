@@ -25,14 +25,28 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+/**
+ * Окно закрывается только кнопками «×» и «Отмена» (0.15.6 — «Новая заявка»,
+ * 0.16.4 — все окна): клик мимо окна и Esc его не закрывают, чтобы случайно
+ * не потерять набранное. Просмотрщик картинок/PDF (image-viewer) — не Dialog,
+ * он по-прежнему закрывается кликом и Esc.
+ */
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onInteractOutside, onEscapeKeyDown, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      onInteractOutside={(e) => {
+        onInteractOutside?.(e);
+        e.preventDefault();
+      }}
+      onEscapeKeyDown={(e) => {
+        onEscapeKeyDown?.(e);
+        e.preventDefault();
+      }}
       className={cn(
         "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-card p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-[1.125rem]",
         className,
