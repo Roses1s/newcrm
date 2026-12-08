@@ -116,6 +116,19 @@ export interface SessionUser {
   avatarUrl: string | null;
 }
 
+/** Блок «План» в боковом меню (0.19.2). */
+export interface SidebarPlan {
+  /** own — свой план менеджера; team — план команды (у Admin). */
+  scope: "own" | "team";
+  /** «YYYY-MM» */
+  month: string;
+  plan: number;
+  /** Маржа месяца. */
+  fact: number;
+  /** Сколько менеджеров в плане команды (у own — 1). */
+  managers: number;
+}
+
 export interface CreateLeadInput {
   company: string;
   contactName?: string | null;

@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobileNav } from "@/components/sidebar";
 import { HeaderBoardSearch } from "@/components/board-search";
-import type { SessionUser } from "@/lib/types";
+import type { SessionUser, SidebarPlan } from "@/lib/types";
 
 // Верхняя панель: кнопка меню (телефон) слева, поиск по центру (с 0.14 — на
 // всех страницах: «Лиды», «Заявки», «Клиенты», «Звонки», «Аналитика» фильтруются им, на остальных
 // Enter ведёт на доску), переключатель темы справа. Строки раздела
 // («Продажи › Лиды») нет — убрана в 0.12.3.
 // Профиль и выход — внизу бокового меню.
-export function Header({ user, dueCalls = 0 }: { user: SessionUser; dueCalls?: number }) {
+export function Header({ user, dueCalls = 0, plan = null }: { user: SessionUser; dueCalls?: number; plan?: SidebarPlan | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
@@ -43,7 +43,7 @@ export function Header({ user, dueCalls = 0 }: { user: SessionUser; dueCalls?: n
         </div>
       </div>
 
-      <MobileNav user={user} open={menuOpen} onClose={closeMenu} dueCalls={dueCalls} />
+      <MobileNav user={user} open={menuOpen} onClose={closeMenu} dueCalls={dueCalls} plan={plan} />
     </header>
   );
 }

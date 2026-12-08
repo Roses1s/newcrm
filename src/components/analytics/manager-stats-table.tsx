@@ -1,6 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
+import { PlanBar } from "@/components/plan/plan-progress";
+import { PlanEditDialog } from "@/components/plan/plan-edit-dialog";
+import { formatPlanPercent, planProgress } from "@/lib/plan-core";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useBoardSearch } from "@/components/board-search";
@@ -14,19 +18,28 @@ import { cn, formatMoney } from "@/lib/utils";
  * или за всё время. «Итого» без поиска — по всем заявкам периода (= итог
  * месяца в таблице выше и в реестре); с поиском в шапке — по показанным
  * строкам. Клик по менеджеру — его «Заявки» за этот месяц.
+ * За месяц (0.19.2) — ещё «План» (у активных менеджеров; ✎ — изменить) и
+ * «Выполнение» со шкалой; «Итого» — план команды против всей маржи месяца.
  */
 export function ManagerStatsTable({
   rows,
   total,
   period,
   periods,
+  plans = null,
+  planMonths = [],
 }: {
   rows: ManagerStat[];
   total: ManagerTotals;
   /** «YYYY-MM» или null — за всё время. */
   period: string | null;
   periods: string[];
+  /** Планы на выбранный месяц (активные менеджеры); null — «за всё время». */
+  plans?: Record<string, number> | null;
+  /** Месяцы для «С месяца» в окне плана. */
+  planMonths?: string[];
 }) {
+  const [editing, setEditing] = useState<{ id: string; name: string; plan: number } | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { query } = useBoardSearch();
@@ -40,6 +53,11 @@ export function ManagerStatsTable({
   // Месяц из адреса без данных — тоже в списке, чтобы переключатель его показывал.
   const options = period && !periods.includes(period) ? [...periods, period].sort().reverse() : periods;
   const totals = filtered ? sumManagerStats(visible) : total;
+  const showPlan = plans !== null && period !== null;
+  const planOf = (id: string): number | null => (plans && id in plans ? plans[id] : null);
+  const planTotal = showPlan
+    ? Math.round(visible.reduce((acc, r) => acc + Math.round((planOf(r.managerId) ?? 0) * 100), 0)) / 100
+    : 0;
 
   function choose(value: string) {
     const params = new URLSearchParams(searchParams.toString());
@@ -76,7 +94,7 @@ export function ManagerStatsTable({
       </div>
 
       <div className="overflow-x-auto rounded-[0.875rem] border bg-card shadow-sm">
-        <table className="w-full min-w-[44rem] text-[0.8125rem] tabular-nums" data-manager-table>
+        <table className={cn("w-full text-[0.8125rem] tabular-nums", showPlan ? "min-w-[60rem]" : "min-w-[44rem]")} data-manager-table>
           <thead className="border-b bg-surface-2 text-left text-[0.65625rem] uppercase tracking-[0.07em] text-ink-3">
             <tr>
               <th className="px-3.5 py-3 font-semibold">Менеджер</th>
@@ -85,12 +103,18 @@ export function ManagerStatsTable({
               <th className="px-3.5 py-3 text-right font-semibold">Маржа</th>
               <th className="px-3.5 py-3 text-right font-semibold">% маржи</th>
               <th className="px-3.5 py-3 text-right font-semibold">Новых лидов</th>
+              {showPlan && (
+                <>
+                  <th className="px-3.5 py-3 text-right font-semibold">План</th>
+                  <th className="w-[11rem] px-3.5 py-3 font-semibold">Выполнение</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-3.5 py-10 text-center text-sm text-muted-foreground">
+                <td colSpan={showPlan ? 8 : 6} className="px-3.5 py-10 text-center text-sm text-muted-foreground">
                   {rows.length === 0 ? "Менеджеров пока нет." : "Ничего не найдено — измените поиск в шапке."}
                 </td>
               </tr>
@@ -131,6 +155,13 @@ export function ManagerStatsTable({
                   <td className="px-3.5 py-3 text-right" data-m-leads>
                     {r.newLeads}
                   </td>
+                  {showPlan && (
+                    <PlanCells
+                      plan={planOf(r.managerId)}
+                      margin={r.margin}
+                      onEdit={() => setEditing({ id: r.managerId, name: r.name, plan: planOf(r.managerId) ?? 0 })}
+                    />
+                  )}
                 </tr>
               ))
             )}
@@ -153,11 +184,70 @@ export function ManagerStatsTable({
               <td className="px-3.5 py-3 text-right" data-mt-leads>
                 {totals.newLeads}
               </td>
+              {showPlan && <PlanCells plan={planTotal} margin={totals.margin} total />}
             </tr>
           </tfoot>
         </table>
       </div>
+      {editing && period && (
+        <PlanEditDialog
+          managerId={editing.id}
+          managerName={editing.name}
+          month={period}
+          months={planMonths.length ? planMonths : [period]}
+          current={editing.plan}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
+  );
+}
+
+/** «План» и «Выполнение» (0.19.2). plan = null — без плана (отключён, «Без менеджера»). */
+function PlanCells({ plan, margin, onEdit, total = false }: { plan: number | null; margin: number; onEdit?: () => void; total?: boolean }) {
+  if (plan === null) {
+    return (
+      <>
+        <td className="px-3.5 py-3 text-right text-ink-4">—</td>
+        <td className="px-3.5 py-3 text-ink-4">—</td>
+      </>
+    );
+  }
+  const p = planProgress(margin, plan);
+  return (
+    <>
+      <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono" {...(total ? { "data-mt-plan": "" } : { "data-m-plan": "" })}>
+        <span className="inline-flex items-center gap-1">
+          {formatMoney(plan)} ₽
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="grid h-6 w-6 place-items-center rounded-md text-ink-3 hover:bg-secondary hover:text-primary"
+              title="Изменить план"
+              aria-label="Изменить план"
+              data-plan-edit
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
+        </span>
+      </td>
+      <td className="px-3.5 py-3">
+        <div className="flex items-center gap-2">
+          <PlanBar fact={margin} plan={plan} size="sm" className="min-w-[4rem] flex-1" />
+          <span
+            className={cn(
+              "w-[3.25rem] shrink-0 text-right font-mono text-xs font-semibold",
+              p.tone === "done" ? "text-money" : p.tone === "mid" ? "text-warn" : "text-destructive",
+            )}
+            {...(total ? { "data-mt-progress": "" } : { "data-m-progress": "" })}
+          >
+            {formatPlanPercent(p.percent)}
+          </span>
+        </div>
+      </td>
+    </>
   );
 }
 

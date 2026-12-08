@@ -6,8 +6,9 @@ import { Sidebar } from "@/components/sidebar";
 import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { Header } from "@/components/header";
 import { countDueCalls } from "@/lib/calls-data";
+import { getSidebarPlan } from "@/lib/plan-data";
 import { BoardSearchProvider } from "@/components/board-search";
-import type { ManagerOption } from "@/lib/types";
+import type { ManagerOption, SidebarPlan } from "@/lib/types";
 
 export default async function DashboardLayout({
   children,
@@ -22,7 +23,7 @@ export default async function DashboardLayout({
   const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value !== "open";
 
   // Админ может открыть доску менеджера, набрав его имя в поиске.
-  const [managers, dueCalls]: [ManagerOption[], number] = await Promise.all([
+  const [managers, dueCalls, plan]: [ManagerOption[], number, SidebarPlan] = await Promise.all([
     user.role === "ADMIN"
       ? prisma.user.findMany({
           where: { role: "MANAGER" },
@@ -32,14 +33,16 @@ export default async function DashboardLayout({
       : Promise.resolve([]),
     // Счётчик у «Звонков» (0.17.0): на сегодня и просроченные.
     countDueCalls(user),
+    // План по марже на текущий месяц (0.19.2).
+    getSidebarPlan(user),
   ]);
 
   return (
     <BoardSearchProvider managers={managers}>
       <div className="flex min-h-screen">
-        <Sidebar user={user} initialCollapsed={sidebarCollapsed} dueCalls={dueCalls} />
+        <Sidebar user={user} initialCollapsed={sidebarCollapsed} dueCalls={dueCalls} plan={plan} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <Header user={user} dueCalls={dueCalls} />
+          <Header user={user} dueCalls={dueCalls} plan={plan} />
           <main className="flex-1 overflow-hidden p-4 md:p-6">{children}</main>
         </div>
       </div>

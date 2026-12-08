@@ -21,9 +21,10 @@ import { cn } from "@/lib/utils";
 import { Logo } from "@/components/logo";
 import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
-import type { Role, SessionUser } from "@/lib/types";
+import { PlanWidget } from "@/components/plan/plan-progress";
+import type { Role, SessionUser, SidebarPlan } from "@/lib/types";
 
-const APP_VERSION = "0.19.1";
+const APP_VERSION = "0.19.2";
 
 type NavItem = {
   href: string;
@@ -177,11 +178,14 @@ export function Sidebar({
   user,
   initialCollapsed = true,
   dueCalls = 0,
+  plan = null,
 }: {
   user: SessionUser;
   initialCollapsed?: boolean;
   /** Звонки на сегодня и просроченные — счётчик у «Звонков» (0.17.0). */
   dueCalls?: number;
+  /** План по марже на текущий месяц (0.19.2): свой у менеджера, команды у Admin. */
+  plan?: SidebarPlan | null;
 }) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
 
@@ -203,6 +207,7 @@ export function Sidebar({
       <NavLinks role={user.role} collapsed={collapsed} badges={{ "/calls": dueCalls }} />
 
       <div className="mt-2 space-y-1 border-t pt-3">
+        {plan && <PlanWidget data={plan} collapsed={collapsed} />}
         <ProfileMenu user={user} collapsed={collapsed} />
         <div
           className={cn(
@@ -232,11 +237,13 @@ export function MobileNav({
   open,
   onClose,
   dueCalls = 0,
+  plan = null,
 }: {
   user: SessionUser;
   open: boolean;
   onClose: () => void;
   dueCalls?: number;
+  plan?: SidebarPlan | null;
 }) {
   const pathname = usePathname();
 
@@ -279,6 +286,7 @@ export function MobileNav({
         </div>
         <NavLinks role={user.role} onNavigate={onClose} badges={{ "/calls": dueCalls }} />
         <div className="mt-2 border-t pt-3">
+          {plan && <PlanWidget data={plan} />}
           <ProfileMenu user={user} />
           <div className="px-2 pt-2 text-[0.6875rem] text-ink-3">Версия {APP_VERSION}</div>
         </div>

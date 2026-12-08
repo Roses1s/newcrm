@@ -70,6 +70,8 @@ model User {
   attachments   Attachment[]
   // Свои этапы воронки (у каждого менеджера свой набор колонок)
   stages        Stage[]
+  // План по марже по месяцам (0.19.2)
+  plans         ManagerPlan[]
   // Свои теги лидов (у каждого менеджера свой набор)
   tags          Tag[]
 }
@@ -429,4 +431,20 @@ model RevokedSession {
   expiresAt DateTime
 
   @@index([expiresAt])
+}
+
+/// План менеджера по марже (0.19.2). Сумма действует с месяца fromMonth и
+/// дальше — до следующей записи этого менеджера; без записей — стандарт
+/// 300 000 ₽ (DEFAULT_PLAN в src/lib/plan-core.ts). Меняет только Admin.
+model ManagerPlan {
+  id        String   @id @default(cuid())
+  managerId String
+  manager   User     @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  /// «YYYY-MM» (месяц по Москве)
+  fromMonth String
+  amount    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([managerId, fromMonth])
 }

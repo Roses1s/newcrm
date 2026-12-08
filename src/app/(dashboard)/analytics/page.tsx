@@ -7,6 +7,7 @@ import { MonthlyTable } from "@/components/analytics/monthly-table";
 import { ManagerStatsTable } from "@/components/analytics/manager-stats-table";
 import { monthKeyOf } from "@/lib/order-money";
 import { parseMonthKey } from "@/lib/monthly-stats";
+import { getPlansForMonth } from "@/lib/plan-data";
 import type { ManagerOption } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,11 @@ export default async function AnalyticsPage({
       : Promise.resolve([] as ManagerOption[]),
     isAdmin ? getManagerStats(period, currentMonth) : Promise.resolve(null),
   ]);
+  // План (0.19.2) — у активных менеджеров, за выбранный месяц.
+  const plans =
+    isAdmin && period ? await getPlansForMonth(managers.filter((m) => m.isActive).map((m) => m.id), period) : null;
+  // «С месяца» в окне плана: месяцы из «Периода» и два следующих за текущим.
+  const planMonths = byManager ? [...new Set([nextMonth(currentMonth, 2), nextMonth(currentMonth, 1), ...byManager.periods])].sort().reverse() : [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -58,8 +64,22 @@ export default async function AnalyticsPage({
       </div>
       <MonthlyTable rows={rows} managerId={isAdmin ? managerId : null} />
       {byManager && (
-        <ManagerStatsTable rows={byManager.rows} total={byManager.total} period={period} periods={byManager.periods} />
+        <ManagerStatsTable
+          rows={byManager.rows}
+          total={byManager.total}
+          period={period}
+          periods={byManager.periods}
+          plans={plans}
+          planMonths={planMonths}
+        />
       )}
     </div>
   );
+}
+
+/** «2026-12» + 1 → «2027-01». */
+function nextMonth(month: string, add: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + add, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }

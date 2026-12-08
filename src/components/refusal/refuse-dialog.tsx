@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -20,28 +20,26 @@ import type { RefusalReasonDTO } from "@/lib/types";
 const COMMENT_MAX = 1000;
 
 /**
- * Кнопка «В отказ» и окно с причиной (0.19.1): причина из списка (его ведёт
- * Admin), комментарий — необязательный, у причины «Другое» обязательный.
- * После отказа лид без менеджера и этапа — страница показывает карточку в
- * отказе (только чтение).
+ * Окно «В отказ» (0.19.1; с 0.19.2 открывается из меню «⋯» на странице лида):
+ * причина из списка (его ведёт Admin), комментарий — необязательный, у
+ * причины «Другое» обязательный. После отказа лид без менеджера и этапа —
+ * страница показывает карточку в отказе (только чтение).
  */
-export function RefuseLeadButton({ leadId, company }: { leadId: string; company: string }) {
-  const [open, setOpen] = useState(false);
+export function RefuseLeadDialog({
+  leadId,
+  company,
+  open,
+  onClose,
+}: {
+  leadId: string;
+  company: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        data-refuse-lead
-        title="Клиент отказался — убрать лид в отказ"
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-destructive/30 bg-card px-4 text-[0.8125rem] font-semibold text-destructive shadow-xs transition-colors hover:bg-destructive-soft"
-      >
-        <Ban className="h-4 w-4" strokeWidth={2} />В отказ
-      </button>
-      <Dialog open={open} onOpenChange={(o) => !o && setOpen(false)}>
-        {open && <RefuseInner leadId={leadId} company={company} onClose={() => setOpen(false)} />}
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      {open && <RefuseInner leadId={leadId} company={company} onClose={onClose} />}
+    </Dialog>
   );
 }
 

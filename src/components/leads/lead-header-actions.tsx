@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
+import { Ban, Check, Loader2, Mail, MoreHorizontal, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -18,7 +18,7 @@ import type { BoardLeadDTO, StageDTO } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 import { CREATE_ORDER_EVENT, trackSave, useSaveState } from "@/lib/save-state";
 import { cn } from "@/lib/utils";
-import { RefuseLeadButton } from "@/components/refusal/refuse-dialog";
+import { RefuseLeadDialog } from "@/components/refusal/refuse-dialog";
 
 /** Соседние лиды по доске (кнопки «‹ 3 из 10 ›»). */
 export type LeadPager = RecordPagerData;
@@ -323,7 +323,7 @@ export function SaveIndicator() {
 
 /**
  * Действия в шапке страницы лида (справа налево): соседние лиды «‹ 3 из 10 ›»,
- * меню «⋯» (удаление), «Письмо», «В отказ», состояние сохранения.
+ * меню «⋯» («В отказ», удаление), «Письмо», состояние сохранения.
  */
 
 /** Новое письмо в Яндекс Почте с адресом клиента в поле «Кому». */
@@ -336,6 +336,7 @@ const MAIL_BUTTON =
 export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: LeadPager | null }) {
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [refuseOpen, setRefuseOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -357,8 +358,6 @@ export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: 
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2" data-lead-actions>
         {pending ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <SaveIndicator />}
-        {/* «В отказ» (0.19.1): причина из списка — лид без менеджера и этапа. */}
-        <RefuseLeadButton leadId={lead.id} company={lead.company} />
         {/* «Письмо» (0.12.3): открывает Яндекс Почту; без e-mail — неактивна. */}
         {lead.email ? (
           <a
@@ -385,7 +384,9 @@ export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: 
             Письмо
           </button>
         )}
-        <DropdownMenu>
+        {/* modal={false}: из меню открывается окно «В отказ» — без этого после
+            его закрытия страница может остаться некликабельной. */}
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -398,6 +399,16 @@ export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: 
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[11rem]">
+            {/* «В отказ» (0.19.1, в меню — с 0.19.2): причина из списка — лид без менеджера и этапа. */}
+            <DropdownMenuItem
+              onSelect={() => setRefuseOpen(true)}
+              data-refuse-lead
+              title="Клиент отказался — убрать лид в отказ"
+              className="text-destructive focus:bg-destructive-soft focus:text-destructive"
+            >
+              <Ban className="h-3.5 w-3.5" />
+              В отказ
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => setConfirmDelete(true)}
               data-lead-delete
@@ -410,6 +421,7 @@ export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: 
         </DropdownMenu>
         {pager && <RecordPager pager={pager} texts={LEAD_PAGER_TEXTS} data-lead-pager />}
       </div>
+      <RefuseLeadDialog leadId={lead.id} company={lead.company} open={refuseOpen} onClose={() => setRefuseOpen(false)} />
 
       {confirmDelete && lead.ordersCount > 0 && (
         <div className="flex items-center gap-2 rounded-xl bg-destructive-soft px-3 py-2 text-[0.8125rem] text-destructive">
