@@ -6,7 +6,7 @@ import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRela
 import { fromKopecks, toKopecks } from "@/lib/utils";
 import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, type OrderForTotals } from "@/lib/order-money";
 import { buildMonthlyStats, type MonthStat } from "@/lib/monthly-stats";
-import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
+import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, TagDTO, VatRate } from "@/lib/types";
 
 /**
  * Чьи данные показывать: Manager — всегда только свои;
@@ -127,6 +127,10 @@ export async function getClients(
       phone: true,
       inn: true,
       stage: { select: { id: true, name: true, color: true } },
+      tags: {
+        select: { tag: { select: { id: true, name: true, color: true } } },
+        orderBy: { createdAt: "asc" },
+      },
       assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
       orders: {
@@ -142,6 +146,7 @@ export async function getClients(
     phone: string;
     inn: string | null;
     stage: LeadStageInfo;
+    tags: { tag: TagDTO }[];
     assignedManagerId: string;
     assignedManager: { id: string; name: string };
     orders: ClientOrderRow[];
@@ -150,7 +155,9 @@ export async function getClients(
   return leads.map((l): ClientRow => {
     const canOpen = isAdmin || l.assignedManagerId === viewer.userId;
     if (!canOpen) {
-      // Чужой клиент: только то, что нужно, чтобы не дублировать клиента.
+      // Чужой клиент: только то, что нужно, чтобы не дублировать клиента —
+      // название, контакт, ИНН, теги (0.16.2), этап, менеджер. Телефон и суммы
+      // в браузер не передаются.
       return {
         id: l.id,
         company: l.company,
@@ -158,9 +165,10 @@ export async function getClients(
         stage: l.stage,
         manager: l.assignedManager,
         canOpen: false,
-        contactName: null,
+        contactName: l.contactName,
         phone: null,
-        inn: null,
+        inn: l.inn,
+        tags: l.tags.map((t) => t.tag),
         ordersCount: null,
         activeOrdersCount: null,
         turnover: null,
@@ -202,6 +210,7 @@ export async function getClients(
       contactName: l.contactName,
       phone: l.phone,
       inn: l.inn,
+      tags: l.tags.map((t) => t.tag),
       ordersCount: l.orders.length,
       activeOrdersCount: active,
       turnover: fromKopecks(turnover),

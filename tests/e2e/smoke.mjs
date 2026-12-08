@@ -273,9 +273,12 @@ console.log('\n▶ Заявки и клиенты');
     check('«Клиенты»: видны все клиенты CRM, включая чужих',
       [...own, ...foreign].every((l) => pc.html.includes(l.company)));
     check('«Клиенты»: свои контакты видны', own.every((l) => pc.html.includes(l.phone)));
-    const leaked = foreign.filter((l) => pc.html.includes(l.phone) || (l.contactName && pc.html.includes(l.contactName)));
-    check('«Клиенты»: телефоны и контакты чужих клиентов не попадают в браузер', leaked.length === 0,
+    const leaked = foreign.filter((l) => pc.html.includes(l.phone));
+    check('«Клиенты»: телефоны чужих клиентов не попадают в браузер', leaked.length === 0,
       leaked.map((l) => l.company).join(', '));
+    const fWithContact = foreign.filter((l) => l.contactName);
+    check('«Клиенты»: контактное лицо чужого клиента видно (0.16.2)', fWithContact.length > 0 && fWithContact.every((l) => pc.html.includes(l.contactName)),
+      fWithContact.length);
     const pf = await page('/leads/' + foreign[0].id, MGR1o);
     check('чужую карточку клиента открыть нельзя',
       pf.html.includes('Нет доступа к карточке клиента') && !pf.html.includes(foreign[0].phone) && !pf.html.includes('Заявки клиента'),
@@ -917,7 +920,7 @@ console.log('\n▶ Заявки и клиенты');
           && (lp.match(/data-order-row-margin[^>]*>4\u00a0918,03 ₽/g) ?? []).length === 4 && />19\u00a0672,13 ₽</.test(lp), lp.slice(lp.indexOf('Маржа'), lp.indexOf('Маржа') + 300));
         const cp = flat((await page('/clients', MGR1o)).html);
         const crow = tileOf(cp, tl?.id);
-        check('«Клиенты»: маржа клиента 19 672,13 ₽', /data-client-margin[^>]*>19\u00a0672,13 ₽</.test(crow), crow.slice(-800));
+        check('плитка «Клиентов» — без маржи и оборота (0.16.2)', crow.length > 0 && !crow.includes('19\u00a0672,13') && !crow.includes('Маржа') && !crow.includes('Оборот'), crow.slice(-800));
         for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
         if (tl) await action('deleteLead', [tl.id], { cookie: MGR1o });
       }
@@ -945,25 +948,33 @@ console.log('\n▶ Заявки и клиенты');
         check('20 заявок реестра созданы с датами авг.–дек. 2026', made.length === 20 && made.every((o) => /^2026-(08|09|10|11|12)/.test(mskMonth(o.createdAt))), JSON.stringify(made.map((o) => o.createdAt).slice(0, 3)));
         const lp = flat((await page('/leads/' + rl?.id, MGR1o)).html);
         check('карточка клиента: маржа «по месяцам» 251 704,93 (сумма строк — 251 704,91)', />251\u00a0704,93 ₽</.test(lp), lp.slice(lp.indexOf('>Маржа<'), lp.indexOf('>Маржа<') + 200));
+        // Тег клиента (0.16.2) — виден на плитке всем.
+        r = await action('createLeadTag', [{ leadId: rl?.id, name: 'Реестровый', color: 'teal' }], { cookie: MGR1o, path: '/leads/' + rl?.id });
+        check('тег клиенту «Реестр» добавлен', r.data?.ok === true, JSON.stringify(r.data));
+        const regTagId = r.data?.tag?.id;
         const cp = flat((await page('/clients', MGR1o)).html);
         const crow = tileOf(cp, rl?.id);
-        check('«Клиенты»: маржа клиента 251 704,93 ₽', /data-client-margin[^>]*>251\u00a0704,93 ₽</.test(crow), crow.slice(-800));
-        // Плитки «Клиентов» (0.16.1): по умолчанию — плитки, ИНН, цифры клиента.
+        // Плитки «Клиентов» (0.16.1–0.16.2): по умолчанию — плитки; на плитке
+        // компания, контакт, ИНН, теги, телефон, последняя заявка, менеджер;
+        // этапа, сумм и итогов над плитками нет.
         check('«Клиенты» открываются плитками, переключатель «Плитки / Список»', cp.includes('data-client-tiles') && !cp.includes('data-clients-list')
           && /aria-pressed="true"[^>]*data-view-option="tiles"/.test(cp) && /aria-pressed="false"[^>]*data-view-option="list"/.test(cp) && cp.includes('aria-label="Вид списка клиентов"'));
-        check('плитка: компания, контакт, ИНН, телефон, этап', crow.includes('>ООО «Реестр»<') && crow.includes('>Пётр Реестров<') && />7712345678</.test(crow.slice(crow.indexOf('data-client-inn')))
-          && crow.includes('+7 900 222-33-44') && crow.includes('Новый'), crow.slice(0, 900));
-        check('плитка: заявок 20, в работе 20, оборот 2 926 000 ₽, дата последней заявки, менеджер', /data-client-orders[^>]*>20</.test(crow) && /data-client-active[^>]*>20</.test(crow)
-          && /data-client-turnover[^>]*>2\u00a0926\u00a0000 ₽</.test(crow) && crow.includes('Заявка 02.12.2026') && crow.includes('role="link"') && crow.includes('tabindex="0"'), crow.slice(crow.indexOf('<dl'), crow.indexOf('<dl') + 1200));
+        check('плитка: компания, контакт, ИНН, тег, телефон', crow.includes('>ООО «Реестр»<') && crow.includes('>Пётр Реестров<') && />7712345678</.test(crow.slice(crow.indexOf('data-client-inn')))
+          && crow.includes('data-client-tags') && crow.includes('>Реестровый<') && crow.includes('+7 900 222-33-44'), crow.slice(0, 900));
+        check('плитка: дата последней заявки и менеджер, открывается', crow.includes('Заявка 02.12.2026') && crow.includes('title="Менеджер"') && crow.includes('role="link"') && crow.includes('tabindex="0"'), crow.slice(-500));
+        check('плитка: без этапа, заявок, в работе, оборота и маржи (0.16.2)', !/data-client-(orders|active|turnover|margin)/.test(crow) && !crow.includes('>Новый<') && !crow.includes('В работе') && !crow.includes('251\u00a0704,93') && !crow.includes('2\u00a0926\u00a0000'), crow.slice(0, 1500));
+        const tilesArea = cp.slice(cp.indexOf('aria-label="Вид списка клиентов"'), cp.indexOf('data-client-tiles'));
+        check('над плитками нет итогов (0.16.2), подсказка про чужих — без телефона', !tilesArea.includes('Показано:') && !tilesArea.includes('Оборот:') && !tilesArea.includes('Маржа:')
+          && tilesArea.includes('клиенты других менеджеров видны без телефона, открыть их нельзя'), tilesArea.replace(/<[^>]+>/g, ' ').slice(0, 300));
         const cpM2 = flat((await page('/clients', MGR2o)).html);
         const ftile = tileOf(cpM2, rl?.id);
-        check('чужая плитка: замок, без ИНН, телефона, контакта и сумм, не открывается', ftile.includes('aria-disabled="true"') && ftile.includes('Клиент другого менеджера — карточка недоступна')
-          && !ftile.includes('role="link"') && !cpM2.includes('7712345678') && !cpM2.includes('222-33-44') && !cpM2.includes('Пётр Реестров') && !ftile.includes('data-client-margin') && ftile.includes('>ООО «Реестр»<'), ftile.slice(0, 600));
+        check('чужая плитка: замок, не открывается, без телефона и сумм', ftile.includes('aria-disabled="true"') && ftile.includes('Клиент другого менеджера — карточка недоступна')
+          && !ftile.includes('role="link"') && !cpM2.includes('222-33-44') && !cpM2.includes('251\u00a0704,93') && !ftile.includes('Заявка 02.12.2026') && ftile.includes('>ООО «Реестр»<'), ftile.slice(0, 600));
+        check('чужая плитка: контакт, ИНН и теги видны (0.16.2)', ftile.includes('>Пётр Реестров<') && />7712345678</.test(ftile.slice(ftile.indexOf('data-client-inn'))) && ftile.includes('>Реестровый<'), ftile.slice(0, 1200));
         const cpA = flat((await page('/clients', ADMIN)).html);
         check('Admin видит ИНН на плитке любого клиента', /data-client-inn[^]*?>7712345678</.test(tileOf(cpA, rl?.id)));
         check('поиск в шапке «Клиентов» — и по ИНН', cp.includes('placeholder="Поиск: компания, ИНН, телефон…"'));
         const ctotal = await marginByMonthFromDb(`l."assignedManagerId"=$1`, [m1]);
-        check('«Клиенты»: итог маржи — «по месяцам»', cp.includes(`>${kopText(ctotal.total)} ₽<`), kopText(ctotal.total));
         // «Заявки»: итог по всем заявкам менеджера — «по месяцам».
         const op2 = flat((await page('/orders', MGR1o)).html);
         const foot2 = op2.slice(op2.indexOf('data-orders-totals'));
@@ -998,6 +1009,7 @@ console.log('\n▶ Заявки и клиенты');
         check('поиск в шапке «Аналитики» ищет месяцы', an.includes('Поиск: месяц, год…'));
         for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
         if (rl) await action('deleteLead', [rl.id], { cookie: MGR1o });
+        if (regTagId) await action('deleteTag', [regTagId], { cookie: MGR1o, path: '/leads' });
       }
       check('пейджер лида по-прежнему на месте', pp.html.includes('data-lead-pager') && pp.html.includes('aria-label="Соседние лиды"'));
     }
@@ -1670,7 +1682,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.1'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.2'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

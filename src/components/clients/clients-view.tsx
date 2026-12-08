@@ -63,7 +63,7 @@ export function ClientsView({
     });
   }, [clients, query, scope]);
 
-  // Итоги — только по своим клиентам (по чужим данных нет).
+  // Итоги (только в виде «Список») — по своим клиентам (по чужим сумм нет).
   // Итог маржи — по правилу реестра «по месяцам» (0.16.0): точные маржи всех
   // показанных клиентов складываются по месяцам, каждый месяц округляется.
   const totals = useMemo(
@@ -152,30 +152,39 @@ export function ClientsView({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-          Показано: <span className="font-medium text-foreground">{visible.length}</span> из{" "}
-          {clients.length}
-        </span>
-        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-          Заявок: <span className="font-medium text-foreground">{totals.orders}</span>
-        </span>
-        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-          Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
-        </span>
-        <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
-          Маржа:{" "}
-          <span className="font-semibold text-money">
-            {formatMoney(totals.margin)} ₽
-          </span>
-        </span>
-        {!isAdmin && (
-          <span className="inline-flex items-center gap-1 text-xs">
-            <Lock className="h-3 w-3" />
-            клиенты других менеджеров видны без контактов и сумм, открыть их нельзя
-          </span>
-        )}
-      </div>
+      {/* Итоги (число, заявки, оборот, маржа) — только в виде «Список» (0.16.2). */}
+      {(view === "list" || !isAdmin) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {view === "list" && (
+            <>
+              <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
+                Показано: <span className="font-medium text-foreground">{visible.length}</span> из{" "}
+                {clients.length}
+              </span>
+              <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
+                Заявок: <span className="font-medium text-foreground">{totals.orders}</span>
+              </span>
+              <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
+                Оборот: <span className="font-semibold text-foreground">{formatMoney(totals.turnover)} ₽</span>
+              </span>
+              <span className="rounded-full border bg-card px-3.5 py-1.5 shadow-xs">
+                Маржа:{" "}
+                <span className="font-semibold text-money">
+                  {formatMoney(totals.margin)} ₽
+                </span>
+              </span>
+            </>
+          )}
+          {!isAdmin && (
+            <span className="inline-flex items-center gap-1 text-xs" data-clients-lock-hint>
+              <Lock className="h-3 w-3" />
+              {view === "list"
+                ? "клиенты других менеджеров видны без телефона и сумм, открыть их нельзя"
+                : "клиенты других менеджеров видны без телефона, открыть их нельзя"}
+            </span>
+          )}
+        </div>
+      )}
 
       {visible.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-[0.875rem] border border-dashed border-line-strong bg-card/60 py-16 text-center">

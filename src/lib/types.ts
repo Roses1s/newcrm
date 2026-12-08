@@ -295,10 +295,14 @@ export interface ClientRow {
   manager: { id: string; name: string };
   /** Свой клиент (или пользователь — Admin): можно открыть карточку. */
   canOpen: boolean;
+  /** Контактное лицо — видно всем, и у чужого клиента (0.16.2). */
   contactName: string | null;
+  /** Телефон — только у своего клиента. */
   phone: string | null;
-  /** ИНН (10 или 12 цифр) — только у своего клиента (0.16.1, плитки). */
+  /** ИНН (10 или 12 цифр) — виден всем (0.16.2). */
   inn: string | null;
+  /** Теги клиента (теги его менеджера) — видны всем (0.16.2). */
+  tags: TagDTO[];
   ordersCount: number | null;
   activeOrdersCount: number | null;
   /** Сумма ставок клиента по всем заявкам */
