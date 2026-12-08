@@ -66,7 +66,7 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
                   )}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3">
-                  {locked ? <Hidden /> : c.phone}
+                  {c.phone}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3">
                   <span className="inline-flex items-center gap-1.5 text-xs">
@@ -107,7 +107,7 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
                   {locked ? <Hidden /> : `${formatMoney(c.margin ?? 0)} ₽`}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
-                  {locked ? <Hidden /> : c.lastOrderAt ? formatDate(c.lastOrderAt) : "—"}
+                  {c.lastOrderAt ? formatDate(c.lastOrderAt) : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
                   {c.manager.name}

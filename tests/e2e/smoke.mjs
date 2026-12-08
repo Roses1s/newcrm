@@ -273,9 +273,9 @@ console.log('\n▶ Заявки и клиенты');
     check('«Клиенты»: видны все клиенты CRM, включая чужих',
       [...own, ...foreign].every((l) => pc.html.includes(l.company)));
     check('«Клиенты»: свои контакты видны', own.every((l) => pc.html.includes(l.phone)));
-    const leaked = foreign.filter((l) => pc.html.includes(l.phone));
-    check('«Клиенты»: телефоны чужих клиентов не попадают в браузер', leaked.length === 0,
-      leaked.map((l) => l.company).join(', '));
+    const noPhone = foreign.filter((l) => !pc.html.includes(l.phone));
+    check('«Клиенты»: телефоны чужих клиентов видны (0.16.3)', noPhone.length === 0,
+      noPhone.map((l) => l.company).join(', '));
     const fWithContact = foreign.filter((l) => l.contactName);
     check('«Клиенты»: контактное лицо чужого клиента видно (0.16.2)', fWithContact.length > 0 && fWithContact.every((l) => pc.html.includes(l.contactName)),
       fWithContact.length);
@@ -964,12 +964,13 @@ console.log('\n▶ Заявки и клиенты');
         check('плитка: дата последней заявки и менеджер, открывается', crow.includes('Заявка 02.12.2026') && crow.includes('title="Менеджер"') && crow.includes('role="link"') && crow.includes('tabindex="0"'), crow.slice(-500));
         check('плитка: без этапа, заявок, в работе, оборота и маржи (0.16.2)', !/data-client-(orders|active|turnover|margin)/.test(crow) && !crow.includes('>Новый<') && !crow.includes('В работе') && !crow.includes('251\u00a0704,93') && !crow.includes('2\u00a0926\u00a0000'), crow.slice(0, 1500));
         const tilesArea = cp.slice(cp.indexOf('aria-label="Вид списка клиентов"'), cp.indexOf('data-client-tiles'));
-        check('над плитками нет итогов (0.16.2), подсказка про чужих — без телефона', !tilesArea.includes('Показано:') && !tilesArea.includes('Оборот:') && !tilesArea.includes('Маржа:')
-          && tilesArea.includes('клиенты других менеджеров видны без телефона, открыть их нельзя'), tilesArea.replace(/<[^>]+>/g, ' ').slice(0, 300));
+        check('над плитками нет итогов (0.16.2), подсказка про чужих', !tilesArea.includes('Показано:') && !tilesArea.includes('Оборот:') && !tilesArea.includes('Маржа:')
+          && tilesArea.includes('карточку клиента другого менеджера открыть нельзя'), tilesArea.replace(/<[^>]+>/g, ' ').slice(0, 300));
         const cpM2 = flat((await page('/clients', MGR2o)).html);
         const ftile = tileOf(cpM2, rl?.id);
-        check('чужая плитка: замок, не открывается, без телефона и сумм', ftile.includes('aria-disabled="true"') && ftile.includes('Клиент другого менеджера — карточка недоступна')
-          && !ftile.includes('role="link"') && !cpM2.includes('222-33-44') && !cpM2.includes('251\u00a0704,93') && !ftile.includes('Заявка 02.12.2026') && ftile.includes('>ООО «Реестр»<'), ftile.slice(0, 600));
+        check('чужая плитка: замок, не открывается, сумм и числа заявок нет в данных', ftile.includes('aria-disabled="true"') && ftile.includes('Клиент другого менеджера — карточка недоступна')
+          && !ftile.includes('role="link"') && !cpM2.includes('251\u00a0704,93') && !cpM2.includes('2926000') && !/\\"ordersCount\\":20/.test(cpM2) && ftile.includes('>ООО «Реестр»<'), ftile.slice(0, 600));
+        check('чужая плитка: телефон и дата последней заявки видны (0.16.3)', ftile.includes('+7 900 222-33-44') && ftile.includes('Заявка 02.12.2026'), ftile.slice(-700));
         check('чужая плитка: контакт, ИНН и теги видны (0.16.2)', ftile.includes('>Пётр Реестров<') && />7712345678</.test(ftile.slice(ftile.indexOf('data-client-inn'))) && ftile.includes('>Реестровый<'), ftile.slice(0, 1200));
         const cpA = flat((await page('/clients', ADMIN)).html);
         check('Admin видит ИНН на плитке любого клиента', /data-client-inn[^]*?>7712345678</.test(tileOf(cpA, rl?.id)));
@@ -1682,7 +1683,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.2', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.2'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.3', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.3'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

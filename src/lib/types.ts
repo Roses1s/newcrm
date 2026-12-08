@@ -297,7 +297,7 @@ export interface ClientRow {
   canOpen: boolean;
   /** Контактное лицо — видно всем, и у чужого клиента (0.16.2). */
   contactName: string | null;
-  /** Телефон — только у своего клиента. */
+  /** Телефон — виден всем (0.16.3). */
   phone: string | null;
   /** ИНН (10 или 12 цифр) — виден всем (0.16.2). */
   inn: string | null;

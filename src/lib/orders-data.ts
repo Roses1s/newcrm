@@ -156,8 +156,10 @@ export async function getClients(
     const canOpen = isAdmin || l.assignedManagerId === viewer.userId;
     if (!canOpen) {
       // Чужой клиент: только то, что нужно, чтобы не дублировать клиента —
-      // название, контакт, ИНН, теги (0.16.2), этап, менеджер. Телефон и суммы
-      // в браузер не передаются.
+      // название, контакт, ИНН, теги (0.16.2), телефон и дата последней заявки
+      // (0.16.3), этап, менеджер. Число заявок и суммы в браузер не передаются.
+      let last: Date | null = null;
+      for (const o of l.orders) if (!last || o.createdAt > last) last = o.createdAt;
       return {
         id: l.id,
         company: l.company,
@@ -166,7 +168,7 @@ export async function getClients(
         manager: l.assignedManager,
         canOpen: false,
         contactName: l.contactName,
-        phone: null,
+        phone: l.phone,
         inn: l.inn,
         tags: l.tags.map((t) => t.tag),
         ordersCount: null,
@@ -174,7 +176,7 @@ export async function getClients(
         turnover: null,
         margin: null,
         marginByMonth: null,
-        lastOrderAt: null,
+        lastOrderAt: last ? last.toISOString() : null,
       };
     }
 

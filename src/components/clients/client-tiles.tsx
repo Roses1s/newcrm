@@ -5,15 +5,15 @@ import { cn, formatDateShort } from "@/lib/utils";
 import type { ClientRow } from "@/lib/types";
 import { CompanyLogo } from "@/components/leads/company-logo";
 import { TagChip } from "@/components/tag-chip";
-import { Hidden, LOCK_TITLE } from "@/components/clients/clients-table";
+import { LOCK_TITLE } from "@/components/clients/clients-table";
 
 /**
  * «Клиенты» — вид «Плитки» (0.16.1, вид по умолчанию). Карточки в стиле
  * карточек лидов: компания, контактное лицо, ИНН, теги, телефон, последняя
  * заявка и менеджер (0.16.2: без этапа и сумм — они в виде «Список»).
  * Число плиток в ряду зависит от ширины.
- * Чужой клиент — приглушён, с замком, не открывается: контакт, ИНН и теги
- * видны (чтобы не завести дубль), телефона и дат заявок сервер не присылает.
+ * Чужой клиент — приглушён, с замком, не открывается: контакт, ИНН, теги,
+ * телефон и дата последней заявки видны (0.16.2–0.16.3), чтобы не завести дубль.
  */
 export function ClientTiles({ clients, onOpen }: { clients: ClientRow[]; onOpen: (c: ClientRow) => void }) {
   return (
@@ -95,16 +95,16 @@ function ClientTile({ client: c, onOpen }: { client: ClientRow; onOpen: (c: Clie
         </div>
       )}
 
-      {/* Телефон — только у своего клиента */}
+      {/* Телефон — виден всем (0.16.3) */}
       <div className="flex items-center gap-1.5 border-t pt-2.5 text-xs" data-client-phone>
         <Phone className="h-[0.8125rem] w-[0.8125rem] shrink-0 text-ink-3" strokeWidth={2} aria-hidden />
-        {locked ? <Hidden /> : <span className="truncate">{c.phone}</span>}
+        <span className="truncate">{c.phone || "—"}</span>
       </div>
 
       {/* Последняя заявка и менеджер — прижаты к низу плитки */}
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2.5 text-[0.71875rem] text-muted-foreground">
         <span className="whitespace-nowrap" title="Последняя заявка">
-          {locked ? <Hidden /> : c.lastOrderAt ? `Заявка ${formatDateShort(c.lastOrderAt)}` : "Заявок нет"}
+          {c.lastOrderAt ? `Заявка ${formatDateShort(c.lastOrderAt)}` : "Заявок нет"}
         </span>
         <span className="truncate" title="Менеджер">{c.manager.name}</span>
       </div>
