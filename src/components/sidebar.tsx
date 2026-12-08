@@ -8,6 +8,7 @@ import {
   ClipboardList,
   PhoneCall,
   Users,
+  Truck,
   BarChart3,
   Settings,
   UserCog,
@@ -21,7 +22,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.17.1";
+const APP_VERSION = "0.17.2";
 
 type NavItem = {
   href: string;
@@ -38,6 +39,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { href: "/leads", label: "Лиды", icon: LayoutGrid },
       { href: "/orders", label: "Заявки", icon: ClipboardList },
       { href: "/clients", label: "Клиенты", icon: Users },
+      { href: "/carriers", label: "Перевозчики", icon: Truck },
       { href: "/calls", label: "Звонки", icon: PhoneCall },
     ],
   },

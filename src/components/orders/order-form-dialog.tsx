@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createOrder } from "@/actions/orders";
-import type { LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
+import type { CarrierOption, LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
 import { STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ACTION_STALE, safe } from "@/lib/safe-action";
 import {
@@ -31,6 +31,7 @@ import {
   type StopDraft,
 } from "@/lib/order-draft";
 import { todayKey } from "@/lib/utils";
+import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
 
 /**
  * Форма новой заявки (0.14): номер и дата создания (с 0.15.1), загрузка и выгрузка (с 0.15.0 — город,
@@ -124,6 +125,18 @@ function OrderFormInner({
   const pickLead = !lead;
   const selectedLead = lead ?? options.find((l) => l.id === f.leadId);
   const { number, createdAt, loading, unloading, loadingDate, unloadingDate, carrierName, carrierInn, carrierContact, carrierEmail } = f;
+
+  /** Выбор из справочника (0.17.2): название, ИНН, контакт, e-mail — их можно поправить. */
+  function pickCarrier(c: CarrierOption) {
+    changed.current = true;
+    setFields((prev) => ({
+      ...prev,
+      carrierName: c.name,
+      carrierInn: c.inn ?? "",
+      carrierContact: c.contact ?? "",
+      carrierEmail: c.email ?? "",
+    }));
+  }
 
   function clearForm() {
     const storage = browserDraftStorage();
@@ -297,20 +310,28 @@ function OrderFormInner({
 
         <Section title="Перевозчик">
           <Field label="Перевозчик" className="sm:col-span-2">
-            <Input
-              value={carrierName}
-              onChange={(e) => set("carrierName")(e.target.value)}
-              placeholder="ООО «Перевозчик»"
-            />
+            <CarrierSuggest query={carrierName} onPick={pickCarrier}>
+              <Input
+                value={carrierName}
+                onChange={(e) => set("carrierName")(e.target.value)}
+                autoComplete="off"
+                aria-label="Перевозчик"
+                placeholder="Название или ИНН — подсказки из справочника"
+              />
+            </CarrierSuggest>
           </Field>
           <Field label="ИНН перевозчика">
-            <Input
-              value={carrierInn}
-              onChange={(e) => set("carrierInn")(e.target.value)}
-              inputMode="numeric"
-              maxLength={14}
-              placeholder="10 или 12 цифр"
-            />
+            <CarrierSuggest query={carrierInn} onPick={pickCarrier}>
+              <Input
+                value={carrierInn}
+                onChange={(e) => set("carrierInn")(e.target.value)}
+                autoComplete="off"
+                inputMode="numeric"
+                maxLength={14}
+                aria-label="ИНН перевозчика"
+                placeholder="10 или 12 цифр"
+              />
+            </CarrierSuggest>
           </Field>
           <Field label="Контакт перевозчика">
             <Input

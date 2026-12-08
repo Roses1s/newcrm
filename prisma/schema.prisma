@@ -306,6 +306,26 @@ model Order {
   @@index([status])
 }
 
+/// Перевозчик — общий справочник для всех (с 0.17.2). Заявка хранит свою
+/// копию данных перевозчика (carrierName, carrierInn, …): правка или удаление
+/// записи справочника заявки не меняет. Новый перевозчик попадает сюда
+/// автоматически при сохранении заявки (см. src/lib/carriers-data.ts).
+model Carrier {
+  id      String  @id @default(cuid())
+  name    String
+  /// Название для сравнения (нижний регистр, ё → е, без кавычек и лишних пробелов)
+  nameKey String
+  /// ИНН (10 или 12 цифр) — уникален; без ИНН перевозчик узнаётся по названию
+  inn     String? @unique
+  contact String?
+  email   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([nameKey])
+}
+
 /// Вид точки маршрута заявки.
 enum OrderStopKind {
   LOADING   // загрузка

@@ -25,9 +25,15 @@
 // загрузки/выгрузки каждой заявки переносятся в первую точку (город — из
 // поля города, улица — часть адреса после первой запятой), затем колонки
 // loadingAddress, unloadingAddress, loadingCity, unloadingCity удаляются.
+//
+// Версия 0.17.2: справочник перевозчиков (таблица Carrier). Создаётся здесь
+// (как её создал бы `db push`) и один раз заполняется из заявок — объединение
+// по ИНН, без ИНН — по названию (mergeCarriersFromOrders). Потом таблица уже
+// есть, и шаг не повторяется: удалённые из справочника записи не вернутся.
 
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_STAGES, WAITING_STAGE_NAME, normStageName } from "./stages-core";
+import { mergeCarriersFromOrders, type OrderCarrierFields } from "./carriers-core";
 
 const prisma = new PrismaClient();
 
@@ -287,6 +293,41 @@ async function main() {
           await tx.$executeRawUnsafe(`ALTER TABLE "Order" DROP COLUMN IF EXISTS "${col}"`);
         }
         log.push(`точки маршрута заявок созданы из адресов — ${moved}; старые колонки адреса и города удалены`);
+      }
+
+      // 8. Справочник перевозчиков 0.17.2: таблица (DDL — как у `db push`)
+      //    и первичное заполнение из заявок.
+      if ((await tableExists(tx, "Order")) && !(await tableExists(tx, "Carrier"))) {
+        await tx.$executeRawUnsafe(`
+          CREATE TABLE "Carrier" (
+            "id" TEXT NOT NULL,
+            "name" TEXT NOT NULL,
+            "nameKey" TEXT NOT NULL,
+            "inn" TEXT,
+            "contact" TEXT,
+            "email" TEXT,
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL,
+            CONSTRAINT "Carrier_pkey" PRIMARY KEY ("id")
+          )`);
+        await tx.$executeRawUnsafe(`CREATE UNIQUE INDEX "Carrier_inn_key" ON "Carrier"("inn")`);
+        await tx.$executeRawUnsafe(`CREATE INDEX "Carrier_nameKey_idx" ON "Carrier"("nameKey")`);
+        const orders = await tx.$queryRawUnsafe<OrderCarrierFields[]>(
+          `SELECT "carrierName", "carrierInn", "carrierContact", "carrierEmail", "createdAt" FROM "Order"`,
+        );
+        const carriers = mergeCarriersFromOrders(orders);
+        for (const c of carriers) {
+          await tx.$executeRawUnsafe(
+            `INSERT INTO "Carrier" ("id", "name", "nameKey", "inn", "contact", "email", "updatedAt")
+             VALUES ('c' || md5(random()::text || clock_timestamp()::text || $1), $1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
+            c.name,
+            c.nameKey,
+            c.inn,
+            c.contact,
+            c.email,
+          );
+        }
+        log.push(`справочник перевозчиков создан; добавлено из заявок — ${carriers.length}`);
       }
     },
     { timeout: 120_000 },

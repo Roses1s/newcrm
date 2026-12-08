@@ -37,7 +37,8 @@ import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { cn, dayKeyOf, formatDate, formatMoney, todayKey } from "@/lib/utils";
-import type { OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
+import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
+import type { CarrierOption, OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). Точки маршрута — отдельно. */
 type Field = Exclude<keyof OrderPatch, "clientVat" | "carrierVat" | "hasTrailer">;
@@ -552,6 +553,15 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
     submit("hasTrailer", { hasTrailer: has }, prev);
   }
 
+  /** Выбор из справочника перевозчиков (0.17.2): четыре поля одним сохранением. */
+  function pickCarrier(c: CarrierOption) {
+    const patch = { carrierName: c.name, carrierInn: c.inn, carrierContact: c.contact, carrierEmail: c.email };
+    if (CARRIER_PICK_FIELDS.every((f) => (saved[f] ?? null) === patch[f])) return;
+    const prev = saved;
+    setSaved({ ...saved, ...patch }); // поля сразу показывают выбранное
+    submit("carrierName", patch, prev);
+  }
+
   function submit(field: ErrorKey, patch: OrderPatch, rollback?: OrderDTO) {
     run(field, () => updateOrder(saved.id, patch), rollback);
   }
@@ -657,8 +667,8 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
       </Section>
 
       <Section title="Исполнитель">
-        <TextRow {...common} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
-        <TextRow {...common} field="carrierInn" label="ИНН перевозчика" inputMode="decimal" mono placeholder="10 или 12 цифр" />
+        <CarrierFieldRow {...common} onPick={pickCarrier} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
+        <CarrierFieldRow {...common} onPick={pickCarrier} field="carrierInn" label="ИНН перевозчика" placeholder="10 или 12 цифр" />
         <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
         <TextRow {...common} field="carrierEmail" label="E-mail перевозчика" type="email" inputMode="email" placeholder="mail@company.ru" />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
@@ -834,6 +844,61 @@ function CommitInput({
     <textarea {...handlers} rows={3} className={cn(cls, "h-auto min-h-[4.5rem] resize-y py-1.5 font-medium")} />
   ) : (
     <input {...handlers} type={type} inputMode={inputMode} max={max} className={cls} />
+  );
+}
+
+const CARRIER_PICK_FIELDS = ["carrierName", "carrierInn", "carrierContact", "carrierEmail"] as const;
+
+/**
+ * «Перевозчик» и «ИНН перевозчика» (0.17.2): как TextRow, плюс подсказки из
+ * справочника — выбор подставляет название, ИНН, контакт и e-mail.
+ */
+function CarrierFieldRow({
+  order,
+  field,
+  label,
+  onSave,
+  onPick,
+  error,
+  placeholder,
+}: {
+  order: OrderDTO;
+  field: "carrierName" | "carrierInn";
+  label: string;
+  onSave: (field: Field, value: string) => void;
+  onPick: (carrier: CarrierOption) => void;
+  error: FieldError;
+  placeholder: string;
+}) {
+  const invalid = error?.field === field;
+  const setter = useRef<((value: string) => void) | null>(null);
+  const handlers = useCommitInput(shown(order, field), (v) => onSave(field, v), error, false, setter);
+  const isInn = field === "carrierInn";
+  return (
+    <Row label={label} field={field}>
+      <CarrierSuggest
+        query={handlers.value}
+        onPick={(c) => {
+          setter.current?.((isInn ? c.inn : c.name) ?? "");
+          onPick(c);
+        }}
+      >
+        <input
+          {...handlers}
+          aria-label={label}
+          aria-invalid={invalid || undefined}
+          placeholder={placeholder}
+          maxLength={isInn ? 20 : 300}
+          inputMode={isInn ? "decimal" : undefined}
+          className={cn(
+            INPUT,
+            isInn && "font-mono text-xs tracking-[0.01em]",
+            invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
+          )}
+        />
+      </CarrierSuggest>
+      {invalid && <FieldErrorText text={error.text} />}
+    </Row>
   );
 }
 
@@ -1136,8 +1201,11 @@ function useCommitInput(
   onCommit: (value: string) => void,
   resetKey?: unknown,
   multiline?: boolean,
+  /** Сюда кладётся setDraft — чтобы подставить значение снаружи (подсказки перевозчика). */
+  draftSetter?: { current: ((value: string) => void) | null },
 ) {
   const [draft, setDraft] = useState(value);
+  if (draftSetter) draftSetter.current = setDraft;
   const focused = useRef(false);
   const skipBlur = useRef(false);
 

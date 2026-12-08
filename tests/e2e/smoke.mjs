@@ -2069,6 +2069,124 @@ console.log('\n▶ 0.17.1: «Аналитика → По менеджерам»'
   check('месяц без данных — в списке, нули в «Итого»', p.html.includes('<option value="2020-05" selected="">') && cell(p.html, 'data-mt-count') === '0');
 }
 
+console.log('\n▶ 0.17.2: «Перевозчики»');
+{
+  const { execFileSync } = await import('node:child_process');
+  const APP_ROOT = path.resolve(APP, '../../..');
+  const prepare = () => execFileSync('npx', ['tsx', 'prisma/prepare-db.ts'], { cwd: APP_ROOT, env: { ...process.env }, encoding: 'utf8', timeout: 180_000 });
+  const carriers = async () => (await db.query('select id, name, "nameKey", inn, contact, email from "Carrier" order by name')).rows;
+  const byInn = async (inn) => (await db.query('select * from "Carrier" where inn=$1', [inn])).rows;
+  const byKey = async (key) => (await db.query('select * from "Carrier" where "nameKey"=$1', [key])).rows;
+
+  // Первичное заполнение (prepare-db, шаг 8): таблицы нет → создаётся и заполняется из заявок.
+  await db.query('drop table "Carrier"');
+  const log1 = prepare();
+  const list = await carriers();
+  const m = log1.match(/справочник перевозчиков создан; добавлено из заявок — (\d+)/);
+  check('prepare-db: справочник создан и заполнен из заявок', !!m && Number(m[1]) === list.length && list.length > 0, log1.trim());
+  const inns = (await db.query(`select distinct regexp_replace("carrierInn", '\\s', '', 'g') inn from "Order" where "carrierInn" ~ '^\\s*(\\d{10}|\\d{12})\\s*$' and coalesce(btrim("carrierName"), '') <> ''`)).rows.map((x) => x.inn);
+  check(`каждый ИНН из заявок — ровно одна запись (${inns.length})`, inns.length > 0 && inns.every((i) => list.filter((c) => c.inn === i).length === 1));
+  const magLast = (await db.query(`select "carrierName" n from "Order" where "carrierInn"='7701234567' and coalesce(btrim("carrierName"), '') <> '' order by "createdAt" desc limit 1`)).rows[0];
+  const mag = list.find((c) => c.inn === '7701234567');
+  check('название — из самой свежей заявки с этим ИНН', !!mag && mag.name === magLast.n.replace(/\s+/g, ' ').trim(), JSON.stringify(mag));
+  const keys = list.map((c) => (c.inn ?? '') + '|' + c.nameKey);
+  check('без повторов (ИНН + название)', new Set(keys).size === keys.length);
+  check('заявки без ИНН — по названию (ИП Петров А. А. из сида)', list.some((c) => c.nameKey === 'ип петров а. а.' && !c.inn));
+  const log2 = prepare();
+  check('повторный запуск prepare-db — справочник не трогает', /изменений не требуется/.test(log2) && (await carriers()).length === list.length, log2.trim());
+  await db.query('delete from "Carrier" where id=$1', [mag.id]);
+  prepare();
+  check('удалённый перевозчик после перезапуска не возвращается', (await byInn('7701234567')).length === 0);
+
+  // Раздел, меню, поиск в шапке.
+  const A = await login('calls-a@detroid.ru', 'CallsPass123');
+  const B = await login('calls-b@detroid.ru', 'CallsPass123');
+  let p = await page('/carriers', A.cookie);
+  check('/carriers у менеджера — общий справочник', p.status === 200 && p.html.includes('data-carriers') && list.every((c) => p.html.includes(`data-carrier-row="${c.id}"`) || c.id === mag.id));
+  check('колонки: перевозчик, ИНН, контакт, e-mail, заявок, последняя заявка',
+    ['Перевозчик</th>', 'ИНН</th>', 'Контакт</th>', 'E-mail</th>', 'Заявок</th>', 'Последняя заявка</th>'].every((t) => p.html.includes(t)));
+  check('пункт меню «Перевозчики»', p.html.includes('href="/carriers"') && p.html.includes('Перевозчики'));
+  check('поиск в шапке ищет перевозчиков', p.html.includes('Поиск: название, ИНН, контакт…'));
+  check('/carriers без входа — на вход', [302, 303, 307].includes((await page('/carriers')).status));
+  const petrov = list.find((c) => c.nameKey === 'ип петров а. а.');
+  const petrovOrders = (await db.query(`select count(*)::int n, max("createdAt") t from "Order" where coalesce("carrierInn", '') = '' and lower(btrim("carrierName"))=lower('ИП Петров А. А.')`)).rows[0];
+  const prow = (() => { const i = p.html.indexOf(`data-carrier-row="${petrov.id}"`); return p.html.slice(i, p.html.indexOf('</tr>', i)); })();
+  check(`«Заявок» и «Последняя заявка» — по всем заявкам (${petrovOrders.n})`,
+    prow.includes(`data-c-count="">${petrovOrders.n}<`) || new RegExp(`data-c-count[^>]*>${petrovOrders.n}<`).test(prow), prow.slice(0, 400));
+  check('дата последней заявки (МСК)', prow.includes(new Date(petrovOrders.t).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' })));
+
+  // Действия справочника: любой добавляет, правит, удаляет (В1); проверки полей.
+  let r = await action('createCarrier', [{ name: '  ООО  «Северный путь» ', inn: '7712 345 678', contact: 'Ирина, +7 900 000-00-01', email: 'Sever@Mail.RU' }], { cookie: A.cookie, path: '/carriers' });
+  check('добавить перевозчика (менеджер)', r.data?.ok === true, JSON.stringify(r.data));
+  const sever = (await byInn('7712345678'))[0];
+  check('название без лишних пробелов, ИНН без пробелов, e-mail в нижнем регистре', sever?.name === 'ООО «Северный путь»' && sever?.email === 'sever@mail.ru' && sever?.nameKey === 'ооо северный путь', JSON.stringify(sever));
+  r = await action('createCarrier', [{ name: 'Другое имя', inn: '7712345678', contact: '', email: '' }], { cookie: B.cookie, path: '/carriers' });
+  check('тот же ИНН — ошибка', r.data?.error === 'Перевозчик с ИНН 7712345678 уже есть в справочнике — «ООО «Северный путь»»', JSON.stringify(r.data));
+  r = await action('createCarrier', [{ name: 'Без ИНН Тест', inn: '', contact: '', email: '' }], { cookie: B.cookie, path: '/carriers' });
+  const r2 = await action('createCarrier', [{ name: 'без инн  тест', inn: '', contact: '', email: '' }], { cookie: A.cookie, path: '/carriers' });
+  check('без ИНН то же название — ошибка', r.data?.ok === true && r2.data?.error === 'Перевозчик «Без ИНН Тест» без ИНН уже есть в справочнике', JSON.stringify(r2.data));
+  check('пустое название — ошибка', (await action('createCarrier', [{ name: '  ', inn: '', contact: '', email: '' }], { cookie: A.cookie, path: '/carriers' })).data?.error === 'Укажите название перевозчика');
+  check('неверный ИНН — ошибка', (await action('createCarrier', [{ name: 'Х', inn: '123', contact: '', email: '' }], { cookie: A.cookie, path: '/carriers' })).data?.error === 'ИНН перевозчика — 10 или 12 цифр');
+  check('неверный e-mail — ошибка', (await action('createCarrier', [{ name: 'Х', inn: '', contact: '', email: 'нет' }], { cookie: A.cookie, path: '/carriers' })).data?.error === 'Некорректный e-mail перевозчика');
+  r = await action('createCarrier', [{ name: 'Аноним Без Входа', inn: '', contact: '', email: '' }], { path: '/carriers' });
+  check('без входа — отказ', r.data?.ok !== true && (await byKey('аноним без входа')).length === 0, `${r.status} ${JSON.stringify(r.data)}`);
+  r = await action('updateCarrier', [sever.id, { name: 'ООО «Северный путь+»', inn: '7712345678', contact: 'Ирина', email: '' }], { cookie: B.cookie, path: '/carriers' });
+  const sever2 = (await byInn('7712345678'))[0];
+  check('изменить чужого перевозчика (другой менеджер)', r.data?.ok === true && sever2.name === 'ООО «Северный путь+»' && sever2.contact === 'Ирина' && sever2.email === null, JSON.stringify(r.data));
+  const noInn = (await byKey('без инн тест'))[0];
+  r = await action('updateCarrier', [noInn.id, { name: 'Без ИНН Тест', inn: '7712345678', contact: '', email: '' }], { cookie: A.cookie, path: '/carriers' });
+  check('изменить: ИНН другого перевозчика — ошибка', r.data?.error?.startsWith('Перевозчик с ИНН 7712345678 уже есть'), JSON.stringify(r.data));
+  r = await action('deleteCarrier', [noInn.id], { cookie: B.cookie, path: '/carriers' });
+  check('удалить (любой)', r.data?.ok === true && (await byKey('без инн тест')).length === 0);
+  check('удалить ещё раз — «не найден»', (await action('deleteCarrier', [noInn.id], { cookie: A.cookie, path: '/carriers' })).data?.error === 'Перевозчик не найден — возможно, его уже удалили');
+  r = await action('listCarrierOptions', [], { cookie: A.cookie, path: '/orders' });
+  check('подсказки формы заявки: весь справочник', r.data?.ok === true && r.data.carriers.length === (await carriers()).length && r.data.carriers.some((c) => c.inn === '7712345678' && c.contact === 'Ирина'), JSON.stringify(r.data).slice(0, 200));
+  r = await action('listCarrierOptions', [], { path: '/orders' });
+  check('подсказки без входа — отказ', r.data?.ok !== true && !r.raw.includes('7712345678'), `${r.status} ${JSON.stringify(r.data)}`);
+
+  // Автодобавление (Б1) при сохранении заявки; заявка хранит свою копию.
+  const aId = await userId('calls-a@detroid.ru');
+  const leadA = (await db.query('select id from "Lead" where "assignedManagerId"=$1 order by "createdAt" limit 1', [aId])).rows[0].id;
+  const base = { status: 'NEW', loadingStops: [{ city: 'Москва' }], unloadingStops: [{ city: 'Тула' }], clientRate: null, carrierRate: null };
+  const before = (await carriers()).length;
+  let o = await action('createOrder', [leadA, { ...base, carrierName: 'ООО «Новый Ветер»', carrierInn: '500100732259', carrierContact: 'Глеб', carrierEmail: 'veter@ya.ru' }], { cookie: A.cookie, path: '/orders' });
+  const veter = (await byInn('500100732259'))[0];
+  check('новая заявка с новым перевозчиком — он в справочнике', o.data?.ok === true && veter?.name === 'ООО «Новый Ветер»' && veter.contact === 'Глеб' && veter.email === 'veter@ya.ru', JSON.stringify(o.data).slice(0, 200));
+  o = await action('createOrder', [leadA, { ...base, carrierName: 'Ветер (другое написание)', carrierInn: '500100732259', carrierContact: 'Кто-то', carrierEmail: null }], { cookie: A.cookie, path: '/orders' });
+  const veter2 = await byInn('500100732259');
+  check('тот же ИНН — новой записи нет, справочник не перезаписан', o.data?.ok === true && veter2.length === 1 && veter2[0].name === 'ООО «Новый Ветер»' && veter2[0].contact === 'Глеб');
+  const ord = o.data.order;
+  check('…а в заявке — её данные', ord.carrierName === 'Ветер (другое написание)' && ord.carrierContact === 'Кто-то');
+  o = await action('createOrder', [leadA, { ...base, carrierName: null }], { cookie: A.cookie, path: '/orders' });
+  check('заявка без перевозчика — справочник не меняется', o.data?.ok === true && (await carriers()).length === before + 1);
+  const blank = o.data.order;
+  // Страница заявки сохраняет поля по одному — без дублей.
+  await action('updateOrder', [blank.id, { carrierName: 'ИП  Поля Пошагово' }], { cookie: A.cookie, path: '/orders' });
+  let step = await byKey('ип поля пошагово');
+  check('страница заявки: название — запись без ИНН', step.length === 1 && step[0].inn === null && step[0].name === 'ИП Поля Пошагово', JSON.stringify(step));
+  await action('updateOrder', [blank.id, { carrierInn: '7707083893' }], { cookie: A.cookie, path: '/orders' });
+  await action('updateOrder', [blank.id, { carrierContact: 'Поля, +7 900 1' }], { cookie: A.cookie, path: '/orders' });
+  step = await byKey('ип поля пошагово');
+  check('…затем ИНН и контакт — дописаны в ту же запись (без дубля)', step.length === 1 && step[0].inn === '7707083893' && step[0].contact === 'Поля, +7 900 1', JSON.stringify(step));
+  await action('updateOrder', [blank.id, { carrierContact: 'Другой контакт' }], { cookie: A.cookie, path: '/orders' });
+  check('…заполненное поле справочника не перезаписывается', (await byKey('ип поля пошагово'))[0].contact === 'Поля, +7 900 1');
+  // Выбор из подсказок — четыре поля одним сохранением.
+  o = await action('updateOrder', [blank.id, { carrierName: sever2.name, carrierInn: sever2.inn, carrierContact: sever2.contact, carrierEmail: null }], { cookie: A.cookie, path: '/orders' });
+  check('выбор из справочника — 4 поля одним сохранением', o.data?.ok === true && o.data.order.carrierName === 'ООО «Северный путь+»' && o.data.order.carrierInn === '7712345678' && o.data.order.carrierContact === 'Ирина' && (await byInn('7712345678')).length === 1);
+  // Правка и удаление в справочнике заявку не меняют.
+  await action('updateCarrier', [sever2.id, { name: 'ООО «Переименован»', inn: '7712345678', contact: 'Новый', email: 'x@y.ru' }], { cookie: B.cookie, path: '/carriers' });
+  await action('deleteCarrier', [sever2.id], { cookie: B.cookie, path: '/carriers' });
+  const kept = (await db.query('select "carrierName", "carrierInn", "carrierContact" from "Order" where id=$1', [blank.id])).rows[0];
+  check('правка и удаление перевозчика заявку не меняют', kept.carrierName === 'ООО «Северный путь+»' && kept.carrierInn === '7712345678' && kept.carrierContact === 'Ирина', JSON.stringify(kept));
+  o = await action('copyOrder', [blank.id], { cookie: A.cookie, path: '/orders' });
+  check('копия заявки с удалённым перевозчиком — он снова в справочнике', o.data?.ok === true && (await byInn('7712345678'))[0]?.name === 'ООО «Северный путь+»');
+  p = await page('/carriers', B.cookie);
+  const vrow = (() => { const i = p.html.indexOf(`data-carrier-row="${veter.id}"`); return p.html.slice(i, p.html.indexOf('</tr>', i)); })();
+  check('«Заявок» у нового перевозчика — 2 (по ИНН, разные названия)', new RegExp(`data-c-count[^>]*>2<`).test(vrow), vrow.slice(0, 300));
+  p = await page(`/orders/${ord.number}`, A.cookie);
+  check('страница заявки: поля перевозчика на месте', p.status === 200 && p.html.includes('data-field="carrierName"') && p.html.includes('data-field="carrierInn"') && p.html.includes('value="Ветер (другое написание)"'));
+}
+
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);
 await db.end();
 process.exit(failed ? 1 : 0);

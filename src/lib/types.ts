@@ -371,3 +371,19 @@ export type FeedItem =
       text: string | null;
       changes: FieldChange[];
     };
+
+/** Перевозчик для подсказок в форме заявки (0.17.2). */
+export type CarrierOption = {
+  id: string;
+  name: string;
+  inn: string | null;
+  contact: string | null;
+  email: string | null;
+};
+
+/** Строка раздела «Перевозчики» (0.17.2): запись справочника и заявки с ней. */
+export type CarrierRow = CarrierOption & {
+  orderCount: number;
+  /** «Дата заявки» последней заявки (ISO) или null. */
+  lastOrderAt: string | null;
+};

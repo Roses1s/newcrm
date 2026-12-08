@@ -9,6 +9,7 @@ import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
+import { ensureCarrier } from "@/lib/carriers-data";
 import { dayKeyOf, todayKey } from "@/lib/utils";
 import type {
   OrderDTO,
@@ -62,6 +63,10 @@ type OrderData = {
 };
 
 class InputError extends Error {}
+
+/** Поля перевозчика в заявке — при их изменении обновляется справочник (0.17.2). */
+const CARRIER_FIELDS = ["carrierName", "carrierInn", "carrierContact", "carrierEmail"] as const;
+const CARRIER_SELECT = { carrierName: true, carrierInn: true, carrierContact: true, carrierEmail: true } as const;
 
 function text(value: unknown, label: string, max = MAX_TEXT): string | null {
   if (value === null || value === undefined) return null;
@@ -320,6 +325,7 @@ function revalidate(leadId: string) {
   revalidatePath("/orders");
   revalidatePath("/orders/[number]", "page");
   revalidatePath("/clients");
+  revalidatePath("/carriers");
   revalidatePath(`/clients/${leadId}`);
   revalidatePath("/leads");
   revalidatePath(`/leads/${leadId}`);
@@ -426,6 +432,8 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     throw e;
   }
 
+  // Новый перевозчик — в справочник (0.17.2).
+  await ensureCarrier(data);
   revalidate(lead.id);
   return { ok: true, order: await loadDTO(created.id) };
 }
@@ -470,6 +478,11 @@ export async function updateOrder(id: string, input: OrderPatch): Promise<OrderR
     if (e instanceof InputError) return { ok: false, error: e.message };
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
     throw e;
+  }
+  // Изменились данные перевозчика — новый перевозчик попадает в справочник (0.17.2).
+  if (CARRIER_FIELDS.some((f) => data[f] !== undefined)) {
+    const cur = await prisma.order.findUnique({ where: { id: own.id }, select: CARRIER_SELECT });
+    if (cur) await ensureCarrier(cur);
   }
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(own.id) };
@@ -627,6 +640,7 @@ export async function copyOrder(id: string): Promise<OrderResult> {
     throw e;
   }
 
+  await ensureCarrier(src);
   revalidate(own.leadId);
   return { ok: true, order: await loadDTO(created.id) };
 }
