@@ -219,15 +219,17 @@ gunzip -c backups/db-ДАТА.sql.gz | docker compose exec -T db sh -c 'psql -U 
 
 ### Переход сервера на другую ветку (однократно)
 
-Рабочая ветка сменилась с `arena/21e7f483-newcrm` (архив, не меняется) на
-`arena/176fe04c-newcrm`. Если сервер ставился со старой ветки:
+Каждый новый чат Arena работает в своей ветке. Когда рабочая ветка меняется,
+сервер нужно один раз переключить на неё. Новую ветку называет агент, и он
+же вписывает её в `docs/STATUS.md`:
 
 ```bash
-cd /home/crm/newcrm
-sudo -u crm env BRANCH=arena/176fe04c-newcrm ./scripts/deploy.sh < /dev/null
+sudo -u crm env BRANCH=<новая ветка> /home/crm/newcrm/scripts/deploy.sh
 ```
 
-Дальше — обычный `deploy.sh` (он запоминает текущую ветку).
+Дальше достаточно обычного `deploy.sh`: он обновляет ту ветку, на которой
+стоит клон. Прежние ветки остаются архивом.
+Пример прошлого перехода: `arena/21e7f483-newcrm` → `arena/176fe04c-newcrm`.
 
 ---
 
