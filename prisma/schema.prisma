@@ -374,11 +374,30 @@ model City {
   population Int?
   source     CitySource @default(MANUAL)
   stops      OrderStop[]
+  aliases    CityAlias[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([nameKey])
+}
+
+/// Другое написание города (0.18.1): запоминается при объединении («Питер» →
+/// Санкт-Петербург). Введённый в заявку текст с таким написанием сам
+/// связывается с городом; в подсказках «питер» находит Санкт-Петербург.
+/// Журнала объединений нет — только само написание.
+model CityAlias {
+  id      String @id @default(cuid())
+  cityId  String
+  city    City   @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  /// Написание, как в заявке
+  name    String
+  /// Для сравнения (cityKey) — одно написание ведёт к одному городу
+  nameKey String @unique
+
+  createdAt DateTime @default(now())
+
+  @@index([cityId])
 }
 
 /// Сессии, завершённые кнопкой «Выйти»: такой токен больше не принимается,

@@ -94,6 +94,9 @@ export function searchTarget(pathname: string): { label: string; placeholder: st
   if (pathname.startsWith("/carriers/")) {
     return { label: "Поиск рейсов", placeholder: "Поиск рейсов: город, кузов, №…", local: true };
   }
+  if (pathname === "/cities") {
+    return { label: "Поиск городов", placeholder: "Поиск: город, регион, написание…", local: true };
+  }
   if (pathname === "/clients") {
     return { label: "Поиск клиентов", placeholder: "Поиск: компания, ИНН, телефон…", local: true };
   }

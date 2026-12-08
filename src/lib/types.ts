@@ -389,6 +389,41 @@ export type CityOption = {
   /** «Московская обл», «Респ Адыгея»; у Москвы, СПб, Севастополя — null. */
   region: string | null;
   population: number | null;
+  /** Другие написания (0.18.1): «Питер» у Санкт-Петербурга — тоже ищутся. */
+  aliases: string[];
+};
+
+/** Откуда город справочника (0.18.0): начальный список, DaData, своё место. */
+export type CitySource = "SEED" | "DADATA" | "MANUAL";
+
+/** Заявка в раскрытой строке экрана «Города»: чужая — номер без ссылки. */
+export type CityOrderRef = { number: number; canOpen: boolean };
+
+/** Написание города не из справочника (экран «Города», 0.18.1). */
+export type CitySpellingRow = {
+  /** cityKey: без регистра, «ё» и «г.» — все варианты одной строкой. */
+  key: string;
+  /** Самое частое написание (при равенстве — из самой свежей заявки). */
+  name: string;
+  /** Все варианты написания, как в заявках. */
+  variants: string[];
+  orderCount: number;
+  /** «Дата заявки» последней заявки (ISO). */
+  lastOrderAt: string | null;
+  /** Заявки — новые сверху. */
+  orders: CityOrderRef[];
+};
+
+/** Город справочника на экране «Города» (0.18.1). */
+export type CityRow = {
+  id: string;
+  name: string;
+  region: string | null;
+  source: CitySource;
+  aliases: { id: string; name: string }[];
+  orderCount: number;
+  lastOrderAt: string | null;
+  orders: CityOrderRef[];
 };
 
 export type CarrierOption = {

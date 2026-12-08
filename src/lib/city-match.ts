@@ -8,10 +8,21 @@ export const MAX_CITY_SUGGESTIONS = 8;
 
 const norm = (v: string) => v.toLowerCase().replace(/ё/g, "е");
 
+/** Насколько название подходит под ввод: 0 — точно … 4 — где-то внутри; null — нет. */
+function nameRank(name: string, whole: string, first: string): number | null {
+  if (name === whole) return 0;
+  if (name.startsWith(whole)) return 1;
+  if (name.startsWith(first)) return 2;
+  if (name.split(/[\s-]+/).some((w) => w.startsWith(first))) return 3;
+  if (name.includes(first)) return 4;
+  return null;
+}
+
 /**
  * Города под ввод. Первое слово ищется в названии: точное совпадение, затем
  * начало названия, начало слова в названии («новгород» → Нижний Новгород),
- * затем любое вхождение. Остальные слова — в названии или регионе
+ * затем любое вхождение. Другие написания (0.18.1, «питер») ищутся так же,
+ * но после названий. Остальные слова — в названии или регионе
  * («кировск мурм» → Кировск, Мурманская обл). При равенстве — крупнее выше.
  */
 export function matchCities(list: CityOption[], query: string, max = MAX_CITY_SUGGESTIONS): CityOption[] {
@@ -22,13 +33,14 @@ export function matchCities(list: CityOption[], query: string, max = MAX_CITY_SU
   const scored: { c: CityOption; rank: number }[] = [];
   for (const c of list) {
     const name = norm(c.name);
-    let rank: number;
-    if (name === whole) rank = 0;
-    else if (name.startsWith(whole)) rank = 1;
-    else if (name.startsWith(first)) rank = 2;
-    else if (name.split(/[\s-]+/).some((w) => w.startsWith(first))) rank = 3;
-    else if (name.includes(first)) rank = 4;
-    else continue;
+    let rank = nameRank(name, whole, first);
+    if (rank === null) {
+      const byAlias = (c.aliases ?? [])
+        .map((a) => nameRank(cityKey(a), whole, first))
+        .filter((r): r is number => r !== null);
+      if (!byAlias.length) continue;
+      rank = 0.5 + Math.min(...byAlias);
+    }
     const hay = `${name} ${norm(c.region ?? "")}`;
     if (rank > 1 && !rest.every((w) => hay.includes(w))) continue;
     scored.push({ c, rank });
@@ -41,11 +53,13 @@ export function matchCities(list: CityOption[], query: string, max = MAX_CITY_SU
 
 /**
  * Город справочника, с которым сервер сам свяжет введённый текст: название
- * совпало ровно с одним городом. null — пусто, неоднозначно или нет такого.
+ * совпало ровно с одним городом, а если ни с одним — другое написание
+ * (0.18.1). null — пусто, неоднозначно или нет такого.
  */
 export function uniqueCity(list: CityOption[], text: string): CityOption | null {
   const key = cityKey(text);
   if (!key) return null;
   const same = list.filter((c) => cityKey(c.name) === key);
-  return same.length === 1 ? same[0] : null;
+  if (same.length) return same.length === 1 ? same[0] : null;
+  return list.find((c) => (c.aliases ?? []).some((a) => cityKey(a) === key)) ?? null;
 }
