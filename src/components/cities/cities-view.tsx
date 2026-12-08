@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { CityOption, CityOrderRef, CityRow, CitySpellingRow } from "@/lib/types";
+import type { CityOption, CityOrderRef, CityRow, CitySpellingRow, DadataSuggestion } from "@/lib/types";
 
 export type CitiesTab = "manual" | "used" | "all";
 
@@ -422,6 +422,11 @@ function CitiesTable({
                             своё место
                           </span>
                         )}
+                        {c.source === "DADATA" && (
+                          <span data-c-dadata className="ml-1.5 text-[0.6875rem] font-medium text-muted-foreground" title="Добавлен из подсказок DaData">
+                            DaData
+                          </span>
+                        )}
                         {c.region && (
                           <span className="block text-xs text-muted-foreground" data-c-region>
                             {c.region}
@@ -610,15 +615,24 @@ function CityForm({
   onSaved: (name: string, count: number) => void;
 }) {
   const [f, setF] = useState<CityInput>({ name: city?.name ?? from?.name ?? "", region: city?.region ?? "" });
+  // Выбрано из подсказки DaData (0.18.2) — место сохранится как город DaData.
+  const [fias, setFias] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const set = (k: keyof CityInput) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof CityInput) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setF({ ...f, [k]: e.target.value });
+    setFias(null);
+  };
+  const pickDadata = (d: DadataSuggestion) => {
+    setF({ name: d.name, region: d.region ?? "" });
+    setFias(d.fiasId);
+  };
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const res = city ? await safe(updateCity)(city.id, f) : await safe(createCity)(f, from?.key);
+      const res = city ? await safe(updateCity)(city.id, f) : await safe(createCity)(f, from?.key, fias ?? undefined);
       if (res.ok) onSaved(f.name.replace(/\s+/g, " ").trim(), res.count);
       else setError(res.error);
     });
@@ -640,7 +654,18 @@ function CityForm({
       <form onSubmit={submit} className="space-y-4" data-city-form>
         <div className="space-y-1.5">
           <Label htmlFor="city-name">Название</Label>
-          <Input id="city-name" value={f.name} onChange={set("name")} required maxLength={100} placeholder="Шушары" />
+          {city ? (
+            <Input id="city-name" value={f.name} onChange={set("name")} required maxLength={100} placeholder="Шушары" />
+          ) : (
+            <CitySuggest mode="dadata" query={f.name} onPick={() => {}} onPickDadata={pickDadata}>
+              <Input id="city-name" value={f.name} onChange={set("name")} required maxLength={100} placeholder="Шушары" autoComplete="off" />
+            </CitySuggest>
+          )}
+          {fias && (
+            <p className="text-xs text-muted-foreground" data-city-from-dadata>
+              Из подсказок DaData — название и регион, как в ФИАС
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="city-region">Регион</Label>

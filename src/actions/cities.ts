@@ -1,7 +1,7 @@
 "use server";
 
 // Справочник городов: подсказки в полях города (0.18.0) и экран «Города»
-// (0.18.1). Справочник общий; объединять написания, добавлять свои места,
+// (0.18.1), города из подсказок DaData (0.18.2). Справочник общий; объединять написания, добавлять свои места,
 // менять и удалять их может любой пользователь (решение 4б). Города
 // начального списка (и из DaData) не меняются и не удаляются. Объединение и
 // переименование меняют текст города в заявках (решение 1а); журнала нет (2б),
@@ -11,6 +11,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getCityOptions } from "@/lib/cities-data";
+import { dadata } from "@/lib/dadata";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { STOP_LIMITS } from "@/lib/order-stops";
 import { cityKey, cityLabel } from "../../prisma/cities-core";
@@ -22,7 +23,8 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 export type CityInput = { name: string; region: string };
 
 const GONE = "Город не найден — обновите страницу";
-const SEED_LOCKED = "Город из начального списка менять нельзя — только свои места";
+const SEED_LOCKED = "Город из начального списка или DaData менять нельзя — только свои места";
+const DADATA_STALE = "Подсказка DaData устарела — введите название ещё раз";
 const MAX_REGION = 100;
 
 class InputError extends Error {}
@@ -136,20 +138,76 @@ export async function mergeCitySpelling(key: string, cityId: string): Promise<Re
 }
 
 /**
+ * Город из подсказки DaData (0.18.2), выбранный в поле города: сохраняется в
+ * справочник (источник DADATA — не меняется и не удаляется, как начальный
+ * список) и сразу возвращается для подсказок. Данные берутся из показанной
+ * сервером подсказки, не из браузера. Уже есть (тот же код ФИАС или то же
+ * название с тем же регионом) — возвращается имеющийся. Старые заявки сами
+ * не связываются: «Октябрьский» в них может быть другим посёлком.
+ */
+export async function addDadataCity(fiasId: string): Promise<Result<{ city: CityOption }>> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (typeof fiasId !== "string" || !fiasId || fiasId.length > 100) return { ok: false, error: "Некорректные данные" };
+  const select = { id: true, name: true, region: true, population: true, aliases: { select: { name: true } } } as const;
+  const option = (c: { id: string; name: string; region: string | null; population: number | null; aliases: { name: string }[] }): CityOption => ({
+    ...c,
+    aliases: c.aliases.map((a) => a.name),
+  });
+  const existing = await prisma.city.findUnique({ where: { fiasId }, select });
+  if (existing) return { ok: true, city: option(existing) };
+  const d = dadata().picked(fiasId);
+  if (!d) return { ok: false, error: DADATA_STALE };
+  try {
+    const city = await prisma.$transaction(async (tx) => {
+      const nameKey = cityKey(d.name);
+      const same = await tx.city.findMany({ where: { nameKey }, select });
+      const dup = same.find((c) => sameRegion(c.region, d.region));
+      if (dup) return dup;
+      await checkDuplicate(tx, { name: d.name, nameKey, region: d.region });
+      return tx.city.create({
+        data: { name: d.name, nameKey, region: d.region, fiasId, lat: d.lat, lon: d.lon, source: "DADATA" },
+        select,
+      });
+    });
+    refresh();
+    return { ok: true, city: option(city) };
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      const again = await prisma.city.findUnique({ where: { fiasId }, select });
+      if (again) return { ok: true, city: option(again) };
+    }
+    return fail(e);
+  }
+}
+
+/**
  * «Добавить место» и «Добавить в справочник»: своё место (название, регион).
  * `fromKey` — написание, из которого добавляют: его заявки связываются с
  * новым местом (и, если название поправили, написание запоминается). Без
  * него с местом связываются заявки, где название совпало однозначно.
+ * `fiasId` (0.18.2) — место выбрано из подсказки DaData: название, регион и
+ * координаты — из подсказки, источник DADATA.
  */
-export async function createCity(input: CityInput, fromKey?: string): Promise<Result<{ id: string; count: number }>> {
+export async function createCity(input: CityInput, fromKey?: string, fiasId?: string): Promise<Result<{ id: string; count: number }>> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
-  if (fromKey !== undefined && (typeof fromKey !== "string" || !fromKey)) return { ok: false, error: "Некорректные данные" };
+  if (fromKey !== undefined && fromKey !== null && (typeof fromKey !== "string" || !fromKey)) return { ok: false, error: "Некорректные данные" };
+  if (fiasId !== undefined && fiasId !== null && (typeof fiasId !== "string" || !fiasId || fiasId.length > 100)) return { ok: false, error: "Некорректные данные" };
   try {
     const res = await prisma.$transaction(async (tx) => {
-      const data = parseInput(input);
+      const d = fiasId ? dadata().picked(fiasId) : null;
+      if (fiasId && !d) throw new InputError(DADATA_STALE);
+      const data = d ? parseInput({ name: d.name, region: d.region ?? "" }) : parseInput(input);
+      if (fiasId) {
+        const had = await tx.city.findUnique({ where: { fiasId }, select: { name: true, region: true } });
+        if (had) throw new InputError(`«${had.name}»${had.region ? ` (${had.region})` : ""} уже есть в справочнике`);
+      }
       await checkDuplicate(tx, data);
-      const city = await tx.city.create({ data: { ...data, source: "MANUAL" }, select: { id: true, name: true } });
+      const city = await tx.city.create({
+        data: d ? { ...data, fiasId, lat: d.lat, lon: d.lon, source: "DADATA" } : { ...data, source: "MANUAL" },
+        select: { id: true, name: true },
+      });
       let count = 0;
       if (fromKey) {
         const stops = await unlinkedStops(tx, fromKey);
@@ -232,7 +290,7 @@ export async function mergeCity(fromId: string, toId: string): Promise<Result<{ 
         tx.city.findUnique({ where: { id: toId }, select: { id: true, name: true, nameKey: true } }),
       ]);
       if (!from || !to) throw new InputError(GONE);
-      if (from.source !== "MANUAL") throw new InputError("Город из начального списка не объединяется — объедините с ним своё место");
+      if (from.source !== "MANUAL") throw new InputError("Город из начального списка или DaData не объединяется — объедините с ним своё место");
       const stops = await tx.orderStop.findMany({ where: { cityId: from.id }, select: { id: true, orderId: true } });
       await tx.orderStop.updateMany({ where: { cityId: from.id }, data: { cityId: to.id, city: to.name } });
       await tx.cityAlias.updateMany({ where: { cityId: from.id }, data: { cityId: to.id } });

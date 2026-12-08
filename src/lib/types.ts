@@ -393,6 +393,16 @@ export type CityOption = {
   aliases: string[];
 };
 
+/** Подсказка DaData в поле города (0.18.2): ещё не в справочнике. */
+export type DadataSuggestion = {
+  fiasId: string;
+  name: string;
+  /** «Ленинградская обл, Пушкинский р-н»; у городов федерального значения — null. */
+  region: string | null;
+  /** «посёлок», «город» — для показа. */
+  kind: string | null;
+};
+
 /** Откуда город справочника (0.18.0): начальный список, DaData, своё место. */
 export type CitySource = "SEED" | "DADATA" | "MANUAL";
 

@@ -42,6 +42,10 @@ services:
       PORT: "3000"
       # Файлы из чаттера лидов (отдельный volume — переживает пересборку)
       UPLOAD_DIR: /app/uploads
+      # Подсказки городов DaData (0.18.2): ключ — только в .env сервера,
+      # в браузер не попадает. Пусто — только свой справочник городов.
+      DADATA_API_KEY: ${DADATA_API_KEY:-}
+      DADATA_DAILY_LIMIT: ${DADATA_DAILY_LIMIT:-9000}
     volumes:
       - uploads:/app/uploads
     # Публикуем только на localhost — доступ будет через Nginx на хосте
