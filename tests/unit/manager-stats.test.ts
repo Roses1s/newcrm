@@ -1,0 +1,48 @@
+// «Аналитика → По менеджерам» (0.17.1). Запуск: npm run test:unit
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildManagerStats, periodOptions, sumManagerStats } from "../../src/lib/monthly-stats";
+
+const at = (month: string, day = 5) => `${month}-${String(day).padStart(2, "0")}T09:00:00Z`;
+const people = [
+  { id: "m1", name: "Анна", isActive: true },
+  { id: "m2", name: "Борис", isActive: true },
+  { id: "m3", name: "Вера", isActive: false },
+  { id: "m4", name: "Глеб", isActive: false },
+];
+// 4 × (130 000 / 100 000, перевозчик без НДС) в одном месяце: итог месяца 19 672,13 (реестр),
+// а у каждого из двух менеджеров по 9 836,07 — сумма колонки 19 672,14.
+const reg = (managerId: string, month = "2026-12") => ({ managerId, clientRate: 130000, carrierRate: 100000, carrierVat: "NONE" as const, createdAt: at(month) });
+
+test("месяц: строки по менеджерам, «Итого» = итог месяца как в реестре", () => {
+  const orders = [reg("m1"), reg("m1"), reg("m2"), reg("m2"), reg("m2", "2026-11"), { managerId: "m1", clientRate: 5000, carrierRate: null, createdAt: at("2026-12") }];
+  const leads = [{ managerId: "m1", createdAt: at("2026-12", 1) }, { managerId: "m2", createdAt: at("2026-11") }, { managerId: "m3", createdAt: at("2026-12", 2) }];
+  const { rows, total } = buildManagerStats(orders, leads, people, "2026-12");
+  assert.deepEqual(rows.map((r) => [r.name, r.count, r.turnover, r.margin, r.newLeads]), [
+    ["Анна", 3, 265000, 9836.07, 1],
+    ["Борис", 2, 260000, 9836.07, 0],
+    ["Вера (отключён)", 0, 0, 0, 1], // отключённая — показана, потому что есть новый лид
+  ]);
+  assert.deepEqual(total, { count: 5, turnover: 525000, margin: 19672.13, newLeads: 2 });
+  assert.equal(sumManagerStats(rows).margin, 19672.14); // поэтому подпись «может отличаться на копейки»
+});
+
+test("за всё время: маржа менеджера — по месяцам; «Итого» = сумма итогов месяцев", () => {
+  const orders = [reg("m1"), reg("m1"), reg("m2"), reg("m2"), reg("m2", "2026-11")];
+  const { rows, total } = buildManagerStats(orders, [], people, null);
+  // Борис: декабрь 9 836,07 + ноябрь 4 918,03 = 14 754,10
+  assert.deepEqual(rows.map((r) => [r.managerId, r.count, r.margin]), [["m2", 3, 14754.1], ["m1", 2, 9836.07]]);
+  assert.deepEqual(total, { count: 5, turnover: 650000, margin: 19672.13 + 4918.03, newLeads: 0 });
+});
+
+test("пустой месяц: активные с нулями, отключённые без данных скрыты", () => {
+  const { rows, total } = buildManagerStats([reg("m4", "2026-10")], [], people, "2026-12");
+  assert.deepEqual(rows.map((r) => r.name), ["Анна", "Борис"]);
+  assert.deepEqual(total, { count: 0, turnover: 0, margin: 0, newLeads: 0 });
+});
+
+test("periodOptions — месяцы с данными и текущий, новые сверху, без повторов, месяц по МСК", () => {
+  // 31.08 22:30 UTC — это уже 1 сентября по Москве.
+  assert.deepEqual(periodOptions([at("2026-09"), at("2026-11"), at("2026-09", 20), "2026-08-31T22:30:00Z"], "2026-12"), ["2026-12", "2026-11", "2026-09"]);
+  assert.deepEqual(periodOptions([], "2027-01"), ["2027-01"]);
+});

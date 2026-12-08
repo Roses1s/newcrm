@@ -92,3 +92,101 @@ export function marginPercent(margin: number, turnover: number): number | null {
   if (!turnover) return null;
   return Math.round((margin / turnover) * 1000) / 10;
 }
+
+// ---------------------------------------------------------------------------
+// «По менеджерам» (0.17.1, только Admin): заявки, оборот, маржа и новые лиды
+// каждого менеджера за месяц или за всё время. Заявка и лид считаются за
+// менеджером, за которым клиент закреплён СЕЙЧАС (как «Заявки», «Клиенты» и
+// фильтр «Аналитики»). Маржа менеджера — по правилу «по месяцам» (каждый
+// месяц округляется отдельно), поэтому сумма колонки может отличаться от
+// «Итого» на копейки: «Итого» считается по всем заявкам сразу и совпадает с
+// итогом месяца в таблице выше (и с реестром).
+// ---------------------------------------------------------------------------
+
+export interface ManagerStat {
+  managerId: string;
+  /** ФИО; у отключённых — «ФИО (отключён)». */
+  name: string;
+  count: number;
+  turnover: number;
+  margin: number;
+  /** Лиды, созданные в периоде (по дате создания, МСК). */
+  newLeads: number;
+}
+
+export interface ManagerTotals {
+  count: number;
+  turnover: number;
+  margin: number;
+  newLeads: number;
+}
+
+/**
+ * Строки «По менеджерам». period — «YYYY-MM» или null (за всё время).
+ * Показываются активные сотрудники из `people` и все, у кого в периоде есть
+ * заявки или новые лиды (в т. ч. отключённые). Сортировка — по марже, затем
+ * по обороту и имени.
+ */
+export function buildManagerStats(
+  orders: (OrderForTotals & { managerId: string })[],
+  leads: { managerId: string; createdAt: Date | string }[],
+  people: { id: string; name: string; isActive: boolean }[],
+  period: string | null,
+): { rows: ManagerStat[]; total: ManagerTotals } {
+  const inPeriod = (at: Date | string) => !period || monthKeyOf(at) === period;
+  const ords = orders.filter((o) => inPeriod(o.createdAt));
+  const newLeads = new Map<string, number>();
+  for (const l of leads) if (inPeriod(l.createdAt)) newLeads.set(l.managerId, (newLeads.get(l.managerId) ?? 0) + 1);
+  const byManager = new Map<string, OrderForTotals[]>();
+  for (const o of ords) byManager.set(o.managerId, [...(byManager.get(o.managerId) ?? []), o]);
+
+  const kopOf = (list: OrderForTotals[]) => list.reduce((kop, o) => kop + Math.round((o.clientRate ?? 0) * 100), 0);
+  const rows: ManagerStat[] = people
+    .map((p) => {
+      const list = byManager.get(p.id) ?? [];
+      return {
+        managerId: p.id,
+        name: p.isActive ? p.name : `${p.name} (отключён)`,
+        count: list.length,
+        turnover: kopOf(list) / 100,
+        margin: monthlyMarginTotal(exactMarginsByMonth(list)),
+        newLeads: newLeads.get(p.id) ?? 0,
+        active: p.isActive,
+      };
+    })
+    .filter((r) => r.active || r.count > 0 || r.newLeads > 0)
+    .map(({ active: _active, ...r }) => r)
+    .sort((a, b) => b.margin - a.margin || b.turnover - a.turnover || a.name.localeCompare(b.name, "ru"));
+
+  return {
+    rows,
+    total: {
+      count: ords.length,
+      turnover: kopOf(ords) / 100,
+      margin: monthlyMarginTotal(exactMarginsByMonth(ords)),
+      newLeads: [...newLeads.values()].reduce((a, b) => a + b, 0),
+    },
+  };
+}
+
+/** Итог по показанным строкам (поиск в шапке): маржа — сумма округлённых. */
+export function sumManagerStats(rows: ManagerStat[]): ManagerTotals {
+  let count = 0;
+  let turnover = 0;
+  let margin = 0;
+  let newLeads = 0;
+  for (const r of rows) {
+    count += r.count;
+    turnover += Math.round(r.turnover * 100);
+    margin += Math.round(r.margin * 100);
+    newLeads += r.newLeads;
+  }
+  return { count, turnover: turnover / 100, margin: margin / 100, newLeads };
+}
+
+/** Месяцы для переключателя: где есть заявки или лиды, и текущий — новые сверху. */
+export function periodOptions(dates: (Date | string)[], current: string): string[] {
+  const set = new Set<string>([current]);
+  for (const d of dates) set.add(monthKeyOf(d));
+  return [...set].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+}

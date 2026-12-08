@@ -5,7 +5,7 @@ import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
 import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, type OrderForTotals } from "@/lib/order-money";
-import { buildMonthlyStats, type MonthStat } from "@/lib/monthly-stats";
+import { buildManagerStats, buildMonthlyStats, periodOptions, type ManagerStat, type ManagerTotals, type MonthStat } from "@/lib/monthly-stats";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, TagDTO, VatRate } from "@/lib/types";
 
 /**
@@ -50,6 +50,50 @@ export async function getMonthlyStats(managerId: string | null): Promise<MonthSt
       createdAt: o.createdAt,
     })),
   );
+}
+
+/**
+ * «Аналитика → По менеджерам» (0.17.1, только Admin). Заявки и лиды — за
+ * менеджером, за которым клиент закреплён сейчас. period — «YYYY-MM» или null
+ * (за всё время). Также — месяцы для переключателя.
+ */
+export async function getManagerStats(
+  period: string | null,
+  currentMonth: string,
+): Promise<{ rows: ManagerStat[]; total: ManagerTotals; periods: string[] }> {
+  const [orders, leads] = await Promise.all([
+    prisma.order.findMany({
+      select: {
+        clientRate: true,
+        carrierRate: true,
+        clientVat: true,
+        carrierVat: true,
+        createdAt: true,
+        lead: { select: { assignedManagerId: true } },
+      },
+    }),
+    prisma.lead.findMany({ select: { assignedManagerId: true, createdAt: true } }),
+  ]);
+  // Все менеджеры + любой, за кем закреплены лиды (например, менеджер, ставший Admin).
+  const owners = [...new Set(leads.map((l) => l.assignedManagerId))];
+  const people = await prisma.user.findMany({
+    where: { OR: [{ role: "MANAGER" }, { id: { in: owners } }] },
+    select: { id: true, name: true, isActive: true },
+  });
+  const { rows, total } = buildManagerStats(
+    orders.map((o) => ({
+      managerId: o.lead.assignedManagerId,
+      clientRate: moneyOrNull(o.clientRate),
+      carrierRate: moneyOrNull(o.carrierRate),
+      clientVat: o.clientVat as VatRate,
+      carrierVat: o.carrierVat as VatRate,
+      createdAt: o.createdAt,
+    })),
+    leads.map((l) => ({ managerId: l.assignedManagerId, createdAt: l.createdAt })),
+    people,
+    period,
+  );
+  return { rows, total, periods: periodOptions([...orders, ...leads].map((x) => x.createdAt), currentMonth) };
 }
 
 /** Подсказки для пилюль городов — города точек маршрута всех заявок (0.15.0). */
