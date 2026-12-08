@@ -5,7 +5,6 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { getLeadFeed } from "@/lib/lead-feed";
-import { getCitySuggestions } from "@/lib/orders-data";
 import { pagerAround } from "@/components/record-pager";
 import { LeadChatter } from "@/components/leads/lead-chatter";
 import {
@@ -56,10 +55,8 @@ export default async function OrderPage({
   }
 
   const order = toOrderDTO(raw);
-  const [feed, cities, siblings] = await Promise.all([
+  const [feed, siblings] = await Promise.all([
     getLeadFeed(order.client.id, null, order.id),
-    // Подсказки для пилюль городов — города из всех заявок.
-    getCitySuggestions(),
     // Соседние заявки для «‹ N из M ›» (0.15.5), порядок — как в «Заявках»
     // (новые сверху): все заявки ответственного менеджера, а из карточки
     // лида — только заявки этого клиента.
@@ -112,7 +109,7 @@ export default async function OrderPage({
           <div className="lead-stagebar pb-4">
             <OrderStatusStrip orderId={order.id} status={order.status} leading={<OrderCopyButton orderId={order.id} />} />
           </div>
-          <OrderInfoCards order={order} cities={cities} />
+          <OrderInfoCards order={order} />
         </div>
 
         <LeadChatter

@@ -32,6 +32,8 @@ import {
 } from "@/lib/order-draft";
 import { todayKey } from "@/lib/utils";
 import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
+import { CitySuggest, NotInDirectory, useCities } from "@/components/cities/city-suggest";
+import { uniqueCity } from "@/lib/city-match";
 
 /**
  * Форма новой заявки (0.14): номер и дата создания (с 0.15.1), загрузка и выгрузка (с 0.15.0 — город,
@@ -393,7 +395,11 @@ function OrderFormInner({
   );
 }
 
-/** Город*, улица и ответственный одной точки (загрузки или выгрузки). */
+/**
+ * Город*, улица и ответственный одной точки (загрузки или выгрузки). Город —
+ * с подсказками справочника (0.18.0): выбор запоминает город справочника,
+ * ввод вручную — допустим, с отметкой «не из справочника».
+ */
 function StopFields({
   kind,
   value,
@@ -404,19 +410,28 @@ function StopFields({
   onChange: (v: StopDraft) => void;
 }) {
   const l = STOP_LABELS[kind];
+  const cities = useCities();
   const set = (key: keyof StopDraft) => (e: React.ChangeEvent<HTMLInputElement>) =>
     onChange({ ...value, [key]: e.target.value });
+  // Отметка — только когда справочник загружен и сервер сам город не свяжет.
+  const manual = !!cities && !!value.city.trim() && !value.cityId && !uniqueCity(cities, value.city);
   return (
     <>
       <Field label="Город" required>
-        <Input
-          value={value.city}
-          onChange={set("city")}
-          required
-          maxLength={STOP_LIMITS.city}
-          aria-label={l.city}
-          placeholder={kind === "LOADING" ? "Москва" : "Казань"}
-        />
+        <CitySuggest query={value.city} onPick={(c) => onChange({ ...value, city: c.name, cityId: c.id })}>
+          <Input
+            value={value.city}
+            // Новый ввод — город справочника не выбран (сервер свяжет сам, если название однозначное).
+            onChange={(e) => onChange({ ...value, city: e.target.value, cityId: "" })}
+            required
+            maxLength={STOP_LIMITS.city}
+            aria-label={l.city}
+            placeholder={kind === "LOADING" ? "Москва" : "Казань"}
+            autoComplete="off"
+            data-city-input={kind}
+          />
+        </CitySuggest>
+        {manual && <NotInDirectory className="block" />}
       </Field>
       <Field label="Улица">
         <Input

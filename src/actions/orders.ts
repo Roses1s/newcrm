@@ -10,6 +10,7 @@ import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ensureCarrier } from "@/lib/carriers-data";
+import { resolveStopCity } from "@/lib/cities-data";
 import { dayKeyOf, todayKey } from "@/lib/utils";
 import type {
   OrderDTO,
@@ -218,24 +219,32 @@ function parseOrderInput(input: OrderInput): OrderData {
 // Точки маршрута (0.15.0)
 // ---------------------------------------------------------------------------
 
-type StopData = { city: string | null; street: string | null; contact: string | null };
+type StopData = { city: string | null; cityId: string | null; street: string | null; contact: string | null };
+/** Поля точки из формы: `cityId` — выбор из подсказок, ещё не проверенный. */
+type StopFields = Partial<StopData>;
 
 function isStopKind(value: unknown): value is OrderStopKind {
   return typeof value === "string" && (STOP_KINDS as string[]).includes(value);
 }
 
 /** Поля точки (правка: только переданные; при создании — все). */
-function parseStopFields(input: unknown, kind: OrderStopKind): Partial<StopData> {
+function parseStopFields(input: unknown, kind: OrderStopKind): StopFields {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Некорректная точка маршрута");
   const l = STOP_LABELS[kind];
-  const out: Partial<StopData> = {};
+  const out: StopFields = {};
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue;
     if (key === "city") out.city = text(value, l.city, STOP_LIMITS.city);
-    else if (key === "street") out.street = text(value, l.street, STOP_LIMITS.street);
+    else if (key === "cityId") {
+      // Город справочника (0.18.0): id из подсказок или null — ввод вручную.
+      if (value !== null && (typeof value !== "string" || value.length > 64)) throw new InputError("Некорректный город");
+      out.cityId = value || null;
+    } else if (key === "street") out.street = text(value, l.street, STOP_LIMITS.street);
     else if (key === "contact") out.contact = text(value, l.contact, STOP_LIMITS.contact);
     else throw new InputError("Некорректное поле точки маршрута");
   }
+  // Город справочника меняется только вместе с текстом города.
+  if (out.cityId !== undefined && out.city === undefined) throw new InputError("Некорректный город");
   return out;
 }
 
@@ -244,9 +253,15 @@ function parseStops(input: OrderStopInput[] | undefined, kind: OrderStopKind): S
   const message = kind === "LOADING" ? "Укажите город загрузки" : "Укажите город выгрузки";
   if (!Array.isArray(input) || input.length === 0) throw new InputError(message);
   if (input.length > MAX_STOPS_PER_KIND) throw new InputError(`Не больше ${MAX_STOPS_PER_KIND} точек`);
-  const stops = input.map((x) => ({ city: null, street: null, contact: null, ...parseStopFields(x, kind) }));
+  const stops = input.map((x) => ({ city: null, cityId: null, street: null, contact: null, ...parseStopFields(x, kind) }));
   if (!stops[0].city) throw new InputError(message);
   return stops;
+}
+
+/** Город точки — со справочником городов (0.18.0): выбранный или однозначный. */
+async function withCity<T extends StopFields>(stop: T): Promise<T> {
+  if (stop.city === undefined) return stop;
+  return { ...stop, ...(await resolveStopCity(prisma, stop.city ?? null, stop.cityId)) };
 }
 
 /** Проверка каждого поля, которое можно править на странице заявки. */
@@ -397,6 +412,8 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
   }
+  loading = await Promise.all(loading.map(withCity));
+  unloading = await Promise.all(unloading.map(withCity));
 
   // Выбор номера и создание заявки с точками — одной транзакцией.
   let created: { id: string; number: number };
@@ -625,6 +642,7 @@ export async function copyOrder(id: string): Promise<OrderResult> {
               kind: s.kind,
               position: s.position,
               city: s.city,
+              cityId: s.cityId,
               street: s.street,
               contact: s.contact,
             })),
@@ -728,13 +746,14 @@ export async function updateOrderStop(stopId: string, input: OrderStopPatch): Pr
   const stop = await loadOwnStop(session, stopId);
   if (typeof stop === "string") return { ok: false, error: stop };
 
-  let data: Partial<StopData>;
+  let data: StopFields;
   try {
     data = parseStopFields(input, stop.kind);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
   }
+  data = await withCity(data);
   if (Object.keys(data).length > 0) {
     try {
       await prisma.orderStop.update({ where: { id: stop.id }, data });

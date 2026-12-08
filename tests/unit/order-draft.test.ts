@@ -32,8 +32,8 @@ function memoryStorage(): DraftStorage & { map: Map<string, string> } {
 const T0 = Date.UTC(2026, 11, 3, 11, 0, 0);
 const filled = () => ({
   ...emptyOrderDraft("2026-12-03", "lead1"),
-  loading: { city: "Москва", street: "ул. Ленина, 1", contact: "Алексей 8-964-270-30-40" },
-  unloading: { city: "Череповец", street: "Окружная улица, 2с2", contact: "Татьяна 8-981-425-75-07" },
+  loading: { city: "Москва", cityId: "city-msk", street: "ул. Ленина, 1", contact: "Алексей 8-964-270-30-40" },
+  unloading: { city: "Череповец", cityId: "", street: "Окружная улица, 2с2", contact: "Татьяна 8-981-425-75-07" },
   loadingDate: "2026-09-11",
   unloadingDate: "2026-09-21",
   carrierName: 'ООО ТК "ВИКРОН"',
@@ -112,4 +112,13 @@ test("пустая форма и недоступное хранилище", () 
   assert.doesNotThrow(() => saveOrderDraft(broken, "k", filled(), T0));
   assert.equal(loadOrderDraft(broken, "k", T0), null);
   assert.doesNotThrow(() => clearOrderDraft(broken, "k"));
+});
+
+test("черновик до 0.18.0 (без cityId) читается: город справочника не выбран", () => {
+  const s = memoryStorage();
+  const key = orderDraftKey("u1", "lead1");
+  const old = { ...filled(), loading: { city: "Москва", street: "", contact: "" } };
+  s.setItem(key, JSON.stringify({ savedAt: T0, fields: old }));
+  const d = loadOrderDraft(s, key, T0 + 1000);
+  assert.deepEqual(d?.fields.loading, { city: "Москва", cityId: "", street: "", contact: "" });
 });

@@ -42,12 +42,29 @@ function RangeCell({ row }: { row: DirectionRow }) {
   );
 }
 
-function RouteText({ from, to, via }: { from: string; to: string; via?: string[] }) {
+/** Маршрут; у городов справочника регион — подсказка при наведении (0.18.0). */
+function RouteText({
+  from,
+  to,
+  via,
+  fromRegion,
+  toRegion,
+}: {
+  from: string;
+  to: string;
+  via?: string[];
+  fromRegion?: string | null;
+  toRegion?: string | null;
+}) {
   return (
     <span>
-      <span className="font-semibold">{from}</span>
+      <span className="font-semibold" title={fromRegion ?? undefined} data-region={fromRegion ?? undefined}>
+        {from}
+      </span>
       <span className="px-1 text-muted-foreground">→</span>
-      <span className="font-semibold">{to}</span>
+      <span className="font-semibold" title={toRegion ?? undefined} data-region={toRegion ?? undefined}>
+        {to}
+      </span>
       {via && via.length > 0 && <span className="block text-xs text-muted-foreground">через {via.join(", ")}</span>}
     </span>
   );
@@ -94,7 +111,7 @@ export function TripsTable({ trips, showCarrier = true, showRoute = true }: { tr
             )}
             {showRoute && (
               <td className="px-3.5 py-2.5">
-                <RouteText from={t.from} to={t.to} via={t.via} />
+                <RouteText from={t.from} to={t.to} via={t.via} fromRegion={t.fromRegion} toRegion={t.toRegion} />
               </td>
             )}
             <td className="px-3.5 py-2.5">{t.vehicleType ?? <span className="text-muted-foreground">—</span>}</td>
@@ -172,7 +189,7 @@ export function DirectionsTable({ rows, showCarriers = true }: { rows: Direction
                       ) : (
                         <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
                       )}
-                      <RouteText from={r.from} to={r.to} />
+                      <RouteText from={r.from} to={r.to} fromRegion={r.fromRegion} toRegion={r.toRegion} />
                     </span>
                   </td>
                   <td data-d-trips className="px-3.5 py-2.5 text-center">

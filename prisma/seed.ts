@@ -1,6 +1,7 @@
 import { PrismaClient, Role, OrderStatus, OrderStopKind, VatRate } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { ensureManagerStages } from "./stages-core";
+import { linkStopsToCities, seedCities } from "./cities-seed";
 
 const prisma = new PrismaClient();
 
@@ -334,6 +335,11 @@ async function main() {
       },
     });
   }
+
+  // --- Справочник городов (0.18.0): начальный список — только в пустой
+  // справочник; точки маршрута с однозначным названием связываются с ним.
+  if ((await prisma.city.count()) === 0) await seedCities(prisma);
+  await linkStopsToCities(prisma);
 
   const totalLeads = await prisma.lead.count();
   const totalComments = await prisma.comment.count();

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["seed.ts", "stages-core.ts", "prepare-db.ts"]
+  "include": ["seed.ts", "stages-core.ts", "prepare-db.ts", "carriers-core.ts", "cities-core.ts", "cities-seed.ts"]
 }

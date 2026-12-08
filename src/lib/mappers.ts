@@ -38,7 +38,16 @@ export const ORDER_INCLUDE = {
   createdBy: { select: { id: true, name: true } },
   // Точки маршрута (0.15.0): загрузка, затем выгрузка, по порядку.
   stops: {
-    select: { id: true, kind: true, position: true, city: true, street: true, contact: true },
+    select: {
+      id: true,
+      kind: true,
+      position: true,
+      city: true,
+      cityId: true,
+      cityRef: { select: { region: true } },
+      street: true,
+      contact: true,
+    },
     orderBy: [{ kind: "asc" as const }, { position: "asc" as const }, { id: "asc" as const }],
   },
 };
@@ -126,7 +135,16 @@ export type OrderWithRelations = {
   };
   createdBy: { id: string; name: string } | null;
   createdByName?: string | null;
-  stops: { id: string; kind: string; position: number; city: string | null; street: string | null; contact: string | null }[];
+  stops: {
+    id: string;
+    kind: string;
+    position: number;
+    city: string | null;
+    cityId: string | null;
+    cityRef: { region: string | null } | null;
+    street: string | null;
+    contact: string | null;
+  }[];
   loadingDate: Date | string | null;
   unloadingDate: Date | string | null;
   cargo: string | null;
@@ -163,7 +181,15 @@ function stopsOf(o: OrderWithRelations, kind: OrderStopKind): OrderStopDTO[] {
   return o.stops
     .filter((s) => s.kind === kind)
     .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
-    .map((s) => ({ id: s.id, kind, city: s.city, street: s.street, contact: s.contact }));
+    .map((s) => ({
+      id: s.id,
+      kind,
+      city: s.city,
+      cityId: s.cityId,
+      cityRegion: s.cityRef?.region ?? null,
+      street: s.street,
+      contact: s.contact,
+    }));
 }
 
 export function toOrderDTO(o: OrderWithRelations): OrderDTO {

@@ -205,13 +205,22 @@ export interface OrderStopDTO {
   id: string;
   kind: OrderStopKind;
   city: string | null;
+  /** Город справочника (0.18.0) и его регион; null — «не из справочника». */
+  cityId: string | null;
+  cityRegion: string | null;
   street: string | null;
   contact: string | null;
 }
 
-/** Поля точки маршрута (создание заявки и правка точки). */
+/**
+ * Поля точки маршрута (создание заявки и правка точки). `cityId` — город,
+ * выбранный из подсказок (0.18.0); без него сервер сам связывает город со
+ * справочником, если название однозначное. `cityId` передаётся только вместе
+ * с `city`.
+ */
 export interface OrderStopInput {
   city: string | null;
+  cityId?: string | null;
   street?: string | null;
   contact?: string | null;
 }
@@ -373,6 +382,15 @@ export type FeedItem =
     };
 
 /** Перевозчик для подсказок в форме заявки (0.17.2). */
+/** Город справочника для подсказок (0.18.0). */
+export type CityOption = {
+  id: string;
+  name: string;
+  /** «Московская обл», «Респ Адыгея»; у Москвы, СПб, Севастополя — null. */
+  region: string | null;
+  population: number | null;
+};
+
 export type CarrierOption = {
   id: string;
   name: string;
@@ -401,6 +419,11 @@ export type CarrierTrip = {
   from: string;
   to: string;
   via: string[];
+  /** Города справочника (0.18.0) и их регионы; null — город не из справочника. */
+  fromId: string | null;
+  toId: string | null;
+  fromRegion: string | null;
+  toRegion: string | null;
   /** Запись справочника (по ИНН / названию) или null — перевозчика там нет. */
   carrierId: string | null;
   /** Название перевозчика — как в заявке. */
@@ -421,6 +444,9 @@ export type DirectionRow = {
   key: string;
   from: string;
   to: string;
+  /** Регионы городов справочника (подсказка при наведении). */
+  fromRegion: string | null;
+  toRegion: string | null;
   /** Рейсы — свежие сверху. */
   trips: CarrierTrip[];
   carrierCount: number;

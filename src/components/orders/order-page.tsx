@@ -38,6 +38,7 @@ import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { cn, dayKeyOf, formatDate, formatMoney, todayKey } from "@/lib/utils";
 import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
+import { CitySuggest, NotInDirectory } from "@/components/cities/city-suggest";
 import type { CarrierOption, OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). Точки маршрута — отдельно. */
@@ -508,7 +509,7 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
 // Карточки с полями
 // ---------------------------------------------------------------------------
 
-export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities?: string[] }) {
+export function OrderInfoCards({ order }: { order: OrderDTO }) {
   const router = useRouter();
   const [saved, setSaved] = useState(order);
   const [error, setError] = useState<FieldError>(null);
@@ -590,14 +591,20 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
   // ---- Точки маршрута (0.15.0) ----
   const [focusStop, setFocusStop] = useState<string | null>(null);
 
-  function saveStop(stop: OrderStopDTO, key: StopKey, raw: string) {
+  /**
+   * Правка поля точки. Город, выбранный из подсказок, приходит с `cityId`
+   * (0.18.0); введённый вручную — без него (сервер сам свяжет со
+   * справочником, если название однозначное).
+   */
+  function saveStop(stop: OrderStopDTO, key: StopKey, raw: string, cityId?: string) {
     const value = raw.trim();
     const errKey: ErrorKey = `stop:${stop.id}:${key}`;
-    if (value === (stop[key] ?? "")) {
+    if (value === (stop[key] ?? "") && (cityId === undefined || cityId === stop.cityId)) {
       if (error?.field === errKey) setError(null);
       return;
     }
-    run(errKey, () => updateOrderStop(stop.id, { [key]: value || null }));
+    const patch = key === "city" && cityId !== undefined ? { city: value || null, cityId } : { [key]: value || null };
+    run(errKey, () => updateOrderStop(stop.id, patch));
   }
 
   function addStop(kind: OrderStopKind) {
@@ -635,11 +642,6 @@ export function OrderInfoCards({ order, cities = [] }: { order: OrderDTO; cities
   return (
     <div className="flex flex-col gap-4" data-order-info>
       <Section title="Маршрут" sub="Откуда, куда и когда" pending={pending}>
-        <datalist id={STOP_CITIES_LIST}>
-          {cities.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
         <Row label="Дата заявки" field="createdAt">
           <CommitInput
             value={dayKeyOf(saved.createdAt)}
@@ -948,7 +950,9 @@ function PillRow({
 
 /**
  * Значение пилюлей (0.14.1): зелёная пилюля с «×»; клик по пилюле —
- * изменить, пусто — поле «+ Город» с подсказками.
+ * изменить, пусто — поле «+ Город» с подсказками. У города (0.18.0) —
+ * подсказки справочника (`city`): выбор передаёт в `onSave` id города
+ * справочника; справа от пилюли — `note` (регион или «не из справочника»).
  */
 function PillInput({
   value: saved,
@@ -957,17 +961,22 @@ function PillInput({
   add,
   suggestions,
   listId,
+  city,
+  note,
   dataField,
   resetKey,
   autoFocus,
 }: {
   value: string;
-  onSave: (value: string) => void;
+  onSave: (value: string, cityId?: string) => void;
   label: string;
   add: string;
-  /** Подсказки; без них — общий список `listId`, выведенный один раз выше. */
+  /** Подсказки (datalist `listId`). */
   suggestions?: string[];
-  listId: string;
+  listId?: string;
+  /** Подсказки справочника городов; `id` — сохранённый город справочника. */
+  city?: { id: string | null };
+  note?: React.ReactNode;
   dataField: string;
   /** Смена (например, ошибки) — вернуть сохранённое значение. */
   resetKey?: unknown;
@@ -986,57 +995,72 @@ function PillInput({
     if (editing) inputRef.current?.focus();
   }, [editing]);
 
-  function commit(next: string) {
+  function commit(next: string, cityId?: string) {
     const clean = next.trim();
     setEditing(false);
     setDraft("");
-    if (clean === value) return;
+    if (clean === value && (cityId === undefined || cityId === city?.id)) return;
     setValue(clean);
-    onSave(clean);
+    onSave(clean, cityId);
   }
 
   const showInput = editing || !value;
+  const input = showInput && (
+    <input
+      ref={inputRef}
+      value={draft}
+      autoFocus={autoFocus}
+      onChange={(e) => {
+        skipBlur.current = false;
+        setDraft(e.target.value);
+      }}
+      onFocus={() => {
+        skipBlur.current = false;
+        setEditing(true);
+      }}
+      onBlur={() => {
+        if (skipBlur.current) {
+          skipBlur.current = false;
+          return;
+        }
+        if (editing) commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          skipBlur.current = true;
+          commit(draft);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          skipBlur.current = true;
+          setEditing(false);
+          setDraft("");
+          e.currentTarget.blur();
+        }
+      }}
+      list={listId}
+      maxLength={100}
+      aria-label={label}
+      placeholder={`+ ${add}`}
+      className="h-7 w-full max-w-[16rem] rounded-full border border-dashed border-line-strong bg-transparent px-3 text-[0.78125rem] font-semibold placeholder:font-medium placeholder:text-ink-3 hover:border-[hsl(var(--money))] focus:border-solid focus:border-[hsl(var(--money))] focus:outline-none"
+      autoComplete={city ? "off" : undefined}
+    />
+  );
   return (
     <div className="flex min-h-[2.125rem] min-w-0 items-center px-2" data-pill-field={dataField}>
-      {showInput ? (
-        <input
-          ref={inputRef}
-          value={draft}
-          autoFocus={autoFocus}
-          onChange={(e) => {
-            skipBlur.current = false;
-            setDraft(e.target.value);
+      {input && city ? (
+        <CitySuggest
+          query={draft}
+          onPick={(c) => {
+            skipBlur.current = true;
+            commit(c.name, c.id);
           }}
-          onFocus={() => {
-            skipBlur.current = false;
-            setEditing(true);
-          }}
-          onBlur={() => {
-            if (skipBlur.current) {
-              skipBlur.current = false;
-              return;
-            }
-            if (editing) commit(draft);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              skipBlur.current = true;
-              commit(draft);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              skipBlur.current = true;
-              setEditing(false);
-              setDraft("");
-              e.currentTarget.blur();
-            }
-          }}
-          list={listId}
-          maxLength={100}
-          aria-label={label}
-          placeholder={`+ ${add}`}
-          className="h-7 w-full max-w-[16rem] rounded-full border border-dashed border-line-strong bg-transparent px-3 text-[0.78125rem] font-semibold placeholder:font-medium placeholder:text-ink-3 hover:border-[hsl(var(--money))] focus:border-solid focus:border-[hsl(var(--money))] focus:outline-none"
-        />
+          className="w-full max-w-[16rem]"
+        >
+          {input}
+        </CitySuggest>
+      ) : input ? (
+        input
       ) : (
         <TagChip tag={{ name: value, color: "emerald" }} size="md" className="relative gap-1 py-1 pl-3 pr-2 text-[0.8125rem] font-semibold">
           <button
@@ -1060,6 +1084,7 @@ function PillInput({
           </button>
         </TagChip>
       )}
+      {!input && note}
       {suggestions && (
         <datalist id={listId}>
           {suggestions.map((x) => (
@@ -1074,9 +1099,6 @@ function PillInput({
 // ---------------------------------------------------------------------------
 // Точки маршрута (0.15.0)
 // ---------------------------------------------------------------------------
-
-/** Общий список подсказок городов для всех точек (выводится один раз). */
-const STOP_CITIES_LIST = "order-stop-cities";
 
 function stopsOf(o: OrderDTO, kind: OrderStopKind): OrderStopDTO[] {
   return kind === "LOADING" ? o.loadingStops : o.unloadingStops;
@@ -1100,7 +1122,7 @@ function StopGroup({
   stops: OrderStopDTO[];
   error: FieldError;
   focusStop: string | null;
-  onSave: (stop: OrderStopDTO, key: StopKey, value: string) => void;
+  onSave: (stop: OrderStopDTO, key: StopKey, value: string, cityId?: string) => void;
   onAdd: (kind: OrderStopKind) => void;
   onRemove: (stop: OrderStopDTO) => void;
 }) {
@@ -1124,10 +1146,21 @@ function StopGroup({
                 <div className="min-w-0 flex-1">
                   <PillInput
                     value={stop.city ?? ""}
-                    onSave={(v) => onSave(stop, "city", v)}
+                    onSave={(v, cityId) => onSave(stop, "city", v, cityId)}
                     label={`${l.city}${n}`}
                     add="Город"
-                    listId={STOP_CITIES_LIST}
+                    city={{ id: stop.cityId }}
+                    note={
+                      stop.cityId ? (
+                        stop.cityRegion && (
+                          <span className="ml-2 min-w-0 truncate text-xs text-muted-foreground" data-city-region>
+                            {stop.cityRegion}
+                          </span>
+                        )
+                      ) : (
+                        stop.city && <NotInDirectory className="ml-2 shrink-0" />
+                      )
+                    }
                     dataField={`${kind}-city`}
                     resetKey={cityError}
                     autoFocus={focusStop === stop.id}

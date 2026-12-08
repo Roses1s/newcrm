@@ -30,10 +30,17 @@
 // (как её создал бы `db push`) и один раз заполняется из заявок — объединение
 // по ИНН, без ИНН — по названию (mergeCarriersFromOrders). Потом таблица уже
 // есть, и шаг не повторяется: удалённые из справочника записи не вернутся.
+//
+// Версия 0.18.0: справочник городов (таблица City, колонка OrderStop.cityId).
+// Создаётся здесь (DDL — как у `db push`), один раз заполняется начальным
+// списком (1117 городов HFLabs), точки маршрута с однозначным названием
+// связываются с городом справочника (текст — как в справочнике). На новой
+// установке таблицу создаёт `db push`, а заполняет seed.
 
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_STAGES, WAITING_STAGE_NAME, normStageName } from "./stages-core";
 import { mergeCarriersFromOrders, type OrderCarrierFields } from "./carriers-core";
+import { linkStopsToCities, seedCities } from "./cities-seed";
 
 const prisma = new PrismaClient();
 
@@ -328,6 +335,37 @@ async function main() {
           );
         }
         log.push(`справочник перевозчиков создан; добавлено из заявок — ${carriers.length}`);
+      }
+
+      // 9. Справочник городов 0.18.0: тип, таблица и колонка точки маршрута
+      //    (DDL — как у `db push`), начальный список и связывание точек.
+      if ((await tableExists(tx, "OrderStop")) && !(await tableExists(tx, "City"))) {
+        await tx.$executeRawUnsafe(`CREATE TYPE "CitySource" AS ENUM ('SEED', 'DADATA', 'MANUAL')`);
+        await tx.$executeRawUnsafe(`
+          CREATE TABLE "City" (
+            "id" TEXT NOT NULL,
+            "name" TEXT NOT NULL,
+            "nameKey" TEXT NOT NULL,
+            "region" TEXT,
+            "fiasId" TEXT,
+            "lat" DOUBLE PRECISION,
+            "lon" DOUBLE PRECISION,
+            "population" INTEGER,
+            "source" "CitySource" NOT NULL DEFAULT 'MANUAL',
+            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMP(3) NOT NULL,
+            CONSTRAINT "City_pkey" PRIMARY KEY ("id")
+          )`);
+        await tx.$executeRawUnsafe(`CREATE UNIQUE INDEX "City_fiasId_key" ON "City"("fiasId")`);
+        await tx.$executeRawUnsafe(`CREATE INDEX "City_nameKey_idx" ON "City"("nameKey")`);
+        await tx.$executeRawUnsafe(`ALTER TABLE "OrderStop" ADD COLUMN IF NOT EXISTS "cityId" TEXT`);
+        await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "OrderStop_cityId_idx" ON "OrderStop"("cityId")`);
+        await tx.$executeRawUnsafe(
+          `ALTER TABLE "OrderStop" ADD CONSTRAINT "OrderStop_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        );
+        const added = await seedCities(tx);
+        const linked = await linkStopsToCities(tx);
+        log.push(`справочник городов создан — ${added}; точек маршрута связано с городами — ${linked}`);
       }
     },
     { timeout: 120_000 },

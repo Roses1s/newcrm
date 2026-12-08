@@ -3,51 +3,65 @@
 // чистые функции без базы (для сервера, браузера и unit-тестов).
 
 import type { CarrierTrip, DirectionRow } from "@/lib/types";
+import { cityKey, cityLabel } from "../../prisma/cities-core";
 
-/** Город без «г.» / «город» и лишних пробелов: «г. Москва» → «Москва». */
-export function cityLabel(city: string | null | undefined): string {
-  return (city ?? "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^(г\.|г |город )\s*/i, "")
-    .trim();
-}
+// Нормализация названий городов — общая со справочником городов (0.18.0).
+export { cityKey, cityLabel };
 
-/** Город для сравнения: «г. Москва», «москва», «МОСКВА» — один город. */
-export function cityKey(city: string | null | undefined): string {
-  return cityLabel(city).toLowerCase().replace(/ё/g, "е");
-}
+/** Точка маршрута для рейса: город текстом и (0.18.0) город справочника. */
+type TripStop = {
+  kind: "LOADING" | "UNLOADING";
+  position: number;
+  city: string | null;
+  cityId?: string | null;
+  cityRef?: { region: string | null } | null;
+};
+
+/** Маршрут рейса: города, а у городов справочника — id и регион. */
+export type TripRoute = Pick<CarrierTrip, "from" | "to" | "via" | "fromId" | "toId" | "fromRegion" | "toRegion">;
 
 /**
  * Маршрут рейса: первый город загрузки → последний город выгрузки (решение
  * 1а); остальные города (загрузки, затем выгрузки) — промежуточные. null —
  * нет города загрузки или выгрузки.
  */
-export function tripRoute(stops: { kind: "LOADING" | "UNLOADING"; position: number; city: string | null }[]): {
-  from: string;
-  to: string;
-  via: string[];
-} | null {
+export function tripRoute(stops: TripStop[]): TripRoute | null {
   const sorted = [...stops].sort((a, b) => a.position - b.position);
   const loading = sorted.filter((s) => s.kind === "LOADING" && cityLabel(s.city));
   const unloading = sorted.filter((s) => s.kind === "UNLOADING" && cityLabel(s.city));
   if (!loading.length || !unloading.length) return null;
   const via = [...loading.slice(1), ...unloading.slice(0, -1)].map((s) => cityLabel(s.city));
-  return { from: cityLabel(loading[0].city), to: cityLabel(unloading[unloading.length - 1].city), via };
+  const first = loading[0];
+  const last = unloading[unloading.length - 1];
+  return {
+    from: cityLabel(first.city),
+    to: cityLabel(last.city),
+    via,
+    fromId: first.cityId ?? null,
+    toId: last.cityId ?? null,
+    fromRegion: first.cityRef?.region ?? null,
+    toRegion: last.cityRef?.region ?? null,
+  };
+}
+
+/** Город для группировки: город справочника (0.18.0), иначе — название. */
+function placeKey(id: string | null, name: string): string {
+  return id ? `id:${id}` : `name:${cityKey(name)}`;
 }
 
 const newestFirst = (a: CarrierTrip, b: CarrierTrip) =>
   b.createdAt.localeCompare(a.createdAt) || b.number - a.number;
 
 /**
- * Направления из рейсов: группа — пара «откуда → куда» (без учёта регистра,
- * «ё» и «г.»). Название города — как в самом свежем рейсе. Порядок: больше
+ * Направления из рейсов: группа — пара «откуда → куда»: город справочника
+ * (0.18.0), а не из справочника — название без учёта регистра, «ё» и «г.».
+ * Название и регион города — как в самом свежем рейсе. Порядок: больше
  * рейсов — выше, при равенстве — свежее последний рейс.
  */
 export function buildDirections(trips: CarrierTrip[]): DirectionRow[] {
   const groups = new Map<string, CarrierTrip[]>();
   for (const t of trips) {
-    const key = `${cityKey(t.from)}→${cityKey(t.to)}`;
+    const key = `${placeKey(t.fromId, t.from)}→${placeKey(t.toId, t.to)}`;
     groups.set(key, [...(groups.get(key) ?? []), t]);
   }
   const rows: DirectionRow[] = [];
@@ -59,6 +73,8 @@ export function buildDirections(trips: CarrierTrip[]): DirectionRow[] {
       key,
       from: last.from,
       to: last.to,
+      fromRegion: last.fromRegion,
+      toRegion: last.toRegion,
       trips: sorted,
       carrierCount: carriers.size,
       last,

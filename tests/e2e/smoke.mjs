@@ -50,7 +50,7 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
-  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt', 'copyOrder'];
+  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt', 'copyOrder', 'listCityOptions'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -537,8 +537,8 @@ console.log('\n▶ Заявки и клиенты');
     op = await page(`/orders/${num}`, MGR1o);
     let html = op.html.replace(/<script[\s\S]*?<\/script>/g, '');
     const route = html.slice(html.indexOf('data-order-section="Маршрут"'), html.indexOf('data-order-section="Груз и транспорт"'));
-    const routeBody = route.slice(route.indexOf('</datalist>'));
-    const at = (x) => routeBody.indexOf(x);
+    // 0.18.0: подсказки городов — из справочника (без datalist).
+    const at = (x) => route.indexOf(x);
     const routeParts = {
       pill: /data-pill-field="LOADING-city"[\s\S]{0,400}--tag:#10b981[\s\S]{0,200}Подольск/.test(route),
       street: /aria-label="Улица загрузки"[^>]*value="Складская 1"/.test(route),
@@ -549,7 +549,7 @@ console.log('\n▶ Заявки и клиенты');
       order: at('data-row="Город выгрузки 2"') > at('data-row="Город выгрузки 1"') && at('>Ясногорск<') > at('>Тула<'),
       loadDate: at('data-row="Дата загрузки"') > at('data-row="Город загрузки"') && at('data-row="Дата загрузки"') < at('data-row="Город выгрузки 1"'),
       unloadDate: at('data-row="Дата выгрузки"') > at('data-row="Город выгрузки 2"'),
-      oneList: (route.match(/<datalist/g) ?? []).length === 1,
+      noList: !route.includes('<datalist'),
     };
     check('маршрут: точки по порядку — город, улица, ответственный; даты после точек (0.15.0)',
       Object.values(routeParts).every(Boolean), JSON.stringify(routeParts));
@@ -845,8 +845,8 @@ console.log('\n▶ Заявки и клиенты');
       const copy = r.data?.order;
       const pick = (o) => o && JSON.stringify({
         f: ['cargo', 'weightTons', 'volumeM3', 'vehicleType', 'clientRate', 'carrierRate', 'clientVat', 'carrierVat', 'carrierName', 'carrierInn', 'carrierContact', 'carrierEmail', 'hasTrailer', 'trailerPlate', 'driverName', 'driverPhone', 'vehiclePlate', 'comment', 'loadingDate', 'unloadingDate'].map((k) => o[k]),
-        l: o.loadingStops.map((x) => [x.city, x.street, x.contact]),
-        u: o.unloadingStops.map((x) => [x.city, x.street, x.contact]),
+        l: o.loadingStops.map((x) => [x.city, x.cityId, x.street, x.contact]),
+        u: o.unloadingStops.map((x) => [x.city, x.cityId, x.street, x.contact]),
         c: o.client.id,
       });
       check('копия заявки: новый номер, «Новая», сегодня (0.15.3)', r.data?.ok === true && copy.id !== manual.id && copy.number > maxBefore && copy.status === 'NEW'
@@ -2211,7 +2211,9 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   const rowOf = (html, attr, id) => { const i = html.indexOf(`${attr}="${id}"`); return i < 0 ? '' : html.slice(i, html.indexOf('</tr>', i)); };
   const num = (row, attr) => (row.match(new RegExp(`${attr}(?:="[^"]*")?[^>]*>(\\d+)<`)) || [])[1];
   const K = (rub) => kopText(Math.round(rub * 100));
-  const DIR = 'смоукград→тестополь';
+  // Города не из справочника — группа по названию (0.18.0: префикс «name:»).
+  const DIR = 'name:смоукград→name:тестополь';
+  const BACK = 'name:тестополь→name:смоукград';
 
   // Вкладка «Направления».
   let p = await page('/carriers?view=directions', A.cookie);
@@ -2220,7 +2222,7 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   let row = rowOf(p.html, 'data-direction', DIR);
   check('направление: «г. Смоукград», «смоукград», «ТЕСТОПОЛЬ» — одно; через промежуточные — тоже', num(row, 'data-d-trips') === '3', row.slice(0, 300));
   check('перевозчиков на направлении — 2 (ИНН и без ИНН)', num(row, 'data-d-carriers') === '2');
-  check('без заявки без ставки и обратного направления', !!rowOf(p.html, 'data-direction', 'тестополь→смоукград') && num(rowOf(p.html, 'data-direction', 'тестополь→смоукград'), 'data-d-trips') === '1');
+  check('без заявки без ставки и обратного направления', !!rowOf(p.html, 'data-direction', BACK) && num(rowOf(p.html, 'data-direction', BACK), 'data-d-trips') === '1');
   check('название города без «г.» — как в самом свежем рейсе', row.includes('>Смоукград<') && !p.html.includes('г. Смоукград'));
   check('последняя ставка — самого свежего рейса (95 000, НДС 22%, без НДС 77 868,85)', row.includes(K(95000)) && row.includes('НДС 22%') && row.includes(K(77868.85)));
   check('мин – макс: с налогом и без НДС отдельно', row.includes(`${K(70000)} – ${K(95000)}`) && row.includes(`${K(69672.13)} – ${K(77868.85)}`), row.slice(0, 600));
@@ -2237,7 +2239,7 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   p = await page(`/carriers/${c1.id}`, B.cookie);
   check('карточка перевозчика (другой менеджер)', p.status === 200 && p.html.includes(`data-carrier-card="${c1.id}"`) && p.html.includes('ООО «Направление-1»'), p.status);
   check('реквизиты: ИНН, «Заявок» — все заявки с ним (4)', p.html.includes('7736207543') && /data-req="count"[^]*?>4</.test(p.html));
-  check('направления перевозчика: туда 2, обратно 1', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '2' && num(rowOf(p.html, 'data-direction', 'тестополь→смоукград'), 'data-d-trips') === '1');
+  check('направления перевозчика: туда 2, обратно 1', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '2' && num(rowOf(p.html, 'data-direction', BACK), 'data-d-trips') === '1');
   check('рейсы — только со ставкой (3), свежие сверху', [o5, o2, o1].every((o) => p.html.includes(`data-trip="${o.number}"`)) && !p.html.includes(`data-trip="${o4.number}"`)
     && p.html.indexOf(`data-trip="${o5.number}"`) < p.html.indexOf(`data-trip="${o2.number}"`) && p.html.indexOf(`data-trip="${o2.number}"`) < p.html.indexOf(`data-trip="${o1.number}"`));
   const t1 = rowOf(p.html, 'data-trip', o1.number);
@@ -2260,6 +2262,101 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   await action('deleteCarrier', [c3.id], { cookie: A.cookie, path: '/carriers' });
   p = await page('/carriers?view=directions', A.cookie);
   check('удалённый перевозчик: рейсы в направлениях остаются', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '3' && (await page(`/carriers/${c3.id}`, A.cookie)).status === 404);
+}
+
+console.log('\n▶ 0.18.0: справочник городов');
+{
+  const A = await login('calls-a@detroid.ru', 'CallsPass123');
+  const B = await login('calls-b@detroid.ru', 'CallsPass123');
+  const aId = await userId('calls-a@detroid.ru');
+  const leadA = (await db.query('select id from "Lead" where "assignedManagerId"=$1 order by "createdAt" limit 1', [aId])).rows[0];
+  const city = async (name, region) => (await db.query(`select id from "City" where name=$1 and region is not distinct from $2`, [name, region])).rows[0]?.id;
+  const MSK = await city('Москва', null);
+  const KLEN = await city('Кировск', 'Ленинградская обл');
+  const KMUR = await city('Кировск', 'Мурманская обл');
+  const KOR = await city('Королёв', 'Московская обл');
+
+  const counts = (await db.query(`select count(*)::int n, count(*) filter (where source='SEED')::int seed, count(distinct "fiasId")::int fias from "City"`)).rows[0];
+  check('справочник: 1117 городов HFLabs, ФИАС уникален', counts.n === 1117 && counts.seed === 1117 && counts.fias === 1117, JSON.stringify(counts));
+  check('Москва — без региона, с координатами; два Кировска', !!MSK && !!KLEN && !!KMUR && !!KOR
+    && (await db.query(`select lat, lon from "City" where id=$1`, [MSK])).rows[0].lat > 55);
+  const seedStops = (await db.query(`select count(*)::int n, count("cityId")::int linked from "OrderStop" s join "Order" o on o.id=s."orderId" where o.number <= 4`)).rows[0];
+  check('seed: точки демо-заявок связаны со справочником', seedStops.n > 0 && seedStops.linked === seedStops.n, JSON.stringify(seedStops));
+
+  let r = await action('listCityOptions', [], { cookie: B.cookie, path: '/orders' });
+  const list = r.data?.cities ?? [];
+  check('подсказки: весь справочник любому менеджеру, крупные первыми', r.data?.ok === true && list.length === 1117 && list[0].name === 'Москва' && list[1].name === 'Санкт-Петербург',
+    JSON.stringify(list.slice(0, 2)));
+  check('подсказка — название, регион, население (без координат и ФИАС)', JSON.stringify(Object.keys(list.find((c) => c.id === KMUR) ?? {}).sort()) === JSON.stringify(['id', 'name', 'population', 'region'])
+    && list.find((c) => c.id === KMUR).region === 'Мурманская обл');
+  r = await action('listCityOptions', [], { path: '/orders' });
+  check('подсказки без входа — нет', r.data?.ok !== true && !r.data?.cities);
+
+  // Создание заявки: выбор из подсказок, однозначное название, ввод вручную.
+  const mk = async (extra) => (await action('createOrder', [leadA.id, { status: 'NEW', ...extra }], { cookie: A.cookie, path: '/orders' })).data;
+  r = await mk({ loadingStops: [{ city: '  г. москва ' }, { city: 'Кировск', cityId: KMUR }], unloadingStops: [{ city: 'Кировск' }, { city: 'Мой склад', cityId: 'nope-id' }] });
+  const o1 = r?.order;
+  const [l1, l2] = o1?.loadingStops ?? [];
+  const [u1, u2] = o1?.unloadingStops ?? [];
+  check('однозначное название связывается само, текст — как в справочнике', r?.ok === true && l1.city === 'Москва' && l1.cityId === MSK && l1.cityRegion === null, JSON.stringify(l1));
+  check('выбранный из подсказок город: id и регион', l2?.city === 'Кировск' && l2.cityId === KMUR && l2.cityRegion === 'Мурманская обл', JSON.stringify(l2));
+  check('неоднозначное название (два Кировска) без выбора — не из справочника', u1?.city === 'Кировск' && u1.cityId === null, JSON.stringify(u1));
+  check('ввод вручную разрешён; несуществующий id не связывается', u2?.city === 'Мой склад' && u2.cityId === null, JSON.stringify(u2));
+  r = await mk({ loadingStops: [{ city: 'Тула', cityId: 123 }], unloadingStops: [{ city: 'Тверь' }] });
+  check('некорректный id города — ошибка', r?.ok === false && r.error === 'Некорректный город', JSON.stringify(r));
+
+  // Правка точки на странице заявки.
+  const up = async (stopId, patch, cookie = A.cookie) => (await action('updateOrderStop', [stopId, patch], { cookie, path: `/orders/${o1.number}` })).data;
+  r = await up(u1.id, { city: 'КОРОЛЕВ' });
+  check('правка: «КОРОЛЕВ» → «Королёв» из справочника', r?.ok === true && r.order.unloadingStops[0].city === 'Королёв' && r.order.unloadingStops[0].cityId === KOR
+    && r.order.unloadingStops[0].cityRegion === 'Московская обл', JSON.stringify(r?.order?.unloadingStops?.[0] ?? r));
+  r = await up(u1.id, { street: 'ул. Новая, 1' });
+  check('правка улицы не сбрасывает город справочника', r?.order?.unloadingStops?.[0]?.cityId === KOR && r.order.unloadingStops[0].street === 'ул. Новая, 1');
+  r = await up(u1.id, { city: 'Кировск', cityId: KLEN });
+  check('выбор другого Кировска — другой город справочника', r?.order?.unloadingStops?.[0]?.cityId === KLEN && r.order.unloadingStops[0].cityRegion === 'Ленинградская обл');
+  r = await up(u1.id, { cityId: KMUR });
+  check('id города без названия — ошибка, точка не меняется', r?.ok === false && r.error === 'Некорректный город'
+    && (await db.query(`select "cityId" from "OrderStop" where id=$1`, [u1.id])).rows[0].cityId === KLEN, JSON.stringify(r));
+  r = await up(u1.id, { city: 'Склад у реки' });
+  check('ввод вручную вместо города справочника — связь снимается', r?.order?.unloadingStops?.[0]?.city === 'Склад у реки' && r.order.unloadingStops[0].cityId === null);
+  r = await up(l2.id, { city: null });
+  check('очистка города — без города справочника', r?.ok === true && r.order.loadingStops[1].city === null && r.order.loadingStops[1].cityId === null);
+  r = await up(l2.id, { city: 'Кировск', cityId: KMUR }, B.cookie);
+  check('чужой менеджер не правит точку', r?.ok === false && r.error === 'Нет доступа к этой заявке', JSON.stringify(r));
+  await up(l2.id, { city: 'Кировск', cityId: KMUR });
+
+  // Страница заявки: регион у города справочника, отметка у введённого вручную.
+  let p = await page(`/orders/${o1.number}`, A.cookie);
+  const html = p.html.replace(/<script[\s\S]*?<\/script>/g, '');
+  const pill = (field, n) => { const parts = html.split(`data-pill-field="${field}"`); return (parts[n] ?? '').slice(0, 1500); };
+  check('страница: у города справочника — регион мелко', pill('LOADING-city', 2).includes('data-city-region') && pill('LOADING-city', 2).includes('Мурманская обл'), pill('LOADING-city', 2).slice(0, 600));
+  check('страница: Москва — без региона и без отметки', !pill('LOADING-city', 1).includes('data-city-region') && !pill('LOADING-city', 1).includes('data-city-manual'));
+  check('страница: введённый вручную — «не из справочника»', pill('UNLOADING-city', 1).includes('data-city-manual') && pill('UNLOADING-city', 1).includes('не из справочника'), pill('UNLOADING-city', 1).slice(0, 600));
+  check('страница: подсказок-datalist городов больше нет', !html.includes('order-stop-cities'));
+
+  // Направления: группа — город справочника; два Кировска — разные направления.
+  const N = { carrierName: 'ООО «Города-18»', carrierRate: 50000, carrierVat: 'NONE' };
+  const d1 = (await mk({ ...N, loadingStops: [{ city: 'Кировск', cityId: KLEN }], unloadingStops: [{ city: 'москва' }] }))?.order;
+  const d2 = (await mk({ ...N, loadingStops: [{ city: 'Кировск', cityId: KMUR }], unloadingStops: [{ city: 'г. Москва' }] }))?.order;
+  const d3 = (await mk({ ...N, loadingStops: [{ city: 'Кировск', cityId: KMUR }], unloadingStops: [{ city: 'МОСКВА' }] }))?.order;
+  check('заявки для направлений созданы', !!(d1 && d2 && d3));
+  p = await page('/carriers?view=directions', B.cookie);
+  const rowOf = (h, attr, id) => { const i = h.indexOf(`${attr}="${id}"`); return i < 0 ? '' : h.slice(i, h.indexOf('</tr>', i)); };
+  const tripsIn = (row) => (row.match(/data-d-trips(?:="[^"]*")?[^>]*>(\d+)</) || [])[1];
+  const rLen = rowOf(p.html, 'data-direction', `id:${KLEN}→id:${MSK}`);
+  const rMur = rowOf(p.html, 'data-direction', `id:${KMUR}→id:${MSK}`);
+  check('направления: два Кировска — два направления (1 и 2 рейса)', tripsIn(rLen) === '1' && tripsIn(rMur) === '2', `${rLen.slice(0, 200)} | ${rMur.slice(0, 200)}`);
+  check('регион — подсказка при наведении на город', rMur.includes('title="Мурманская обл"') && rLen.includes('title="Ленинградская обл"'));
+  check('«москва», «г. Москва», «МОСКВА» — один город «Москва»', rMur.includes('>Москва<') && !rMur.includes('МОСКВА'));
+
+  // Копия заявки — с городами справочника.
+  r = await action('copyOrder', [o1.id], { cookie: A.cookie, path: `/orders/${o1.number}` });
+  check('копия заявки сохраняет города справочника', r.data?.ok === true && r.data.order.loadingStops[0].cityId === MSK && r.data.order.loadingStops[1].cityId === KMUR
+    && r.data.order.unloadingStops[0].cityId === null, JSON.stringify(r.data?.order?.loadingStops));
+
+  // Подготовка БД при выкатке (prepare-db): DDL совпадает с db push — проверка в коде.
+  const prep = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../prisma/prepare-db.ts'), 'utf8');
+  check('prepare-db: шаг 9 создаёт City, cityId, индексы и внешний ключ', ['CREATE TABLE "City"', '"City_fiasId_key"', '"City_nameKey_idx"', '"OrderStop_cityId_idx"', '"OrderStop_cityId_fkey"', 'ON DELETE SET NULL', 'seedCities', 'linkStopsToCities'].every((x) => prep.includes(x)));
 }
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);

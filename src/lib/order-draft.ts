@@ -12,7 +12,8 @@ export const ORDER_DRAFT_TTL_MS = 5 * 60 * 1000;
 
 const PREFIX = "detroid:order-draft:";
 
-export type StopDraft = { city: string; street: string; contact: string };
+/** Точка в форме; `cityId` — город, выбранный из подсказок справочника (0.18.0), "" — нет. */
+export type StopDraft = { city: string; cityId: string; street: string; contact: string };
 
 /** Поля формы новой заявки — ровно то, что видно в форме. */
 export interface OrderDraftFields {
@@ -38,7 +39,7 @@ export interface OrderDraft {
 /** Минимум от localStorage, который нужен черновику. */
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
-export const EMPTY_STOP: StopDraft = { city: "", street: "", contact: "" };
+export const EMPTY_STOP: StopDraft = { city: "", cityId: "", street: "", contact: "" };
 
 /** Пустая форма: дата заявки — `today`, клиент — `leadId` (из лида) или не выбран. */
 export function emptyOrderDraft(today: string, leadId = ""): OrderDraftFields {
@@ -70,7 +71,7 @@ export function isEmptyOrderDraft(fields: OrderDraftFields, empty: OrderDraftFie
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const stop = (v: unknown): StopDraft => {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { city: str(o.city), street: str(o.street), contact: str(o.contact) };
+  return { city: str(o.city), cityId: str(o.cityId), street: str(o.street), contact: str(o.contact) };
 };
 
 /** Разбор сохранённого текста; повреждённый или чужой формат — null. */

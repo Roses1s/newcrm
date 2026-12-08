@@ -340,11 +340,45 @@ model OrderStop {
   order    Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   kind     OrderStopKind
   position Int           @default(0)
-  city     String? // Город (пилюля)
+  city     String? // Город (пилюля): текст, как видит пользователь
+  /// Город справочника (0.18.0); null — введён вручную («не из справочника»)
+  cityId   String?
+  cityRef  City?         @relation(fields: [cityId], references: [id], onDelete: SetNull)
   street   String? // Улица, дом
   contact  String? // Ответственный: имя и телефон (одно поле)
 
   @@index([orderId, kind, position])
+  @@index([cityId])
+}
+
+/// Откуда запись справочника городов.
+enum CitySource {
+  SEED   // начальный список (HFLabs «Города России», prisma/data/cities.json)
+  DADATA // выбрана из подсказок DaData
+  MANUAL // добавлена пользователем
+}
+
+/// Справочник городов (с 0.18.0) — общий для всех пользователей.
+model City {
+  id         String     @id @default(cuid())
+  name       String // «Москва», «Королёв»
+  /// Название для сравнения (cityKey: нижний регистр, ё → е, без «г.»)
+  nameKey    String
+  /// Регион, как у DaData: «Московская обл», «Респ Адыгея»; у городов
+  /// федерального значения — null
+  region     String?
+  /// Код ФИАС — уникален (у добавленных вручную нет)
+  fiasId     String?    @unique
+  lat        Float?
+  lon        Float?
+  population Int?
+  source     CitySource @default(MANUAL)
+  stops      OrderStop[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([nameKey])
 }
 
 /// Сессии, завершённые кнопкой «Выйти»: такой токен больше не принимается,

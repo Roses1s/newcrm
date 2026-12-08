@@ -131,7 +131,7 @@ export async function getCarrierTrips(viewer: SessionPayload, carrierId?: string
         carrierRate: true,
         carrierVat: true,
         lead: { select: { assignedManagerId: true } },
-        stops: { select: { kind: true, position: true, city: true } },
+        stops: { select: { kind: true, position: true, city: true, cityId: true, cityRef: { select: { region: true } } } },
       },
     }),
   ]);
