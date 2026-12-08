@@ -387,3 +387,48 @@ export type CarrierRow = CarrierOption & {
   /** «Дата заявки» последней заявки (ISO) или null. */
   lastOrderAt: string | null;
 };
+
+/**
+ * Рейс перевозчика (0.17.3) — заявка с перевозчиком и его ставкой. Клиента и
+ * ставки клиента здесь нет: справочник направлений видят все.
+ */
+export type CarrierTrip = {
+  orderId: string;
+  number: number;
+  /** «Дата заявки» (ISO). */
+  createdAt: string;
+  /** Первый город загрузки → последний город выгрузки; промежуточные — via. */
+  from: string;
+  to: string;
+  via: string[];
+  /** Запись справочника (по ИНН / названию) или null — перевозчика там нет. */
+  carrierId: string | null;
+  /** Название перевозчика — как в заявке. */
+  carrierName: string;
+  vehicleType: string | null;
+  weightTons: number | null;
+  /** Ставка перевозчика с налогом и налог — как в заявке. */
+  rate: number;
+  vat: VatRate;
+  /** Ставка без налога (до копеек). */
+  rateNet: number;
+  /** Можно открыть заявку (своя или Admin) — иначе номер без ссылки. */
+  canOpen: boolean;
+};
+
+/** Направление «Откуда → Куда» (0.17.3) со всеми рейсами по нему. */
+export type DirectionRow = {
+  key: string;
+  from: string;
+  to: string;
+  /** Рейсы — свежие сверху. */
+  trips: CarrierTrip[];
+  carrierCount: number;
+  /** Самый свежий рейс (его ставка — «Последняя ставка»). */
+  last: CarrierTrip;
+  /** Мин и макс ставки: с налогом и без налога (считаются отдельно). */
+  minRate: number;
+  maxRate: number;
+  minNet: number;
+  maxNet: number;
+};

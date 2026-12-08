@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2, Truck } from "lucide-react";
 import { createCarrier, deleteCarrier, updateCarrier, type CarrierInput } from "@/actions/carriers";
 import { safe } from "@/lib/safe-action";
 import { formatDateShort } from "@/lib/utils";
 import { useBoardSearch } from "@/components/board-search";
+import { CarriersHeader } from "@/components/carriers/carriers-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,18 +50,15 @@ export function CarriersView({ carriers }: { carriers: CarrierRow[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[1.375rem] font-bold tracking-[-0.025em]">Перевозчики</h1>
-          <p className="text-sm text-muted-foreground">
-            Общий справочник: новый перевозчик добавляется сам при сохранении заявки
-          </p>
-        </div>
-        <Button onClick={() => setDialog({ type: "create" })}>
-          <Plus className="h-4 w-4" />
-          Добавить перевозчика
-        </Button>
-      </div>
+      <CarriersHeader
+        active="list"
+        action={
+          <Button onClick={() => setDialog({ type: "create" })}>
+            <Plus className="h-4 w-4" />
+            Добавить перевозчика
+          </Button>
+        }
+      />
 
       {notice && (
         <div data-carrier-notice className="rounded-xl bg-money-soft px-4 py-2.5 text-sm font-medium text-money">
@@ -92,7 +91,9 @@ export function CarriersView({ carriers }: { carriers: CarrierRow[] }) {
               {filtered.map((c) => (
                 <tr key={c.id} data-carrier-row={c.id} className="border-b last:border-0 hover:bg-surface-hover">
                   <td data-c-name className="max-w-[18rem] px-3.5 py-2.5 font-semibold">
-                    {c.name}
+                    <Link href={`/carriers/${c.id}`} className="hover:text-primary hover:underline" title="Карточка: направления и рейсы">
+                      {c.name}
+                    </Link>
                   </td>
                   <td data-c-inn className="px-3.5 py-2.5 font-mono text-xs">
                     {c.inn ?? <span className="text-muted-foreground">—</span>}
@@ -153,8 +154,9 @@ export function CarriersView({ carriers }: { carriers: CarrierRow[] }) {
       )}
 
       <p className="text-xs text-muted-foreground">
-        «Заявок» и «Последняя заявка» — по всем заявкам CRM (по ИНН, без ИНН — по названию). Правка и удаление
-        перевозчика здесь не меняют уже созданные заявки — в них хранится своя копия данных.
+        «Заявок» и «Последняя заявка» — по всем заявкам CRM (по ИНН, без ИНН — по названию). Клик по названию —
+        карточка перевозчика с направлениями и рейсами. Правка и удаление перевозчика здесь не меняют уже созданные
+        заявки — в них хранится своя копия данных.
       </p>
 
       <Dialog open={dialog?.type === "create" || dialog?.type === "edit"} onOpenChange={(o) => !o && setDialog(null)}>
@@ -182,7 +184,7 @@ export function CarriersView({ carriers }: { carriers: CarrierRow[] }) {
   );
 }
 
-function CarrierForm({
+export function CarrierForm({
   carrier,
   onClose,
   onSaved,
@@ -256,7 +258,7 @@ function CarrierForm({
   );
 }
 
-function DeleteCarrier({ carrier, onClose, onDone }: { carrier: CarrierRow; onClose: () => void; onDone: () => void }) {
+export function DeleteCarrier({ carrier, onClose, onDone }: { carrier: CarrierRow; onClose: () => void; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   function confirm() {

@@ -2106,7 +2106,7 @@ console.log('\n▶ 0.17.2: «Перевозчики»');
   check('колонки: перевозчик, ИНН, контакт, e-mail, заявок, последняя заявка',
     ['Перевозчик</th>', 'ИНН</th>', 'Контакт</th>', 'E-mail</th>', 'Заявок</th>', 'Последняя заявка</th>'].every((t) => p.html.includes(t)));
   check('пункт меню «Перевозчики»', p.html.includes('href="/carriers"') && p.html.includes('Перевозчики'));
-  check('поиск в шапке ищет перевозчиков', p.html.includes('Поиск: название, ИНН, контакт…'));
+  check('поиск в шапке ищет перевозчиков', p.html.includes('Поиск: перевозчик, ИНН, город…'));
   check('/carriers без входа — на вход', [302, 303, 307].includes((await page('/carriers')).status));
   const petrov = list.find((c) => c.nameKey === 'ип петров а. а.');
   const petrovOrders = (await db.query(`select count(*)::int n, max("createdAt") t from "Order" where coalesce("carrierInn", '') = '' and lower(btrim("carrierName"))=lower('ИП Петров А. А.')`)).rows[0];
@@ -2185,6 +2185,81 @@ console.log('\n▶ 0.17.2: «Перевозчики»');
   check('«Заявок» у нового перевозчика — 2 (по ИНН, разные названия)', new RegExp(`data-c-count[^>]*>2<`).test(vrow), vrow.slice(0, 300));
   p = await page(`/orders/${ord.number}`, A.cookie);
   check('страница заявки: поля перевозчика на месте', p.status === 200 && p.html.includes('data-field="carrierName"') && p.html.includes('data-field="carrierInn"') && p.html.includes('value="Ветер (другое написание)"'));
+}
+
+console.log('\n▶ 0.17.3: «Перевозчики → Направления», карточка перевозчика');
+{
+  const A = await login('calls-a@detroid.ru', 'CallsPass123');
+  const B = await login('calls-b@detroid.ru', 'CallsPass123');
+  const aId = await userId('calls-a@detroid.ru');
+  const bId = await userId('calls-b@detroid.ru');
+  const leadA = (await db.query('select id, company from "Lead" where "assignedManagerId"=$1 order by "createdAt" limit 1', [aId])).rows[0];
+  const leadB = (await db.query('select id, company from "Lead" where "assignedManagerId"=$1 order by "createdAt" limit 1', [bId])).rows[0];
+  const mk = async (cookie, leadId, extra) => {
+    const r = await action('createOrder', [leadId, { status: 'NEW', vehicleType: 'Тент', weightTons: 20, ...extra }], { cookie, path: '/orders' });
+    if (!r.data?.ok) console.log('    createOrder:', JSON.stringify(r.data));
+    return r.data?.order;
+  };
+  const N1 = { carrierName: 'ООО «Направление-1»', carrierInn: '7736207543' };
+  const o1 = await mk(A.cookie, leadA.id, { ...N1, createdAt: '2026-11-01', clientRate: 123456, carrierRate: 85000, carrierVat: 'VAT22', loadingStops: [{ city: 'г. Смоукград' }], unloadingStops: [{ city: 'Тестополь' }] });
+  const o2 = await mk(A.cookie, leadA.id, { ...N1, createdAt: '2026-11-10', carrierRate: 70000, carrierVat: 'NONE', loadingStops: [{ city: 'смоукград' }], unloadingStops: [{ city: 'ТЕСТОПОЛЬ' }] });
+  const o3 = await mk(B.cookie, leadB.id, { carrierName: 'ИП Направленцев', createdAt: '2026-11-20', carrierRate: 95000, carrierVat: 'VAT22',
+    loadingStops: [{ city: 'Смоукград' }, { city: 'Промежуточный' }], unloadingStops: [{ city: 'Серединка' }, { city: 'Тестополь' }] });
+  const o4 = await mk(A.cookie, leadA.id, { ...N1, createdAt: '2026-11-15', carrierRate: null, loadingStops: [{ city: 'Смоукград' }], unloadingStops: [{ city: 'Тестополь' }] });
+  const o5 = await mk(A.cookie, leadA.id, { ...N1, createdAt: '2026-11-25', carrierRate: 60000, carrierVat: 'VAT22', weightTons: 1.5, loadingStops: [{ city: 'Тестополь' }], unloadingStops: [{ city: 'Смоукград' }] });
+  check('заявки для направлений созданы', [o1, o2, o3, o4, o5].every(Boolean));
+  const rowOf = (html, attr, id) => { const i = html.indexOf(`${attr}="${id}"`); return i < 0 ? '' : html.slice(i, html.indexOf('</tr>', i)); };
+  const num = (row, attr) => (row.match(new RegExp(`${attr}(?:="[^"]*")?[^>]*>(\\d+)<`)) || [])[1];
+  const K = (rub) => kopText(Math.round(rub * 100));
+  const DIR = 'смоукград→тестополь';
+
+  // Вкладка «Направления».
+  let p = await page('/carriers?view=directions', A.cookie);
+  check('/carriers?view=directions у менеджера', p.status === 200 && p.html.includes('data-directions'), p.status);
+  check('вкладки «Перевозчики | Направления», активна «Направления»', /data-carriers-tab="directions"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="directions"/.test(p.html) && p.html.includes('href="/carriers?view=directions"'));
+  let row = rowOf(p.html, 'data-direction', DIR);
+  check('направление: «г. Смоукград», «смоукград», «ТЕСТОПОЛЬ» — одно; через промежуточные — тоже', num(row, 'data-d-trips') === '3', row.slice(0, 300));
+  check('перевозчиков на направлении — 2 (ИНН и без ИНН)', num(row, 'data-d-carriers') === '2');
+  check('без заявки без ставки и обратного направления', !!rowOf(p.html, 'data-direction', 'тестополь→смоукград') && num(rowOf(p.html, 'data-direction', 'тестополь→смоукград'), 'data-d-trips') === '1');
+  check('название города без «г.» — как в самом свежем рейсе', row.includes('>Смоукград<') && !p.html.includes('г. Смоукград'));
+  check('последняя ставка — самого свежего рейса (95 000, НДС 22%, без НДС 77 868,85)', row.includes(K(95000)) && row.includes('НДС 22%') && row.includes(K(77868.85)));
+  check('мин – макс: с налогом и без НДС отдельно', row.includes(`${K(70000)} – ${K(95000)}`) && row.includes(`${K(69672.13)} – ${K(77868.85)}`), row.slice(0, 600));
+  check('последний рейс — дата и перевозчик', row.includes('20.11.2026') && row.includes('ИП Направленцев'));
+  check('клиента и ставки клиента на странице нет', !p.html.includes(leadA.company) && !p.html.includes(leadB.company) && !p.html.includes('123456') && !p.html.includes(K(123456)));
+  check('направления видит и Admin', (await page('/carriers?view=directions', ADMIN)).html.includes(`data-direction="${DIR}"`));
+  check('вкладка «Перевозчики» по умолчанию', /data-carriers-tab="list"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="list"/.test((await page('/carriers', A.cookie)).html));
+
+  // Карточка перевозчика.
+  const c1 = (await db.query(`select id from "Carrier" where inn='7736207543'`)).rows[0];
+  const c3 = (await db.query(`select id from "Carrier" where "nameKey"='ип направленцев'`)).rows[0];
+  p = await page('/carriers', B.cookie);
+  check('название в списке — ссылка на карточку', p.html.includes(`href="/carriers/${c1.id}"`));
+  p = await page(`/carriers/${c1.id}`, B.cookie);
+  check('карточка перевозчика (другой менеджер)', p.status === 200 && p.html.includes(`data-carrier-card="${c1.id}"`) && p.html.includes('ООО «Направление-1»'), p.status);
+  check('реквизиты: ИНН, «Заявок» — все заявки с ним (4)', p.html.includes('7736207543') && /data-req="count"[^]*?>4</.test(p.html));
+  check('направления перевозчика: туда 2, обратно 1', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '2' && num(rowOf(p.html, 'data-direction', 'тестополь→смоукград'), 'data-d-trips') === '1');
+  check('рейсы — только со ставкой (3), свежие сверху', [o5, o2, o1].every((o) => p.html.includes(`data-trip="${o.number}"`)) && !p.html.includes(`data-trip="${o4.number}"`)
+    && p.html.indexOf(`data-trip="${o5.number}"`) < p.html.indexOf(`data-trip="${o2.number}"`) && p.html.indexOf(`data-trip="${o2.number}"`) < p.html.indexOf(`data-trip="${o1.number}"`));
+  const t1 = rowOf(p.html, 'data-trip', o1.number);
+  check('рейс: дата, кузов, вес, ставка с налогом и без НДС', t1.includes('01.11.2026') && t1.includes('Тент') && t1.includes('20 т') && t1.includes(K(85000)) && t1.includes('НДС 22%') && t1.includes(K(69672.13)), t1.slice(0, 500));
+  check('вес с запятой (1,5 т); «Без НДС» — без вычета', rowOf(p.html, 'data-trip', o5.number).includes('1,5 т') && rowOf(p.html, 'data-trip', o2.number).includes('Без НДС') && rowOf(p.html, 'data-trip', o2.number).includes(`без НДС <!-- -->${K(70000)}`));
+  check('чужая заявка — номер без ссылки', t1.includes(`№<!-- -->${o1.number}`) && !t1.includes(`href="/orders/${o1.number}"`), t1.slice(-300));
+  check('клиента в карточке нет', !p.html.includes(leadA.company));
+  p = await page(`/carriers/${c1.id}`, A.cookie);
+  check('своя заявка — ссылка на неё', rowOf(p.html, 'data-trip', o1.number).includes(`href="/orders/${o1.number}"`));
+  check('Admin — ссылки на все заявки', rowOf((await page(`/carriers/${c3.id}`, ADMIN)).html, 'data-trip', o3.number).includes(`href="/orders/${o3.number}"`));
+  p = await page(`/carriers/${c3.id}`, A.cookie);
+  check('промежуточные города — «через …»', rowOf(p.html, 'data-trip', o3.number).includes('через <!-- -->Промежуточный, Серединка'), rowOf(p.html, 'data-trip', o3.number).slice(0, 600));
+  check('поиск в шапке на карточке — по рейсам', p.html.includes('Поиск рейсов: город, кузов, №…'));
+  check('несуществующий перевозчик — 404', (await page('/carriers/nope-404', A.cookie)).status === 404);
+  check('карточка без входа — на вход', [302, 303, 307].includes((await page(`/carriers/${c1.id}`)).status));
+  p = await page(`/carriers/${(await db.query(`select id from "Carrier" where inn is null order by "createdAt" limit 1`)).rows[0].id}`, A.cookie);
+  check('перевозчик без рейсов — пустая карточка с подсказкой', p.status === 200);
+
+  // Удалили из справочника — рейсы остаются в «Направлениях» (без ссылки на карточку).
+  await action('deleteCarrier', [c3.id], { cookie: A.cookie, path: '/carriers' });
+  p = await page('/carriers?view=directions', A.cookie);
+  check('удалённый перевозчик: рейсы в направлениях остаются', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '3' && (await page(`/carriers/${c3.id}`, A.cookie)).status === 404);
 }
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);

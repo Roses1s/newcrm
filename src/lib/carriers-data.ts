@@ -6,7 +6,10 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { carrierMatcher, carrierNameKey, cleanText, validInn } from "../../prisma/carriers-core";
-import type { CarrierOption, CarrierRow } from "@/lib/types";
+import { withoutVat } from "@/lib/order-money";
+import { tripRoute } from "@/lib/carrier-trips";
+import type { SessionPayload } from "@/lib/auth";
+import type { CarrierOption, CarrierRow, CarrierTrip } from "@/lib/types";
 
 const OPTION_SELECT = { id: true, name: true, inn: true, contact: true, email: true } as const;
 
@@ -104,4 +107,64 @@ export async function ensureCarrier(order: {
     if (isUniqueViolation(e)) return;
     console.error("Справочник перевозчиков: не удалось добавить перевозчика", e);
   }
+}
+
+/**
+ * Рейсы для справочника направлений (0.17.3): заявки, где указаны перевозчик
+ * и его ставка (все статусы, за всё время). Клиент и его ставка не
+ * выбираются — направления видят все. `carrierId` — только рейсы этого
+ * перевозчика (карточка перевозчика).
+ */
+export async function getCarrierTrips(viewer: SessionPayload, carrierId?: string): Promise<CarrierTrip[]> {
+  const [carriers, orders] = await Promise.all([
+    prisma.carrier.findMany({ select: { id: true, nameKey: true, inn: true } }),
+    prisma.order.findMany({
+      where: { carrierRate: { not: null }, OR: [{ carrierName: { not: null } }, { carrierInn: { not: null } }] },
+      select: {
+        id: true,
+        number: true,
+        createdAt: true,
+        carrierName: true,
+        carrierInn: true,
+        vehicleType: true,
+        weightTons: true,
+        carrierRate: true,
+        carrierVat: true,
+        lead: { select: { assignedManagerId: true } },
+        stops: { select: { kind: true, position: true, city: true } },
+      },
+    }),
+  ]);
+  const match = carrierMatcher(carriers);
+  const isAdmin = viewer.role === "ADMIN";
+  const trips: CarrierTrip[] = [];
+  for (const o of orders) {
+    const route = tripRoute(o.stops);
+    const name = cleanText(o.carrierName) ?? (validInn(o.carrierInn) ? `ИНН ${validInn(o.carrierInn)}` : null);
+    if (!route || !name || o.carrierRate == null) continue;
+    const id = match(o);
+    if (carrierId && id !== carrierId) continue;
+    const rate = Number(o.carrierRate);
+    trips.push({
+      orderId: o.id,
+      number: o.number,
+      createdAt: o.createdAt.toISOString(),
+      ...route,
+      carrierId: id,
+      carrierName: name,
+      vehicleType: o.vehicleType,
+      weightTons: o.weightTons,
+      rate,
+      vat: o.carrierVat,
+      rateNet: withoutVat(rate, o.carrierVat) ?? rate,
+      canOpen: isAdmin || o.lead.assignedManagerId === viewer.userId,
+    });
+  }
+  return trips.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number);
+}
+
+/** Запись справочника для карточки перевозчика (null — нет такой). */
+export async function getCarrier(id: string): Promise<CarrierRow | null> {
+  const all = await getCarriers();
+  return all.find((c) => c.id === id) ?? null;
 }

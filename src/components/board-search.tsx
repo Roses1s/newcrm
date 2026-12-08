@@ -88,7 +88,11 @@ export function searchTarget(pathname: string): { label: string; placeholder: st
     return { label: "Поиск звонков", placeholder: "Поиск: компания, контакт, телефон…", local: true };
   }
   if (pathname === "/carriers") {
-    return { label: "Поиск перевозчиков", placeholder: "Поиск: название, ИНН, контакт…", local: true };
+    // Вкладки «Перевозчики» и «Направления» (0.17.3) — одна подсказка на обе.
+    return { label: "Поиск перевозчиков и направлений", placeholder: "Поиск: перевозчик, ИНН, город…", local: true };
+  }
+  if (pathname.startsWith("/carriers/")) {
+    return { label: "Поиск рейсов", placeholder: "Поиск рейсов: город, кузов, №…", local: true };
   }
   if (pathname === "/clients") {
     return { label: "Поиск клиентов", placeholder: "Поиск: компания, ИНН, телефон…", local: true };

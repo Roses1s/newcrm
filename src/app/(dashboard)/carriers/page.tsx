@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { getCarriers } from "@/lib/carriers-data";
+import { getCarriers, getCarrierTrips } from "@/lib/carriers-data";
 import { CarriersView } from "@/components/carriers/carriers-view";
+import { CarriersHeader } from "@/components/carriers/carriers-header";
+import { DirectionsView } from "@/components/carriers/directions-view";
 
 export const dynamic = "force-dynamic";
 
@@ -9,10 +11,21 @@ export const dynamic = "force-dynamic";
  * «Перевозчики» (0.17.2): общий для всех справочник. Новый перевозчик
  * попадает сюда сам при сохранении заявки; добавлять, править и удалять
  * может любой пользователь. Заявки хранят свою копию данных перевозчика.
+ * Вкладка «Направления» (0.17.3, `?view=directions`) — кто откуда и куда
+ * ездил и за какую ставку, по заявкам.
  */
-export default async function CarriersPage() {
+export default async function CarriersPage({
+  searchParams: searchParamsPromise,
+}: {
+  searchParams: Promise<{ view?: string }>;
+}) {
+  const searchParams = await searchParamsPromise;
   const session = await getSession();
   if (!session) redirect("/api/auth/logout");
+  if (searchParams.view === "directions") {
+    const trips = await getCarrierTrips(session);
+    return <DirectionsView trips={trips} header={<CarriersHeader active="directions" />} />;
+  }
   const carriers = await getCarriers();
   return <CarriersView carriers={carriers} />;
 }
