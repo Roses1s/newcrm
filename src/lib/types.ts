@@ -403,6 +403,21 @@ export type DadataSuggestion = {
   kind: string | null;
 };
 
+/** Состояние компании по ЕГРЮЛ (0.18.3); ACTIVE — действующая. */
+export type CompanyStatus = "ACTIVE" | "LIQUIDATING" | "LIQUIDATED" | "BANKRUPT" | "REORGANIZING";
+
+/** Компания из подсказки DaData (0.18.3): выбор подставляет название и ИНН. */
+export type CompanySuggestion = {
+  inn: string;
+  /** «ООО "Ромашка"», «ИП Иванов Иван Иванович». */
+  name: string;
+  /** Город юридического адреса — для показа. */
+  city: string | null;
+  /** «Иванов Иван Иванович, генеральный директор» — только для показа. */
+  director: string | null;
+  status: CompanyStatus | null;
+};
+
 /** Откуда город справочника (0.18.0): начальный список, DaData, своё место. */
 export type CitySource = "SEED" | "DADATA" | "MANUAL";
 

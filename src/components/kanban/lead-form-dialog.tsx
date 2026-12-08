@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createLead } from "@/actions/leads";
-import type { LeadDTO } from "@/lib/types";
+import type { CompanySuggestion, LeadDTO } from "@/lib/types";
+import { CompanySuggest } from "@/components/companies/company-suggest";
 import { safe } from "@/lib/safe-action";
 import { LEAD_LIMITS } from "@/lib/constants";
 
@@ -83,6 +84,10 @@ function LeadFormInner({
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
   const [inn, setInn] = useState("");
+  const pickCompany = (c: CompanySuggestion) => {
+    setCompany(c.name);
+    setInn(c.inn);
+  };
   const [email, setEmail] = useState("");
   const [managerId, setManagerId] = useState(
     defaultManagerId && managers.some((m) => m.id === defaultManagerId)
@@ -118,25 +123,32 @@ function LeadFormInner({
       </DialogHeader>
 
       <form onSubmit={submit} className="grid grid-cols-2 gap-3">
+        {/* Подсказки DaData (0.18.3): по названию или полному ИНН — выбор подставляет оба поля. */}
         <Field label="Компания" required className="col-span-2">
-          <Input
-            value={company}
-            onChange={(e) => setCompany(e.target.value)}
-            required
-            maxLength={LEAD_LIMITS.company}
-            placeholder="ООО «ТрансЛогистик»"
-          />
+          <CompanySuggest query={company} onPick={pickCompany}>
+            <Input
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+              required
+              maxLength={LEAD_LIMITS.company}
+              placeholder="ООО «ТрансЛогистик» или ИНН"
+              autoComplete="off"
+            />
+          </CompanySuggest>
         </Field>
 
         <Field label="ИНН" className="col-span-2">
-          <Input
-            value={inn}
-            onChange={(e) => setInn(e.target.value)}
-            inputMode="numeric"
-            maxLength={20}
-            placeholder="10 или 12 цифр"
-            aria-label="ИНН"
-          />
+          <CompanySuggest query={inn} onPick={pickCompany}>
+            <Input
+              value={inn}
+              onChange={(e) => setInn(e.target.value)}
+              inputMode="numeric"
+              maxLength={20}
+              placeholder="10 или 12 цифр"
+              aria-label="ИНН"
+              autoComplete="off"
+            />
+          </CompanySuggest>
         </Field>
 
         <Field label="Контактное лицо">

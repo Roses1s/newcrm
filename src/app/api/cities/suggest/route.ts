@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const client = dadata();
   const q = new URL(req.url).searchParams.get("q") ?? "";
   const items: DadataSuggestion[] = client.enabled
-    ? (await client.suggest(q)).map(({ fiasId, name, region, kind }) => ({ fiasId, name, region, kind }))
+    ? (await client.suggestCities(q)).map(({ fiasId, name, region, kind }) => ({ fiasId, name, region, kind }))
     : [];
   return NextResponse.json({ ok: true, enabled: client.enabled, items }, { headers: { "Cache-Control": "no-store" } });
 }

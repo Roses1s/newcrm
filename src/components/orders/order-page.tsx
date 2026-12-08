@@ -39,7 +39,7 @@ import { trackSave } from "@/lib/save-state";
 import { cn, dayKeyOf, formatDate, formatMoney, todayKey } from "@/lib/utils";
 import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
 import { CitySuggest, NotInDirectory } from "@/components/cities/city-suggest";
-import type { CarrierOption, OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
+import type { CarrierOption, CompanySuggestion, OrderDTO, OrderPatch, OrderStatus, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
 
 /** Поля заявки, редактируемые на странице (текстом). Точки маршрута — отдельно. */
 type Field = Exclude<keyof OrderPatch, "clientVat" | "carrierVat" | "hasTrailer">;
@@ -563,6 +563,15 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
     submit("carrierName", patch, prev);
   }
 
+  /** Компания из DaData (0.18.3): название и ИНН одним сохранением; контакт и e-mail не трогаем. */
+  function pickCompany(c: CompanySuggestion) {
+    if (saved.carrierName === c.name && saved.carrierInn === c.inn) return;
+    const prev = saved;
+    const patch = { carrierName: c.name, carrierInn: c.inn };
+    setSaved({ ...saved, ...patch });
+    submit("carrierName", patch, prev);
+  }
+
   function submit(field: ErrorKey, patch: OrderPatch, rollback?: OrderDTO) {
     run(field, () => updateOrder(saved.id, patch), rollback);
   }
@@ -669,8 +678,8 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
       </Section>
 
       <Section title="Исполнитель">
-        <CarrierFieldRow {...common} onPick={pickCarrier} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
-        <CarrierFieldRow {...common} onPick={pickCarrier} field="carrierInn" label="ИНН перевозчика" placeholder="10 или 12 цифр" />
+        <CarrierFieldRow {...common} onPick={pickCarrier} onPickCompany={pickCompany} field="carrierName" label="Перевозчик" placeholder="ООО «Перевозчик»" />
+        <CarrierFieldRow {...common} onPick={pickCarrier} onPickCompany={pickCompany} field="carrierInn" label="ИНН перевозчика" placeholder="10 или 12 цифр" />
         <TextRow {...common} field="carrierContact" label="Контакт перевозчика" placeholder="Имя, телефон" />
         <TextRow {...common} field="carrierEmail" label="E-mail перевозчика" type="email" inputMode="email" placeholder="mail@company.ru" />
         <TextRow {...common} field="driverName" label="Водитель" placeholder="Фамилия Имя" />
@@ -853,7 +862,8 @@ const CARRIER_PICK_FIELDS = ["carrierName", "carrierInn", "carrierContact", "car
 
 /**
  * «Перевозчик» и «ИНН перевозчика» (0.17.2): как TextRow, плюс подсказки из
- * справочника — выбор подставляет название, ИНН, контакт и e-mail.
+ * справочника — выбор подставляет название, ИНН, контакт и e-mail; если в
+ * справочнике ничего нет — компании DaData (0.18.3: название и ИНН).
  */
 function CarrierFieldRow({
   order,
@@ -861,6 +871,7 @@ function CarrierFieldRow({
   label,
   onSave,
   onPick,
+  onPickCompany,
   error,
   placeholder,
 }: {
@@ -869,6 +880,7 @@ function CarrierFieldRow({
   label: string;
   onSave: (field: Field, value: string) => void;
   onPick: (carrier: CarrierOption) => void;
+  onPickCompany: (company: CompanySuggestion) => void;
   error: FieldError;
   placeholder: string;
 }) {
@@ -883,6 +895,10 @@ function CarrierFieldRow({
         onPick={(c) => {
           setter.current?.((isInn ? c.inn : c.name) ?? "");
           onPick(c);
+        }}
+        onPickCompany={(c) => {
+          setter.current?.(isInn ? c.inn : c.name);
+          onPickCompany(c);
         }}
       >
         <input

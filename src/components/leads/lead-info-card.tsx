@@ -9,7 +9,8 @@ import { LeadPriorityControl } from "@/components/leads/lead-header-actions";
 import { TagsField } from "@/components/leads/tags-field";
 import { updateLead } from "@/actions/leads";
 import { APP_TIME_ZONE, cn } from "@/lib/utils";
-import type { LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
+import type { CompanySuggestion, LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
+import { CompanySuggest } from "@/components/companies/company-suggest";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
 import { EDO_OPERATORS, LEAD_LIMITS } from "@/lib/constants";
@@ -100,7 +101,16 @@ export function LeadInfoCard({
     if (field === "email") input.email = value || null;
     if (field === "edoOperator") input.edoOperator = value || null;
     if (field === "accountant") input.accountant = value || null;
+    persist(field, input);
+  }
 
+  /** Компания из подсказки DaData (0.18.3): название и ИНН одним сохранением. */
+  function pickCompany(field: "company" | "inn", c: CompanySuggestion) {
+    if (c.name === saved.company && c.inn === saved.inn) return;
+    persist(field, { id: lead.id, company: c.name, inn: c.inn });
+  }
+
+  function persist(field: Field, input: UpdateLeadInput) {
     setError(null);
     startTransition(async () => {
       const res = await trackSave(() => safe(updateLead)(input));
@@ -109,7 +119,7 @@ export function LeadInfoCard({
         return;
       }
       setSaved(valuesOf(res.lead));
-      if (field === "inn") setWarning(res.warning ?? null);
+      if (input.inn !== undefined) setWarning(res.warning ?? null);
       if (field === "assignedManagerId" && !isAdmin) {
         // Лид теперь у другого менеджера — возвращаемся на свою доску.
         const params = new URLSearchParams({ transferred: res.lead.company, to: res.lead.assignedManager.name });
@@ -143,7 +153,15 @@ export function LeadInfoCard({
         {pending && <Loader2 className="mt-1 h-3.5 w-3.5 animate-spin text-muted-foreground" />}
       </div>
       <div className="flex flex-col px-5 pb-3" data-lead-info>
-        <TextRow {...common} field="company" label="Компания" value={saved.company} placeholder="ООО «Ромашка»" maxLength={LEAD_LIMITS.company} />
+        <TextRow
+          {...common}
+          field="company"
+          label="Компания"
+          value={saved.company}
+          placeholder="ООО «Ромашка»"
+          maxLength={LEAD_LIMITS.company}
+          onCompany={(c) => pickCompany("company", c)}
+        />
         <TextRow
           {...common}
           field="inn"
@@ -154,6 +172,7 @@ export function LeadInfoCard({
           placeholder="10 или 12 цифр"
           maxLength={LEAD_LIMITS.inn}
           filter={(v) => v.replace(/\D/g, "")}
+          onCompany={(c) => pickCompany("inn", c)}
         />
         {warning && (
           <p className="my-1 rounded-lg bg-warn-soft px-3 py-1.5 text-xs font-medium text-warn" role="status" data-inn-warning>
@@ -328,6 +347,7 @@ function TextRow({
   extra,
   suggestions,
   className,
+  onCompany,
 }: Common & {
   field: Field;
   label: string;
@@ -341,9 +361,12 @@ function TextRow({
   extra?: React.ReactNode;
   suggestions?: string[];
   className?: string;
+  /** Подсказки компаний DaData (0.18.3, «Компания» и «ИНН»): выбор — название и ИНН. */
+  onCompany?: (c: CompanySuggestion) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   // Esc — отмена: blur после неё не должен сохранять.
   const skipBlur = useRef(false);
   const listId = suggestions?.length ? `lead-${field}-list` : undefined;
@@ -355,9 +378,9 @@ function TextRow({
 
   const invalid = error?.field === field;
 
-  return (
-    <Row label={label} field={field}>
+  const input = (
       <input
+        ref={inputRef}
         type={type}
         value={draft}
         aria-label={label}
@@ -398,6 +421,27 @@ function TextRow({
           className,
         )}
       />
+  );
+
+  return (
+    <Row label={label} field={field}>
+      {onCompany ? (
+        <CompanySuggest
+          query={draft}
+          className="w-full min-w-0"
+          onPick={(c) => {
+            // Поле показывает выбранное; уход с поля после выбора ничего не сохраняет — сохранит onCompany.
+            skipBlur.current = true;
+            setDraft(field === "inn" ? c.inn : c.name);
+            inputRef.current?.blur();
+            onCompany(c);
+          }}
+        >
+          {input}
+        </CompanySuggest>
+      ) : (
+        input
+      )}
       {listId && (
         <datalist id={listId}>
           {suggestions!.map((s) => (

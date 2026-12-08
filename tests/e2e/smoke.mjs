@@ -2464,7 +2464,7 @@ console.log('\n▶ 0.18.1: экран «Города»');
     && (await stopOf(o1.id, 'UNLOADING')).city === 'Тверь');
 }
 
-console.log('\n▶ 0.18.2: подсказки DaData (имитация)');
+console.log('\n▶ 0.18.2–0.18.3: подсказки DaData — города и компании (имитация)');
 {
   const PORT = Number(process.env.E2E_DADATA_PORT ?? 0);
   const KEY = process.env.E2E_DADATA_KEY ?? '';
@@ -2485,6 +2485,14 @@ console.log('\n▶ 0.18.2: подсказки DaData (имитация)');
         hits.push({ path: req.url, auth: req.headers.authorization, body: q });
         const text = String(q.query ?? '').toLowerCase();
         if (text.startsWith('сбой')) { res.writeHead(500); return res.end('{}'); }
+        if (req.url === '/suggest/party') {
+          const party = (inn, name, status, extra = {}) => ({ value: name, data: { inn, type: inn.length === 12 ? 'INDIVIDUAL' : 'LEGAL', branch_type: 'MAIN', name: { short_with_opf: name }, state: { status }, ...extra } });
+          const parties = /^\d+$/.test(text)
+            ? [party(text, 'ООО "СМОУК ТРАНС"', 'ACTIVE', { management: { name: 'Петров Пётр Петрович', post: 'ГЕНЕРАЛЬНЫЙ ДИРЕКТОР' }, address: { value: 'г Казань, ул Баумана, д 1', data: { city: 'Казань' } } })]
+            : text.startsWith('ромаш') ? [party('7701000001', 'ООО "РОМАШКА"', 'ACTIVE'), party('500100732259', 'ИП Ромашкин Иван Иванович', 'LIQUIDATED')] : [];
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ suggestions: parties }));
+        }
         const suggestions = text.startsWith('янин') ? [sugg('Янино-1', 'поселок', FY, 'Всеволожский р-н', '59.9466', '30.5627')]
           : text.startsWith('бугр') ? [sugg('Бугры', 'деревня', FB, 'Всеволожский р-н', '60.0662', '30.3911')] : [];
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -2515,7 +2523,7 @@ console.log('\n▶ 0.18.2: подсказки DaData (имитация)');
       check('подсказка DaData: Янино-1, поселок, регион с районом; без координат и лишнего', r.json?.ok === true && r.json.enabled === true && r.json.items.length === 1
         && JSON.stringify(it) === JSON.stringify({ fiasId: FY, name: 'Янино-1', region: 'Ленинградская обл, Всеволожский р-н', kind: 'поселок' }), r.text.slice(0, 300));
       const h = hits[n];
-      check('сервер спросил DaData со своим ключом: Token, границы город…посёлок, текст ввода', hits.length === n + 1 && h.path === '/suggest' && h.auth === `Token ${KEY}`
+      check('сервер спросил DaData со своим ключом: Token, границы город…посёлок, текст ввода', hits.length === n + 1 && h.path === '/suggest/address' && h.auth === `Token ${KEY}`
         && h.body.query === q && h.body.from_bound?.value === 'city' && h.body.to_bound?.value === 'settlement', JSON.stringify(h));
       await suggest(`г. ЯНИНО ${rnd.toUpperCase()}`);
       await suggest(q);
@@ -2526,11 +2534,12 @@ console.log('\n▶ 0.18.2: подсказки DaData (имитация)');
       check('DaData ответила ошибкой — пустой список, сайт работает', r.status === 200 && r.json?.ok === true && r.json.items.length === 0 && hits.length === n + 2);
 
       // Ключ не уходит в браузер: ни в ответах, ни в страницах, ни в скриптах.
-      const pages = [await page('/cities', A.cookie), await page('/orders', A.cookie)];
+      const pages = [await page('/cities', A.cookie), await page('/orders', A.cookie), await page('/leads', A.cookie), await page('/carriers', A.cookie)];
       const scripts = [...new Set(pages.flatMap((p) => [...p.html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1])))];
       const bodies = await Promise.all(scripts.map(async (src) => (await fetch(BASE + src)).text()));
       check(`ключ DaData не попадает в браузер (страницы и ${scripts.length} скриптов)`, scripts.length > 3 && ![r.text, ...pages.map((p) => p.html), ...bodies].some((t) => t.includes(KEY)));
-      check('скрипты знают /api/cities/suggest и «Подсказки: DaData»', bodies.some((t) => t.includes('/api/cities/suggest')) && bodies.some((t) => t.includes('Подсказки: DaData')));
+      check('скрипты знают /api/cities/suggest, /api/companies/suggest и «Подсказки: DaData»', bodies.some((t) => t.includes('/api/cities/suggest'))
+        && bodies.some((t) => t.includes('/api/companies/suggest')) && bodies.some((t) => t.includes('Подсказки: DaData')));
 
       // Выбор подсказки в заявке: город сохраняется в справочник.
       const C = (name, ...args) => action(name, args, { cookie: B.cookie, path: '/cities' });
@@ -2574,6 +2583,42 @@ console.log('\n▶ 0.18.2: подсказки DaData (имитация)');
       const before = (await db.query(`select count(*)::int n from "City"`)).rows[0].n;
       r = await action('addDadataCity', [FY], { path: '/orders' });
       check('без входа — город из DaData не добавить', r.data?.ok !== true && (await db.query(`select count(*)::int n from "City"`)).rows[0].n === before);
+
+      // 0.18.3: компании по ИНН или названию.
+      const company = async (q, cookie = A.cookie) => {
+        const res = await fetch(`${BASE}/api/companies/suggest?q=${encodeURIComponent(q)}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+        const text = await res.text();
+        let json; try { json = JSON.parse(text); } catch { /* не JSON */ }
+        return { status: res.status, json, text };
+      };
+      const INN = '77' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+      n = hits.length;
+      r = await company(INN, null);
+      check('компании без входа — на вход, DaData не спрашиваем', [302, 303, 307].includes(r.status) && hits.length === n, r.status);
+      r = await company(INN.slice(0, 9));
+      check('неполный ИНН (9 цифр) — DaData не спрашиваем', r.json?.ok === true && r.json.items.length === 0 && hits.length === n);
+      r = await company(INN);
+      const co = r.json?.items?.[0];
+      check('ИНН → компания: «ООО "СМОУК ТРАНС"», город, руководитель с должностью, действующая', r.json?.ok === true && r.json.enabled === true && r.json.items.length === 1
+        && JSON.stringify(co) === JSON.stringify({ inn: INN, name: 'ООО "СМОУК ТРАНС"', city: 'Казань', director: 'Петров Пётр Петрович, генеральный директор', status: 'ACTIVE' }), r.text.slice(0, 300));
+      const hp = hits[n];
+      check('запрос компаний: /party с ключом, только головные, ИНН без пробелов', hits.length === n + 1 && hp.path === '/suggest/party' && hp.auth === `Token ${KEY}`
+        && hp.body.query === INN && JSON.stringify(hp.body.branch_type) === '["MAIN"]', JSON.stringify(hp));
+      await company(`${INN.slice(0, 4)} ${INN.slice(4)}`);
+      check('тот же ИНН с пробелом — из кэша', hits.length === n + 1);
+      r = await company(`Ромашка ${rnd}`);
+      check('название → компании; у ликвидированной — состояние, у ИП без руководителя', r.json?.items?.length === 2 && r.json.items[1].status === 'LIQUIDATED'
+        && r.json.items[1].director === null && r.json.items[0].name === 'ООО "РОМАШКА"' && hits.length === n + 2 && hits[n + 1].body.query === `Ромашка ${rnd}`, r.text.slice(0, 300));
+      check('ответ компаний без ключа', !r.text.includes(KEY));
+
+      // Выбор подсказки: лид — название и ИНН одним сохранением; заявка — перевозчик в справочник.
+      const lead2 = (await db.query('select id from "Lead" where "assignedManagerId"=$1 order by "createdAt" limit 1', [aId])).rows[0];
+      r = await action('updateLead', [{ id: lead2.id, company: co.name, inn: co.inn }], { cookie: A.cookie, path: '/leads/' + lead2.id });
+      check('лид: название и ИНН из подсказки сохранены вместе', r.data?.ok === true && r.data.lead.company === 'ООО "СМОУК ТРАНС"' && r.data.lead.inn === INN, JSON.stringify(r.data).slice(0, 300));
+      r = await action('updateOrder', [order.id, { carrierName: co.name, carrierInn: co.inn }], { cookie: A.cookie, path: '/orders' });
+      const carrier = (await db.query(`select name from "Carrier" where inn=$1`, [INN])).rows[0];
+      check('заявка: перевозчик из подсказки сохранён и добавлен в справочник', r.data?.ok === true && r.data.order.carrierName === 'ООО "СМОУК ТРАНС"' && r.data.order.carrierInn === INN
+        && carrier?.name === 'ООО "СМОУК ТРАНС"', JSON.stringify([r.data?.ok, carrier]));
     } finally {
       await new Promise((ok) => mock.close(ok));
     }

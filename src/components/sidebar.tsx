@@ -23,7 +23,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.18.2";
+const APP_VERSION = "0.18.3";
 
 type NavItem = {
   href: string;

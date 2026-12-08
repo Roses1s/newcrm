@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createOrder } from "@/actions/orders";
-import type { CarrierOption, LeadOption, OrderDTO, OrderInput, OrderStopKind } from "@/lib/types";
+import type { CarrierOption, LeadOption, OrderDTO, OrderInput, OrderStopKind, CompanySuggestion } from "@/lib/types";
 import { STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ACTION_STALE, safe } from "@/lib/safe-action";
 import {
@@ -138,6 +138,12 @@ function OrderFormInner({
       carrierContact: c.contact ?? "",
       carrierEmail: c.email ?? "",
     }));
+  }
+
+  /** Компания из DaData (0.18.3): название и ИНН; контакт и e-mail — как введены. */
+  function pickCompany(c: CompanySuggestion) {
+    changed.current = true;
+    setFields((prev) => ({ ...prev, carrierName: c.name, carrierInn: c.inn }));
   }
 
   function clearForm() {
@@ -312,18 +318,18 @@ function OrderFormInner({
 
         <Section title="Перевозчик">
           <Field label="Перевозчик" className="sm:col-span-2">
-            <CarrierSuggest query={carrierName} onPick={pickCarrier}>
+            <CarrierSuggest query={carrierName} onPick={pickCarrier} onPickCompany={pickCompany}>
               <Input
                 value={carrierName}
                 onChange={(e) => set("carrierName")(e.target.value)}
                 autoComplete="off"
                 aria-label="Перевозчик"
-                placeholder="Название или ИНН — подсказки из справочника"
+                placeholder="Название или ИНН — подсказки из справочника и DaData"
               />
             </CarrierSuggest>
           </Field>
           <Field label="ИНН перевозчика">
-            <CarrierSuggest query={carrierInn} onPick={pickCarrier}>
+            <CarrierSuggest query={carrierInn} onPick={pickCarrier} onPickCompany={pickCompany}>
               <Input
                 value={carrierInn}
                 onChange={(e) => set("carrierInn")(e.target.value)}

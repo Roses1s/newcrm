@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { CarrierRow } from "@/lib/types";
+import type { CarrierRow, CompanySuggestion } from "@/lib/types";
+import { CompanySuggest } from "@/components/companies/company-suggest";
 
 function normalize(value: string): string {
   return value.toLowerCase().replace(/ё/g, "е");
@@ -202,6 +203,8 @@ export function CarrierForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const set = (k: keyof CarrierInput) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  // Подсказка DaData (0.18.3): название и ИНН; контакт и e-mail — свои.
+  const pickCompany = (c: CompanySuggestion) => setF({ ...f, name: c.name, inn: c.inn });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -222,11 +225,15 @@ export function CarrierForm({
       <form onSubmit={submit} className="space-y-4" data-carrier-form>
         <div className="space-y-1.5">
           <Label htmlFor="carrier-name">Название</Label>
-          <Input id="carrier-name" value={f.name} onChange={set("name")} required maxLength={300} placeholder="ООО «Перевозчик»" />
+          <CompanySuggest query={f.name} onPick={pickCompany}>
+            <Input id="carrier-name" value={f.name} onChange={set("name")} required maxLength={300} placeholder="ООО «Перевозчик» или ИНН" autoComplete="off" />
+          </CompanySuggest>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="carrier-inn">ИНН</Label>
-          <Input id="carrier-inn" value={f.inn} onChange={set("inn")} inputMode="numeric" maxLength={14} placeholder="10 или 12 цифр" />
+          <CompanySuggest query={f.inn} onPick={pickCompany}>
+            <Input id="carrier-inn" value={f.inn} onChange={set("inn")} inputMode="numeric" maxLength={14} placeholder="10 или 12 цифр" autoComplete="off" />
+          </CompanySuggest>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="carrier-contact">Контакт</Label>

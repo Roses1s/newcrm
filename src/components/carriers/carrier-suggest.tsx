@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import { listCarrierOptions } from "@/actions/carriers";
 import { safe } from "@/lib/safe-action";
 import { cn } from "@/lib/utils";
-import type { CarrierOption } from "@/lib/types";
+import { CompanyOption, DadataCredit, useCompanySuggestions } from "@/components/companies/company-suggest";
+import type { CarrierOption, CompanySuggestion } from "@/lib/types";
 
 const MAX_ITEMS = 8;
 
@@ -30,15 +31,19 @@ export function matchCarriers(list: CarrierOption[], query: string): CarrierOpti
  * вызывает `onPick` — форма подставляет ИНН, контакт и e-mail (их можно
  * поправить). Справочник загружается при первом фокусе. Поле ввода — `children`:
  * события фокуса и клавиш ловятся на обёртке (Enter/Esc — до обработчиков поля).
+ * С 0.18.3: если в справочнике ничего не нашлось — компании DaData (по полному
+ * ИНН или названию); выбор вызывает `onPickCompany` (название и ИНН).
  */
 export function CarrierSuggest({
   query,
   onPick,
+  onPickCompany,
   children,
   className,
 }: {
   query: string;
   onPick: (carrier: CarrierOption) => void;
+  onPickCompany?: (company: CompanySuggestion) => void;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -49,7 +54,10 @@ export function CarrierSuggest({
   const [closed, setClosed] = useState(false);
   const [active, setActive] = useState(0);
 
-  const items = useMemo(() => (list ? matchCarriers(list, query) : []), [list, query]);
+  const own = useMemo(() => (list ? matchCarriers(list, query) : []), [list, query]);
+  const extra = useCompanySuggestions(query, !!onPickCompany && focused && !closed && !!list && own.length === 0);
+  type Item = { kind: "own"; carrier: CarrierOption } | { kind: "dadata"; company: CompanySuggestion };
+  const items: Item[] = [...own.map((carrier) => ({ kind: "own" as const, carrier })), ...extra.map((company) => ({ kind: "dadata" as const, company }))];
   const open = focused && items.length > 0 && !closed;
 
   function load() {
@@ -61,9 +69,10 @@ export function CarrierSuggest({
     });
   }
 
-  function pick(c: CarrierOption) {
+  function pick(item: Item) {
     setClosed(true);
-    onPick(c);
+    if (item.kind === "own") onPick(item.carrier);
+    else onPickCompany?.(item.company);
   }
 
   return (
@@ -103,30 +112,41 @@ export function CarrierSuggest({
           data-carrier-suggest
           className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[17rem] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
         >
-          {items.map((c, i) => (
-            <li
-              key={c.id}
-              role="option"
-              aria-selected={i === active}
-              data-carrier-option={c.id}
-              onMouseDown={(e) => {
-                e.preventDefault(); // фокус остаётся в поле
-                pick(c);
-              }}
-              onMouseEnter={() => setActive(i)}
-              className={cn(
-                "cursor-pointer rounded-md px-2.5 py-1.5 text-[0.8125rem]",
-                i === active ? "bg-surface-hover" : "",
-              )}
-            >
-              <div className="truncate font-semibold">{c.name}</div>
-              {(c.inn || c.contact) && (
-                <div className="truncate text-xs text-muted-foreground">
-                  {[c.inn ? `ИНН ${c.inn}` : null, c.contact].filter(Boolean).join(" · ")}
-                </div>
-              )}
-            </li>
-          ))}
+          {items.map((item, i) => {
+            const c = item.kind === "own" ? item.carrier : null;
+            return (
+              <li
+                key={c ? c.id : `dadata:${item.kind === "dadata" ? item.company.inn : ""}`}
+                role="option"
+                aria-selected={i === active}
+                data-carrier-option={c?.id}
+                data-company-option={item.kind === "dadata" ? item.company.inn : undefined}
+                onMouseDown={(e) => {
+                  e.preventDefault(); // фокус остаётся в поле
+                  pick(item);
+                }}
+                onMouseEnter={() => setActive(i)}
+                className={cn(
+                  "cursor-pointer rounded-md px-2.5 py-1.5 text-[0.8125rem]",
+                  i === active ? "bg-surface-hover" : "",
+                )}
+              >
+                {item.kind === "dadata" ? (
+                  <CompanyOption c={item.company} />
+                ) : (
+                  <>
+                    <div className="truncate font-semibold">{item.carrier.name}</div>
+                    {(item.carrier.inn || item.carrier.contact) && (
+                      <div className="truncate text-xs text-muted-foreground">
+                        {[item.carrier.inn ? `ИНН ${item.carrier.inn}` : null, item.carrier.contact].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+          {extra.length > 0 && <DadataCredit />}
         </ul>
       )}
     </div>
