@@ -286,6 +286,20 @@ export interface LeadOption {
  * Для чужих клиентов (canOpen = false) сервер отдаёт только название, этап и
  * ответственного менеджера: контакты и финансы обнулены и в браузер не попадают.
  */
+/** Строка страницы «Звонки» (0.17.0): лид с запланированным звонком. */
+export interface CallRow {
+  id: string;
+  company: string;
+  contactName: string | null;
+  phone: string;
+  priority: number;
+  /** Дата следующего звонка «YYYY-MM-DD». */
+  nextCallDate: string;
+  stage: LeadStageInfo;
+  logoUrl: string | null;
+  manager: { id: string; name: string };
+}
+
 export interface ClientRow {
   id: string;
   company: string;

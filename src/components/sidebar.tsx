@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
   ClipboardList,
+  PhoneCall,
   Users,
   BarChart3,
   Settings,
@@ -20,7 +21,7 @@ import { SIDEBAR_COOKIE } from "@/lib/constants";
 import { ProfileMenu } from "@/components/profile-menu";
 import type { Role, SessionUser } from "@/lib/types";
 
-const APP_VERSION = "0.16.4";
+const APP_VERSION = "0.17.0";
 
 type NavItem = {
   href: string;
@@ -37,6 +38,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { href: "/leads", label: "Лиды", icon: LayoutGrid },
       { href: "/orders", label: "Заявки", icon: ClipboardList },
       { href: "/clients", label: "Клиенты", icon: Users },
+      { href: "/calls", label: "Звонки", icon: PhoneCall },
     ],
   },
   {
@@ -52,14 +54,23 @@ const NAV: { label: string; items: NavItem[] }[] = [
   },
 ];
 
+/** Счётчики у пунктов меню: «Звонки» — на сегодня и просроченные (0.17.0). */
+type NavBadges = { "/calls"?: number };
+
+function badgeTitle(n: number): string {
+  return `Звонков на сегодня и просроченных: ${n}`;
+}
+
 function NavLinks({
   role,
   collapsed = false,
   onNavigate,
+  badges = {},
 }: {
   role: Role;
   collapsed?: boolean;
   onNavigate?: () => void;
+  badges?: NavBadges;
 }) {
   const pathname = usePathname();
 
@@ -81,6 +92,7 @@ function NavLinks({
               {items.map((item) => {
                 const active = pathname === item.href || pathname.startsWith(item.href + "/");
                 const Icon = item.icon;
+                const badge = badges[item.href as keyof NavBadges] ?? 0;
                 return (
                   <Link
                     key={item.href}
@@ -104,10 +116,29 @@ function NavLinks({
                       // Подсказка при наведении на иконку.
                       <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md group-hover:block group-focus-visible:block">
                         {item.label}
+                        {badge > 0 && ` · ${badge}`}
                       </span>
                     ) : (
                       item.label
                     )}
+                    {badge > 0 &&
+                      (collapsed ? (
+                        <span
+                          data-nav-badge={item.href}
+                          title={badgeTitle(badge)}
+                          className="absolute right-1.5 top-1 min-w-[1.0625rem] rounded-full bg-destructive px-1 text-center font-mono text-[0.625rem] font-semibold leading-[1.0625rem] text-destructive-foreground"
+                        >
+                          {badge > 99 ? "99+" : badge}
+                        </span>
+                      ) : (
+                        <span
+                          data-nav-badge={item.href}
+                          title={badgeTitle(badge)}
+                          className="ml-auto min-w-[1.375rem] rounded-full bg-destructive px-1.5 text-center font-mono text-[0.6875rem] font-semibold leading-5 text-destructive-foreground"
+                        >
+                          {badge > 99 ? "99+" : badge}
+                        </span>
+                      ))}
                   </Link>
                 );
               })}
@@ -141,9 +172,12 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 export function Sidebar({
   user,
   initialCollapsed = true,
+  dueCalls = 0,
 }: {
   user: SessionUser;
   initialCollapsed?: boolean;
+  /** Звонки на сегодня и просроченные — счётчик у «Звонков» (0.17.0). */
+  dueCalls?: number;
 }) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
 
@@ -162,7 +196,7 @@ export function Sidebar({
       data-collapsed={collapsed ? "true" : "false"}
     >
       <Brand collapsed={collapsed} />
-      <NavLinks role={user.role} collapsed={collapsed} />
+      <NavLinks role={user.role} collapsed={collapsed} badges={{ "/calls": dueCalls }} />
 
       <div className="mt-2 space-y-1 border-t pt-3">
         <ProfileMenu user={user} collapsed={collapsed} />
@@ -193,10 +227,12 @@ export function MobileNav({
   user,
   open,
   onClose,
+  dueCalls = 0,
 }: {
   user: SessionUser;
   open: boolean;
   onClose: () => void;
+  dueCalls?: number;
 }) {
   const pathname = usePathname();
 
@@ -237,7 +273,7 @@ export function MobileNav({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <NavLinks role={user.role} onNavigate={onClose} />
+        <NavLinks role={user.role} onNavigate={onClose} badges={{ "/calls": dueCalls }} />
         <div className="mt-2 border-t pt-3">
           <ProfileMenu user={user} />
           <div className="px-2 pt-2 text-[0.6875rem] text-ink-3">Версия {APP_VERSION}</div>

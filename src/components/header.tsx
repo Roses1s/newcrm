@@ -9,11 +9,11 @@ import { HeaderBoardSearch } from "@/components/board-search";
 import type { SessionUser } from "@/lib/types";
 
 // Верхняя панель: кнопка меню (телефон) слева, поиск по центру (с 0.14 — на
-// всех страницах: «Лиды», «Заявки», «Клиенты» фильтруются им, на остальных
+// всех страницах: «Лиды», «Заявки», «Клиенты», «Звонки», «Аналитика» фильтруются им, на остальных
 // Enter ведёт на доску), переключатель темы справа. Строки раздела
 // («Продажи › Лиды») нет — убрана в 0.12.3.
 // Профиль и выход — внизу бокового меню.
-export function Header({ user }: { user: SessionUser }) {
+export function Header({ user, dueCalls = 0 }: { user: SessionUser; dueCalls?: number }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
@@ -43,7 +43,7 @@ export function Header({ user }: { user: SessionUser }) {
         </div>
       </div>
 
-      <MobileNav user={user} open={menuOpen} onClose={closeMenu} />
+      <MobileNav user={user} open={menuOpen} onClose={closeMenu} dueCalls={dueCalls} />
     </header>
   );
 }

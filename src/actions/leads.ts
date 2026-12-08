@@ -103,6 +103,7 @@ async function checkAssignableManager(id: string): Promise<string | null> {
 function revalidateLead(id?: string) {
   revalidatePath("/leads");
   revalidatePath("/clients");
+  revalidatePath("/calls");
   if (id) revalidatePath(`/leads/${id}`);
 }
 
