@@ -125,6 +125,7 @@ export async function getClients(
       logoKey: true,
       contactName: true,
       phone: true,
+      inn: true,
       stage: { select: { id: true, name: true, color: true } },
       assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
@@ -139,6 +140,7 @@ export async function getClients(
     logoKey: string | null;
     contactName: string | null;
     phone: string;
+    inn: string | null;
     stage: LeadStageInfo;
     assignedManagerId: string;
     assignedManager: { id: string; name: string };
@@ -158,6 +160,7 @@ export async function getClients(
         canOpen: false,
         contactName: null,
         phone: null,
+        inn: null,
         ordersCount: null,
         activeOrdersCount: null,
         turnover: null,
@@ -198,6 +201,7 @@ export async function getClients(
       canOpen: true,
       contactName: l.contactName,
       phone: l.phone,
+      inn: l.inn,
       ordersCount: l.orders.length,
       activeOrdersCount: active,
       turnover: fromKopecks(turnover),

@@ -85,7 +85,7 @@ export function searchTarget(pathname: string): { label: string; placeholder: st
     return { label: "Поиск месяцев", placeholder: "Поиск: месяц, год…", local: true };
   }
   if (pathname === "/clients") {
-    return { label: "Поиск клиентов", placeholder: "Поиск: компания, контакт, телефон…", local: true };
+    return { label: "Поиск клиентов", placeholder: "Поиск: компания, ИНН, телефон…", local: true };
   }
   return { label: "Поиск лидов", placeholder: "Поиск лидов — Enter", local: false };
 }

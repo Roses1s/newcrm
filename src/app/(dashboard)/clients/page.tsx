@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getClients } from "@/lib/orders-data";
 import { ManagerFilter } from "@/components/kanban/manager-filter";
-import { ClientsTable } from "@/components/clients/clients-table";
+import { ClientsView } from "@/components/clients/clients-view";
 import type { ManagerOption } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function ClientsPage({
         )}
       </div>
 
-      <ClientsTable key={managerId ?? "all"} clients={clients} isAdmin={isAdmin} />
+      <ClientsView key={managerId ?? "all"} clients={clients} isAdmin={isAdmin} />
     </div>
   );
 }

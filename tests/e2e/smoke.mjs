@@ -148,6 +148,14 @@ async function marginByMonthFromDb(whereSql, params) {
 /** Копейки → текст как formatMoney («251\u00a0704,93», целые — без «,00»). */
 const kopText = (kop) => (Number(kop) / 100).toLocaleString('ru-RU', { minimumFractionDigits: BigInt(kop) % 100n === 0n ? 0 : 2, maximumFractionDigits: 2 }).replace(/\s/g, '\u00a0');
 
+/** Плитка клиента в «Клиентах» (0.16.1): от data-client-tile до следующей плитки. */
+function tileOf(html, id) {
+  const i = html.indexOf(`data-client-tile="${id}"`);
+  if (i < 0) return '';
+  const j = html.indexOf('data-client-tile="', i + 20);
+  return html.slice(i, j < 0 ? html.indexOf('</main>', i) : j);
+}
+
 async function userId(email) {
   return (await db.query('select id from "User" where email=$1', [email])).rows[0]?.id;
 }
@@ -908,8 +916,8 @@ console.log('\n▶ Заявки и клиенты');
         check('итог маржи клиента за месяц — точный (19 672,13 при строках по 4 918,03)', made.length === 4
           && (lp.match(/data-order-row-margin[^>]*>4\u00a0918,03 ₽/g) ?? []).length === 4 && />19\u00a0672,13 ₽</.test(lp), lp.slice(lp.indexOf('Маржа'), lp.indexOf('Маржа') + 300));
         const cp = flat((await page('/clients', MGR1o)).html);
-        const crow = cp.slice(cp.indexOf('ООО «Итоги маржи»'), cp.indexOf('</tr>', cp.indexOf('ООО «Итоги маржи»')));
-        check('«Клиенты»: маржа клиента 19 672,13 ₽', crow.includes('>19\u00a0672,13 ₽<'), crow.slice(-600));
+        const crow = tileOf(cp, tl?.id);
+        check('«Клиенты»: маржа клиента 19 672,13 ₽', /data-client-margin[^>]*>19\u00a0672,13 ₽</.test(crow), crow.slice(-800));
         for (const o of made) await action('deleteOrder', [o.id], { cookie: MGR1o, path: '/orders' });
         if (tl) await action('deleteLead', [tl.id], { cookie: MGR1o });
       }
@@ -925,7 +933,7 @@ console.log('\n▶ Заявки и клиенты');
           '2026-12': [['VAT22', 16000, 7000], ['NONE', 63000, 46000]],
         };
         const WANT = { '2026-08': '4\u00a0868,85', '2026-09': '94\u00a0635,25', '2026-10': '99\u00a0762,30', '2026-11': '42\u00a0676,23', '2026-12': '9\u00a0762,30' };
-        r = await action('createLead', [{ company: 'ООО «Реестр»', phone: '+7 900 222-33-44' }], { cookie: MGR1o });
+        r = await action('createLead', [{ company: 'ООО «Реестр»', phone: '+7 900 222-33-44', inn: '7712345678', contactName: 'Пётр Реестров' }], { cookie: MGR1o });
         const rl = r.data?.lead;
         const made = [];
         for (const [month, rows] of Object.entries(REG)) {
@@ -938,8 +946,22 @@ console.log('\n▶ Заявки и клиенты');
         const lp = flat((await page('/leads/' + rl?.id, MGR1o)).html);
         check('карточка клиента: маржа «по месяцам» 251 704,93 (сумма строк — 251 704,91)', />251\u00a0704,93 ₽</.test(lp), lp.slice(lp.indexOf('>Маржа<'), lp.indexOf('>Маржа<') + 200));
         const cp = flat((await page('/clients', MGR1o)).html);
-        const crow = cp.slice(cp.indexOf('ООО «Реестр»'), cp.indexOf('</tr>', cp.indexOf('ООО «Реестр»')));
-        check('«Клиенты»: маржа клиента 251 704,93 ₽', crow.includes('>251\u00a0704,93 ₽<'), crow.slice(-500));
+        const crow = tileOf(cp, rl?.id);
+        check('«Клиенты»: маржа клиента 251 704,93 ₽', /data-client-margin[^>]*>251\u00a0704,93 ₽</.test(crow), crow.slice(-800));
+        // Плитки «Клиентов» (0.16.1): по умолчанию — плитки, ИНН, цифры клиента.
+        check('«Клиенты» открываются плитками, переключатель «Плитки / Список»', cp.includes('data-client-tiles') && !cp.includes('data-clients-list')
+          && /aria-pressed="true"[^>]*data-view-option="tiles"/.test(cp) && /aria-pressed="false"[^>]*data-view-option="list"/.test(cp) && cp.includes('aria-label="Вид списка клиентов"'));
+        check('плитка: компания, контакт, ИНН, телефон, этап', crow.includes('>ООО «Реестр»<') && crow.includes('>Пётр Реестров<') && />7712345678</.test(crow.slice(crow.indexOf('data-client-inn')))
+          && crow.includes('+7 900 222-33-44') && crow.includes('Новый'), crow.slice(0, 900));
+        check('плитка: заявок 20, в работе 20, оборот 2 926 000 ₽, дата последней заявки, менеджер', /data-client-orders[^>]*>20</.test(crow) && /data-client-active[^>]*>20</.test(crow)
+          && /data-client-turnover[^>]*>2\u00a0926\u00a0000 ₽</.test(crow) && crow.includes('Заявка 02.12.2026') && crow.includes('role="link"') && crow.includes('tabindex="0"'), crow.slice(crow.indexOf('<dl'), crow.indexOf('<dl') + 1200));
+        const cpM2 = flat((await page('/clients', MGR2o)).html);
+        const ftile = tileOf(cpM2, rl?.id);
+        check('чужая плитка: замок, без ИНН, телефона, контакта и сумм, не открывается', ftile.includes('aria-disabled="true"') && ftile.includes('Клиент другого менеджера — карточка недоступна')
+          && !ftile.includes('role="link"') && !cpM2.includes('7712345678') && !cpM2.includes('222-33-44') && !cpM2.includes('Пётр Реестров') && !ftile.includes('data-client-margin') && ftile.includes('>ООО «Реестр»<'), ftile.slice(0, 600));
+        const cpA = flat((await page('/clients', ADMIN)).html);
+        check('Admin видит ИНН на плитке любого клиента', /data-client-inn[^]*?>7712345678</.test(tileOf(cpA, rl?.id)));
+        check('поиск в шапке «Клиентов» — и по ИНН', cp.includes('placeholder="Поиск: компания, ИНН, телефон…"'));
         const ctotal = await marginByMonthFromDb(`l."assignedManagerId"=$1`, [m1]);
         check('«Клиенты»: итог маржи — «по месяцам»', cp.includes(`>${kopText(ctotal.total)} ₽<`), kopText(ctotal.total));
         // «Заявки»: итог по всем заявкам менеджера — «по месяцам».
@@ -1648,7 +1670,7 @@ check('на карточках и в колонках нет сумм', !p.html.
 check('написание «Детроид» (без «Детройд»)', !p.html.includes('Детройд') && p.html.includes('Детроид'));
 check('меню узкое по умолчанию (0.14.3), кнопка «Развернуть меню»', p.html.includes('data-collapsed="true"') && p.html.includes('aria-label="Развернуть меню"') && !p.html.includes('Версия <!-- -->'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');
-check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.0', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.0'));
+check('развёрнутое меню берётся из cookie (без мигания) + версия 0.16.1', p.html.includes('data-collapsed="false"') && p.html.includes('Версия <!-- -->0.16.1'));
 check('страницы на всю ширину, колонки доски растягиваются (0.14.4)', !p.html.includes('max-w-[109rem]') && p.html.includes('min-w-[18.25rem] flex-1 basis-0'));
 check('кнопка мобильного меню', p.html.includes('aria-label="Открыть меню"'));
 p = await page('/leads', ADMIN + '; sidebar_state=open');

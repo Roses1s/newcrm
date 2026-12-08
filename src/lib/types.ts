@@ -297,6 +297,8 @@ export interface ClientRow {
   canOpen: boolean;
   contactName: string | null;
   phone: string | null;
+  /** ИНН (10 или 12 цифр) — только у своего клиента (0.16.1, плитки). */
+  inn: string | null;
   ordersCount: number | null;
   activeOrdersCount: number | null;
   /** Сумма ставок клиента по всем заявкам */
