@@ -918,6 +918,16 @@ newcrm/
 - Ключ на сервер (вставить, когда спросит; на экране не видно):
   `read -rsp "Ключ DaData: " K && echo && echo "DADATA_API_KEY=$K" | sudo tee -a /home/crm/newcrm/.env >/dev/null && unset K`,
   затем `deploy.sh`. Ключ не публикуйте — репозиторий открыт.
+- Проверка ключа с сервера (выводит «Янино» или «Forbidden», сам ключ не
+  показывает — DaData вписывает его в текст ошибки):
+  `K=$(sudo grep '^DADATA_API_KEY=' /home/crm/newcrm/.env | cut -d= -f2-); curl -s -X POST https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address -H "Content-Type: application/json" -H "Authorization: Token $K" -d '{"query":"Янино","count":1}' | grep -o 'Янино\|Forbidden' | head -1; unset K`.
+  «Forbidden» («Feature SUGGESTIONS disabled for token») — чаще всего
+  записан «Секретный ключ» вместо «API-ключа» (оба по 40 символов) или не
+  подтверждена почта. Заменить ключ: `sudo sed -i '/^DADATA_API_KEY=/d' /home/crm/newcrm/.env`,
+  записать заново командой выше и `cd /home/crm/newcrm && sudo -u crm docker compose up -d app`
+  (контейнер должен показать «Started»; «Running» — ключ не изменился).
+  Ключ в контейнере без `exec` (он может зависнуть):
+  `docker inspect newcrm-app-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -c '^DADATA_API_KEY=.'`.
 - Код: `src/lib/dadata-core.ts` (разбор ответа, кэш, потолок),
   `src/lib/dadata.ts`, `src/app/api/cities/suggest/route.ts`,
   `addDadataCity` в `src/actions/cities.ts`, `src/components/cities/city-suggest.tsx`.
