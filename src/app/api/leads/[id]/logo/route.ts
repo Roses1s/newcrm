@@ -56,6 +56,8 @@ async function loadOwn(id: string) {
     select: { id: true, assignedManagerId: true, logoKey: true },
   });
   if (!lead) return { error: fail("Лид не найден", 404) };
+  // Лид в отказе (0.19.1) — только чтение, и для Admin.
+  if (lead.assignedManagerId === null) return { error: fail("Лид в отказе — сначала нажмите «Взять себе»", 403) };
   if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
     return { error: fail("Нет доступа к этому лиду", 403) };
   }

@@ -31,7 +31,7 @@ export function createLeadMatcher(f: LeadFilters): (lead: LeadDTO) => boolean {
       lead.company,
       lead.contactName,
       lead.phone,
-      lead.assignedManager.name,
+      lead.assignedManager?.name,
       lead.inn,
       lead.email,
       ...lead.tags.map((t) => t.name),
@@ -51,15 +51,15 @@ export function createLeadMatcher(f: LeadFilters): (lead: LeadDTO) => boolean {
  *
  * Возвращает новые полные списки исходной и целевой колонок.
  */
-export function moveWithHidden(params: {
-  fullSource: LeadDTO[];
-  fullDest: LeadDTO[];
+export function moveWithHidden<T extends LeadDTO>(params: {
+  fullSource: T[];
+  fullDest: T[];
   sameColumn: boolean;
-  visibleSource: LeadDTO[];
-  visibleDest: LeadDTO[];
+  visibleSource: T[];
+  visibleDest: T[];
   sourceIndex: number;
   destIndex: number;
-}): { source: LeadDTO[]; dest: LeadDTO[] } {
+}): { source: T[]; dest: T[] } {
   const { fullSource, fullDest, sameColumn, visibleSource, visibleDest, sourceIndex, destIndex } =
     params;
 

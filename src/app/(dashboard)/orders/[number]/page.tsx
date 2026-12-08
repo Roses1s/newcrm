@@ -49,8 +49,9 @@ export default async function OrderPage({
     ? { href: `/leads/${raw.lead.id}`, label: raw.lead.company }
     : { href: "/orders", label: "Заявки" };
 
-  // Заявка чужого лида: ничего не показываем.
-  if (!isAdmin && raw.lead.assignedManager.id !== session.userId) {
+  // Заявка чужого лида: ничего не показываем. Заявки клиента в отказе
+  // (0.19.1, без менеджера) — только Admin.
+  if (!isAdmin && raw.lead.assignedManager?.id !== session.userId) {
     return <NoAccess back={fromLead ? { href: "/orders", label: "Заявки" } : back} />;
   }
 
@@ -61,7 +62,7 @@ export default async function OrderPage({
     // (новые сверху): все заявки ответственного менеджера, а из карточки
     // лида — только заявки этого клиента.
     prisma.order.findMany({
-      where: fromLead ? { leadId: raw.lead.id } : { lead: { assignedManagerId: raw.lead.assignedManager.id } },
+      where: fromLead ? { leadId: raw.lead.id } : { lead: { assignedManagerId: raw.lead.assignedManager?.id ?? null } },
       select: { number: true },
       orderBy: { number: "desc" },
     }),
@@ -95,7 +96,7 @@ export default async function OrderPage({
               <Link href={`/leads/${order.client.id}`} className="font-semibold text-foreground hover:text-primary" data-order-client>
                 {order.client.company}
               </Link>
-              <span>Менеджер: {order.manager.name}</span>
+              <span>Менеджер: {order.manager?.name ?? "— (клиент в отказе)"}</span>
               <OrderCreatedDate orderId={order.id} createdAt={order.createdAt} />
             </div>
           </div>

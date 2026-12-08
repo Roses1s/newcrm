@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getSession, type SessionPayload } from "@/lib/auth";
+import { getSession } from "@/lib/auth";
 import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import {
   LEAD_SNAPSHOT_SELECT,
@@ -18,15 +18,15 @@ import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { isFeedField } from "@/lib/feed-fields";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
 import { findLeadOverlaps, innTakenError } from "@/lib/lead-overlap";
+import { canViewLead, leadEditError } from "@/lib/refusal";
 import type { CreateLeadInput, FeedItem, LeadDTO, LeadOverlap, UpdateLeadInput } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
 // ---------------------------------------------------------------------------
 
-function canAccess(session: SessionPayload, assignedManagerId: string): boolean {
-  return session.role === "ADMIN" || assignedManagerId === session.userId;
-}
+// Права на лид — src/lib/refusal.ts (0.19.1): лид в отказе только для
+// чтения, и для Admin; менять — Admin или ответственный.
 
 /** «YYYY-MM-DD» → Date (UTC-полночь); пусто → null; ошибка → строка. */
 function parseNextCallDate(value: unknown): Date | null | string {
@@ -148,9 +148,8 @@ export async function reorderLeads(
   for (const id of allIds) {
     const lead = byId.get(id);
     if (!lead) return { ok: false, error: "Лид не найден" };
-    if (!canAccess(session, lead.assignedManagerId)) {
-      return { ok: false, error: "Нет доступа к одному из лидов" };
-    }
+    const denied = leadEditError(session, lead.assignedManagerId);
+    if (denied) return { ok: false, error: denied === "Нет доступа к этому лиду" ? "Нет доступа к одному из лидов" : denied };
   }
 
   const stagesCache = new Map<string, StageRow[]>();
@@ -168,7 +167,8 @@ export async function reorderLeads(
   for (const col of columns) {
     for (let index = 0; index < col.ids.length; index++) {
       const lead = byId.get(col.ids[index])!;
-      const stages = await stagesOf(lead.assignedManagerId);
+      // Менеджер есть: лиды в отказе отсеяны выше (leadEditError).
+      const stages = await stagesOf(lead.assignedManagerId as string);
       const target = col.stageId
         ? stages.find((s) => s.id === col.stageId)
         : typeof col.stageName === "string"
@@ -178,13 +178,13 @@ export async function reorderLeads(
         return {
           ok: false,
           error: col.stageName
-            ? `У менеджера ${lead.assignedManager.name} нет этапа «${col.stageName}»`
+            ? `У менеджера ${lead.assignedManager?.name ?? "—"} нет этапа «${col.stageName}»`
             : "Этап не найден",
         };
       }
       updates.push({ id: lead.id, stageId: target.id, position: index });
       if (target.id !== lead.stageId) {
-        moved.push({ leadId: lead.id, from: lead.stage.name, to: target.name });
+        moved.push({ leadId: lead.id, from: lead.stage?.name ?? "—", to: target.name });
       }
     }
   }
@@ -235,12 +235,17 @@ export async function loadMoreFeed(
     select: { id: true, assignedManagerId: true },
   });
   if (!lead) return { ok: false, error: "Лид не найден" };
-  if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
+  // Ленту лида в отказе может читать любой (0.19.1).
+  if (!canViewLead(session, lead.assignedManagerId)) {
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
 
   const scope = await orderScope(lead.id, orderId);
   if (scope === false) return { ok: false, error: "Заявка не найдена" };
+  // Заявки клиента в отказе видит только Admin.
+  if (scope && lead.assignedManagerId === null && session.role !== "ADMIN") {
+    return { ok: false, error: "Нет доступа к этой заявке" };
+  }
   const page = await getLeadFeed(lead.id, cursor, scope);
   return { ok: true, ...page };
 }
@@ -263,12 +268,10 @@ export async function addComment(
     select: { assignedManagerId: true },
   });
   if (!lead) return { ok: false, error: "Лид не найден" };
-
-  if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
-    return { ok: false, error: "Нет доступа к этому лиду" };
-  }
-
   const scope = await orderScope(leadId, orderId);
+  // Чаттер заявки клиента в отказе (0.19.1) ведёт Admin — заявки видит и правит он.
+  const denied = scope && session.role === "ADMIN" ? null : leadEditError(session, lead.assignedManagerId);
+  if (denied) return { ok: false, error: denied };
   if (scope === false) return { ok: false, error: "Заявка не найдена" };
 
   const ids = Array.isArray(attachmentIds)
@@ -328,12 +331,13 @@ export async function deleteFeedItem(
     where: { id: leadId },
     select: { assignedManagerId: true },
   });
-  if (!lead || !canAccess(session, lead.assignedManagerId)) {
-    return { ok: false, error: "Запись не найдена" };
-  }
+  if (!lead) return { ok: false, error: "Запись не найдена" };
   // Удалить можно любую запись ленты (свою, чужую, админа, событие) —
-  // любому пользователю с доступом к лиду.
+  // любому пользователю с доступом к лиду. Лид в отказе — только чтение
+  // (кроме чаттера заявки у Admin, как в addComment).
   const scope = await orderScope(leadId, orderId);
+  const denied = scope && session.role === "ADMIN" ? null : leadEditError(session, lead.assignedManagerId);
+  if (denied) return { ok: false, error: lead.assignedManagerId === null ? denied : "Запись не найдена" };
   if (scope === false) return { ok: false, error: "Запись не найдена" };
   if (kind === "note") {
     const note = await prisma.comment.findFirst({
@@ -450,9 +454,9 @@ export async function updateLead(
     select: { id: true, assignedManagerId: true, stageId: true, ...LEAD_SNAPSHOT_SELECT },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
-  if (!canAccess(session, existing.assignedManagerId)) {
-    return { ok: false, error: "Нет доступа к этому лиду" };
-  }
+  const denied = leadEditError(session, existing.assignedManagerId);
+  if (denied) return { ok: false, error: denied };
+  const currentManagerId = existing.assignedManagerId as string;
 
   const data: {
     company?: string;
@@ -504,14 +508,14 @@ export async function updateLead(
   const newManagerId =
     typeof input.assignedManagerId === "string" &&
     input.assignedManagerId &&
-    input.assignedManagerId !== existing.assignedManagerId
+    input.assignedManagerId !== currentManagerId
       ? input.assignedManagerId
       : null;
   if (newManagerId) {
     const err = await checkAssignableManager(newManagerId);
     if (err) return { ok: false, error: err };
   }
-  const ownerId = newManagerId ?? existing.assignedManagerId;
+  const ownerId = newManagerId ?? currentManagerId;
 
   // Явная смена этапа — этап должен принадлежать (новому) ответственному.
   if (input.stageId !== undefined && input.stageId !== existing.stageId) {
@@ -526,7 +530,7 @@ export async function updateLead(
 
   const updated = await prisma.$transaction(async (tx) => {
     if (newManagerId) {
-      await transferLeads(tx, existing.assignedManagerId, newManagerId, [existing.id]);
+      await transferLeads(tx, currentManagerId, newManagerId, [existing.id]);
     }
     const lead = await tx.lead.update({
       where: { id: existing.id },
@@ -575,9 +579,8 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
     select: { assignedManagerId: true, logoKey: true, _count: { select: { orders: true } } },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
-  if (!canAccess(session, existing.assignedManagerId)) {
-    return { ok: false, error: "Нет доступа к этому лиду" };
-  }
+  const denied = leadEditError(session, existing.assignedManagerId);
+  if (denied) return { ok: false, error: denied };
   // Заявки — история работы с клиентом, их нельзя терять вместе с лидом.
   if (existing._count.orders > 0) {
     return {
@@ -615,9 +618,8 @@ export async function setLeadStage(
     select: { assignedManagerId: true, stageId: true, stage: { select: { name: true } } },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
-  if (!canAccess(session, existing.assignedManagerId)) {
-    return { ok: false, error: "Нет доступа к этому лиду" };
-  }
+  const denied = leadEditError(session, existing.assignedManagerId);
+  if (denied) return { ok: false, error: denied };
   const stage = await prisma.stage.findUnique({
     where: { id: typeof stageId === "string" ? stageId : "" },
     select: { id: true, name: true, ownerId: true },
@@ -631,7 +633,7 @@ export async function setLeadStage(
   await prisma.$transaction(async (tx) => {
     await tx.lead.update({ where: { id }, data: { stageId: stage.id, position } });
     await logStageChanges(tx, session.userId, [
-      { leadId: id, from: existing.stage.name, to: stage.name },
+      { leadId: id, from: existing.stage?.name ?? "—", to: stage.name },
     ]);
   });
   revalidateLead(id);

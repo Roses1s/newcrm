@@ -6,6 +6,7 @@ import type { ClientRow } from "@/lib/types";
 import { CompanyLogo } from "@/components/leads/company-logo";
 import { TagChip } from "@/components/tag-chip";
 import { LOCK_TITLE } from "@/components/clients/clients-table";
+import { LostRibbon } from "@/components/refusal/lost-ribbon";
 
 /**
  * «Клиенты» — вид «Плитки» (0.16.1, вид по умолчанию). Карточки в стиле
@@ -14,6 +15,8 @@ import { LOCK_TITLE } from "@/components/clients/clients-table";
  * Число плиток в ряду зависит от ширины.
  * Чужой клиент — приглушён, с замком, не открывается: контакт, ИНН, теги,
  * телефон и дата последней заявки видны (0.16.2–0.16.3), чтобы не завести дубль.
+ * Клиент в отказе (0.19.1) — с красной лентой «ПРОИГРЫШ», менеджер «—»,
+ * открывается у всех (только чтение, «Взять себе»).
  */
 export function ClientTiles({ clients, onOpen }: { clients: ClientRow[]; onOpen: (c: ClientRow) => void }) {
   return (
@@ -45,15 +48,22 @@ function ClientTile({ client: c, onOpen }: { client: ClientRow; onOpen: (c: Clie
       }
       title={locked ? LOCK_TITLE : undefined}
       aria-disabled={locked || undefined}
+      data-client-refused={c.refusal ? "" : undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-[0.8125rem] border px-3.5 pb-3 pt-[0.8125rem] text-[0.8125rem] shadow-xs",
+        "relative flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-[0.8125rem] border px-3.5 pb-3 pt-[0.8125rem] text-[0.8125rem] shadow-xs",
         locked
           ? "cursor-not-allowed bg-muted/20 text-muted-foreground"
           : "cursor-pointer bg-card text-card-foreground transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-px hover:border-primary/25 hover:shadow-md focus-visible:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
       )}
     >
+      {/* Отказ (0.19.1): лента «ПРОИГРЫШ», причина — в подсказке. */}
+      {c.refusal && (
+        <span title={`Отказ: ${c.refusal.reason}`}>
+          <LostRibbon size="sm" />
+        </span>
+      )}
       {/* Компания и контактное лицо (контакт виден всем) */}
-      <div className="flex min-w-0 items-start gap-2.5">
+      <div className={cn("flex min-w-0 items-start gap-2.5", c.refusal && "pr-9")}>
         {c.logoUrl ? (
           <CompanyLogo url={c.logoUrl} className="h-9 w-9" />
         ) : (
@@ -106,7 +116,7 @@ function ClientTile({ client: c, onOpen }: { client: ClientRow; onOpen: (c: Clie
         <span className="whitespace-nowrap" title="Последняя заявка">
           {c.lastOrderAt ? `Заявка ${formatDateShort(c.lastOrderAt)}` : "Заявок нет"}
         </span>
-        <span className="truncate" title="Менеджер">{c.manager.name}</span>
+        <span className="truncate" title={c.refusal ? `Отказ: ${c.refusal.reason}` : "Менеджер"}>{c.manager?.name ?? "—"}</span>
       </div>
     </div>
   );

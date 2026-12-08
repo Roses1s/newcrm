@@ -36,8 +36,9 @@ async function loadLead(session: SessionPayload, leadId: unknown) {
     where: { id: leadId },
     select: { id: true, assignedManagerId: true },
   });
-  if (!lead || !canAccess(session, lead.assignedManagerId)) return null;
-  return lead;
+  // Лид в отказе (0.19.1, без менеджера) — только чтение, теги не меняются.
+  if (!lead || lead.assignedManagerId === null || !canAccess(session, lead.assignedManagerId)) return null;
+  return { id: lead.id, assignedManagerId: lead.assignedManagerId };
 }
 
 async function leadTags(db: Db, leadId: string): Promise<TagDTO[]> {

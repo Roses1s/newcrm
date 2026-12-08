@@ -14,10 +14,11 @@ import { PriorityStars } from "@/components/priority-stars";
 import { LEAD_PAGER_TEXTS, RecordPager, type RecordPagerData } from "@/components/record-pager";
 import { stageDot } from "@/lib/constants";
 import { deleteLead, setLeadPriority, setLeadStage } from "@/actions/leads";
-import type { LeadDTO, StageDTO } from "@/lib/types";
+import type { BoardLeadDTO, StageDTO } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
 import { CREATE_ORDER_EVENT, trackSave, useSaveState } from "@/lib/save-state";
 import { cn } from "@/lib/utils";
+import { RefuseLeadButton } from "@/components/refusal/refuse-dialog";
 
 /** Соседние лиды по доске (кнопки «‹ 3 из 10 ›»). */
 export type LeadPager = RecordPagerData;
@@ -62,7 +63,7 @@ export function LeadPriorityControl({ leadId, priority }: { leadId: string; prio
  * со списком скрытых с этой стороны этапов; колесо мыши листает полосу вбок,
  * текущий этап всегда прокручен в зону видимости.
  */
-export function LeadStageStrip({ lead, stages }: { lead: LeadDTO; stages: StageDTO[] }) {
+export function LeadStageStrip({ lead, stages }: { lead: BoardLeadDTO; stages: StageDTO[] }) {
   const router = useRouter();
   const [stageId, setStageId] = useState(lead.stage.id);
   const [error, setError] = useState<string | null>(null);
@@ -322,7 +323,7 @@ export function SaveIndicator() {
 
 /**
  * Действия в шапке страницы лида (справа налево): соседние лиды «‹ 3 из 10 ›»,
- * меню «⋯» (удаление), «Письмо», состояние сохранения.
+ * меню «⋯» (удаление), «Письмо», «В отказ», состояние сохранения.
  */
 
 /** Новое письмо в Яндекс Почте с адресом клиента в поле «Кому». */
@@ -332,7 +333,7 @@ export function yandexComposeUrl(email: string): string {
 
 const MAIL_BUTTON =
   "inline-flex h-9 items-center gap-2 rounded-full bg-info-soft px-4 text-[0.8125rem] font-semibold text-info transition-[filter]";
-export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadPager | null }) {
+export function LeadHeaderActions({ lead, pager }: { lead: BoardLeadDTO; pager: LeadPager | null }) {
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -356,6 +357,8 @@ export function LeadHeaderActions({ lead, pager }: { lead: LeadDTO; pager: LeadP
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2" data-lead-actions>
         {pending ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <SaveIndicator />}
+        {/* «В отказ» (0.19.1): причина из списка — лид без менеджера и этапа. */}
+        <RefuseLeadButton leadId={lead.id} company={lead.company} />
         {/* «Письмо» (0.12.3): открывает Яндекс Почту; без e-mail — неактивна. */}
         {lead.email ? (
           <a

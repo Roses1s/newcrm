@@ -2,7 +2,7 @@
 
 import { Draggable } from "@hello-pangea/dnd";
 import { ClipboardList, Flame, Phone } from "lucide-react";
-import type { LeadDTO } from "@/lib/types";
+import type { BoardLeadDTO } from "@/lib/types";
 import { UserAvatar } from "@/components/user-avatar";
 import { PriorityStars } from "@/components/priority-stars";
 import { TagChip } from "@/components/tag-chip";
@@ -27,10 +27,10 @@ export function LeadCard({
   onOpen,
   onPriority,
 }: {
-  lead: LeadDTO;
+  lead: BoardLeadDTO;
   index: number;
-  onOpen: (lead: LeadDTO) => void;
-  onPriority: (lead: LeadDTO, priority: number) => void;
+  onOpen: (lead: BoardLeadDTO) => void;
+  onPriority: (lead: BoardLeadDTO, priority: number) => void;
 }) {
   const call = callState(lead.nextCallDate);
 

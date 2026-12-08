@@ -309,15 +309,22 @@ function parseOrderPatch(input: OrderPatch): Partial<OrderData> {
 // Доступ
 // ---------------------------------------------------------------------------
 
-function canAccessLead(session: Session, assignedManagerId: string): boolean {
-  return session.role === "ADMIN" || assignedManagerId === session.userId;
+/**
+ * Доступ к заявкам лида: Admin или ответственный. Заявки клиента в отказе
+ * (0.19.1, менеджера нет) — только Admin; новые заявки такому клиенту не
+ * создаются (см. REFUSED_NO_ORDERS).
+ */
+function canAccessLead(session: Session, assignedManagerId: string | null): boolean {
+  return session.role === "ADMIN" || (assignedManagerId !== null && assignedManagerId === session.userId);
 }
+
+const REFUSED_NO_ORDERS = "Клиент в отказе — сначала нажмите «Взять себе» на его карточке";
 
 /** Загружает заявку и проверяет, что текущий пользователь имеет к ней доступ. */
 async function loadOwnOrder(
   session: Session,
   id: unknown,
-): Promise<{ id: string; leadId: string; number: number; status: string } | string> {
+): Promise<{ id: string; leadId: string; number: number; status: string; refused: boolean } | string> {
   if (typeof id !== "string" || !id) return "Заявка не найдена";
   const order = await prisma.order.findUnique({
     where: { id },
@@ -333,7 +340,13 @@ async function loadOwnOrder(
   if (!canAccessLead(session, order.lead.assignedManagerId)) {
     return "Нет доступа к этой заявке";
   }
-  return { id: order.id, leadId: order.leadId, number: order.number, status: order.status };
+  return {
+    id: order.id,
+    leadId: order.leadId,
+    number: order.number,
+    status: order.status,
+    refused: order.lead.assignedManagerId === null,
+  };
 }
 
 function revalidate(leadId: string) {
@@ -393,6 +406,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     select: { id: true, assignedManagerId: true },
   });
   if (!lead) return { ok: false, error: "Лид не найден" };
+  if (lead.assignedManagerId === null) return { ok: false, error: REFUSED_NO_ORDERS };
   if (!canAccessLead(session, lead.assignedManagerId)) {
     return { ok: false, error: "Нет доступа к этому лиду" };
   }
@@ -602,6 +616,7 @@ export async function copyOrder(id: string): Promise<OrderResult> {
 
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
+  if (own.refused) return { ok: false, error: REFUSED_NO_ORDERS };
   const src = await prisma.order.findUnique({
     where: { id: own.id },
     include: { stops: { orderBy: [{ kind: "asc" }, { position: "asc" }, { id: "asc" }] } },

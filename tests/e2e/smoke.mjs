@@ -51,7 +51,8 @@ if (!Object.keys(ACTIONS).length) for (const f of ['login/page.js', '(dashboard)
 }
 const need = ['login', 'logout', 'updateProfile', 'changePassword', 'createUser', 'updateUser', 'resetUserPassword', 'setUserActive', 'deleteUser', 'createLead', 'updateLead', 'deleteLead', 'reorderLeads', 'addComment', 'loadMoreFeed', 'setLeadStage', 'createOrder', 'updateOrder', 'setOrderStatus', 'setOrderNumber', 'deleteOrder',
   'setLeadPriority', 'deleteFeedItem', 'createStage', 'renameStage', 'setStageColor', 'reorderStages', 'deleteStage',
-  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt', 'copyOrder', 'listCityOptions', 'addDadataCity'];
+  'toggleLeadTag', 'createLeadTag', 'deleteTag', 'addOrderStop', 'updateOrderStop', 'deleteOrderStop', 'setOrderCreatedAt', 'copyOrder', 'listCityOptions', 'addDadataCity',
+  'checkLeadOverlap', 'listRefusalReasons', 'refuseLead', 'takeLead', 'createRefusalReason', 'updateRefusalReason', 'deleteRefusalReason'];
 const missing = need.filter((n) => !ACTIONS[n]);
 if (missing.length) console.log('⚠️  не найдены id действий:', missing.join(', '));
 
@@ -1233,7 +1234,7 @@ console.log('\n▶ Страница лида');
     const fo = o?.overlaps?.[0];
     check('проверка ИНН: компания, менеджер, этап (как в «Клиентах»)', o?.ok === true && o.overlaps.length === 1 && fo.field === 'inn' && fo.leadId === f.id && fo.company === 'ООО «ФудМаркет»'
       && fo.managerName === f.mgr && fo.stageName === f.stage && fo.own === (f.mgrId === me.mgrId), JSON.stringify(o));
-    check('…лишнего не отдаёт (ни телефона, ни e-mail)', fo && Object.keys(fo).sort().join(',') === 'canOpen,company,field,lastOrderAt,leadId,managerName,own,stageName', JSON.stringify(fo));
+    check('…лишнего не отдаёт (ни телефона, ни e-mail)', fo && Object.keys(fo).sort().join(',') === 'canOpen,company,field,lastOrderAt,leadId,managerName,own,refusalReason,stageName' && fo.refusalReason === null, JSON.stringify(fo));
     o = await ov({ inn: '7701234567' });
     check('свой лид: own и «Открыть»', o?.overlaps?.length === 1 && o.overlaps[0].own === true && o.overlaps[0].canOpen === true && o.overlaps[0].leadId === l.id, JSON.stringify(o));
     o = await ov({ inn: '7701234567' }, null, MGR2p);
@@ -1954,7 +1955,10 @@ console.log('\n▶ Шаг C: лента по 50 записей, удалённы
   const cols = (await db.query(`select column_name from information_schema.columns where table_name='Lead'`)).rows.map((x) => x.column_name);
   check('устаревших колонок лида нет', !['stage', 'dealAmount', 'route', 'cargoType', 'budget'].some((c) => cols.includes(c)), cols.join(','));
   const nullable = (await db.query(`select is_nullable from information_schema.columns where table_name='Lead' and column_name='stageId'`)).rows[0]?.is_nullable;
-  check('этап лида обязателен (stageId NOT NULL)', nullable === 'NO', nullable);
+  // С 0.19.1 у лида в отказе нет этапа (и менеджера) — колонка необязательна;
+  // у лидов не в отказе этап есть всегда.
+  check('этап лида необязателен только для отказов (0.19.1)', nullable === 'YES'
+    && (await db.query(`select count(*)::int n from "Lead" where "refusedAt" is null and ("stageId" is null or "assignedManagerId" is null)`)).rows[0].n === 0, nullable);
   r = await action('createLead', [{ company: 'ООО «Проверка C»', phone: '+7 999 000-00-00' }], { cookie: MGR2f });
   const lead = r.data?.lead;
   check('лид без устаревших полей в ответе', r.data?.ok === true && lead && !('dealAmount' in lead) && !('route' in lead) && !('budget' in lead) && !!lead.stage?.id, JSON.stringify(r.data));
@@ -1985,10 +1989,22 @@ console.log('\n▶ 0.15.6: черновик новой заявки и уста�
   // С 0.16.4 запрет закрытия — в общем DialogContent (ui/dialog.tsx), он встраивается в чанк страницы.
   const DLG = /onInteractOutside:(\w+)=>\{null==\w+\|\|\w+\(\1\),\1\.preventDefault\(\)\},onEscapeKeyDown:(\w+)=>\{null==\w+\|\|\w+\(\2\),\2\.preventDefault\(\)\}/;
   const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
-  check('окно «Новая заявка» не закрывается кликом мимо и по Esc', texts.some((t) => t.includes('detroid:order-draft:') && DLG.test(t)));
-  // 0.16.4: все окна закрываются только кнопкой «×» / «Отмена».
-  for (const title of ['Создать лида', 'Удалить этап', 'Новый пользователь', 'Редактировать пользователя', 'Новый пароль', 'Отключить доступ?', 'Включить доступ?', 'Удалить сотрудника?']) {
-    check(`0.16.4: окно «${title}» не закрывается кликом мимо и по Esc`, texts.some((t) => t.includes(title) && DLG.test(t)));
+  // Общий DialogContent webpack может вынести в отдельный чанк (0.19.1), поэтому:
+  // запрет есть в собранном коде + окно с этим заголовком (исходник) берёт общий
+  // DialogContent и не переопределяет onInteractOutside / onEscapeKeyDown.
+  const dlgBuilt = texts.some((t) => DLG.test(t));
+  const SRC = path.resolve(APP, '../../../src');
+  const srcFiles = [];
+  const walkSrc = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walkSrc(p); else if (p.endsWith('.tsx')) srcFiles.push([p, fs.readFileSync(p, 'utf8')]); } };
+  walkSrc(SRC);
+  const usesSharedDialog = (needle) => {
+    const hit = srcFiles.filter(([, t]) => t.includes(needle));
+    return hit.some(([, t]) => t.includes('from "@/components/ui/dialog"') && t.includes('<DialogContent')) && !hit.some(([, t]) => /onInteractOutside|onEscapeKeyDown/.test(t));
+  };
+  check('окно «Новая заявка» не закрывается кликом мимо и по Esc', dlgBuilt && usesSharedDialog('Очистить форму'));
+  // 0.16.4: все окна закрываются только кнопкой «×» / «Отмена» (0.19.1: и «В отказ»).
+  for (const title of ['Создать лида', 'Удалить этап', 'Новый пользователь', 'Редактировать пользователя', 'Новый пароль', 'Отключить доступ?', 'Включить доступ?', 'Удалить сотрудника?', '<DialogTitle>В отказ</DialogTitle>']) {
+    check(`0.16.4: окно «${title.replace(/<[^>]+>/g, '')}» не закрывается кликом мимо и по Esc`, dlgBuilt && usesSharedDialog(title));
   }
   check('0.16.4: просмотрщик картинок/PDF по-прежнему закрывается по Esc', texts.some((t) => t.includes('data-image-viewer') && /"Escape"===\w+\.key/.test(t)));
   check('«Сайт обновился — обновите страницу (F5)…» в клиентском коде', files.some((f) => fs.readFileSync(f, 'utf8').includes('Сайт обновился — обновите страницу (F5) и повторите.')) && form.includes('Введённые данные сохранятся.'));
@@ -2683,6 +2699,186 @@ console.log('\n▶ 0.18.2–0.18.3: подсказки DaData — города �
       await new Promise((ok) => mock.close(ok));
     }
   }
+}
+
+console.log('\n▶ Отказ / Проигрыш (0.19.1)');
+{
+  // manager1 к этому месту удалён — берём менеджеров «Звонков».
+  const M1 = await login('calls-a@detroid.ru', 'CallsPass123');
+  const M2 = await login('calls-b@detroid.ru', 'CallsPass123');
+  const users = Object.fromEntries((await db.query(`select email, id, name from "User" where email in ('calls-a@detroid.ru','calls-b@detroid.ru')`)).rows.map((u) => [u.email, u]));
+  const u1 = users['calls-a@detroid.ru'], u2 = users['calls-b@detroid.ru'];
+  check('менеджеры для проверки отказа входят', !!M1.cookie && !!M2.cookie && !!u1 && !!u2);
+  const rnd = Math.random().toString(36).slice(2, 8);
+  const company = `ООО «Отказник ${rnd}»`;
+  const phone = `+7 901 ${String(Math.floor(Math.random() * 900) + 100)}-${String(Math.floor(Math.random() * 90) + 10)}-${String(Math.floor(Math.random() * 90) + 10)}`;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+
+  let r = await action('listRefusalReasons', [], { cookie: M1.cookie });
+  const reasons = r.data?.reasons ?? [];
+  check('причины по умолчанию: 7, по порядку, «Другое» — с комментарием', r.data?.ok === true && reasons.map((x) => x.name).join('|') === 'Дорого|Нет перевозок|Работают с другим поставщиком|Не выходит на связь|Неверные контакты|Не наш клиент|Другое'
+    && reasons.filter((x) => x.requireComment).map((x) => x.name).join() === 'Другое', JSON.stringify(r.data));
+  const R = Object.fromEntries(reasons.map((x) => [x.name, x.id]));
+
+  r = await action('createLead', [{ company, phone }], { cookie: M1.cookie });
+  const lid = r.data?.lead?.id;
+  check('лид для отказа создан (менеджер А)', r.data?.ok === true && !!lid, JSON.stringify(r.data).slice(0, 200));
+  const P = { cookie: M1.cookie, path: '/leads/' + lid };
+  const tagName = `Отказной ${rnd}`;
+  r = await action('createLeadTag', [{ leadId: lid, name: tagName, color: 'teal' }], P);
+  await action('updateLead', [{ id: lid, nextCallDate: today }], P);
+  const input = {
+    status: 'NEW', loadingStops: [{ city: 'Москва', street: 'Складская 1', contact: null }], unloadingStops: [{ city: 'Тула', street: 'Заводская 2', contact: null }],
+    loadingDate: '2026-12-10', unloadingDate: '2026-12-11', cargo: 'Палеты', weightTons: 10, volumeM3: null, vehicleType: 'Тент', clientRate: 50000, carrierRate: 40000,
+    carrierName: 'ИП Отказов', driverName: null, driverPhone: null, vehiclePlate: null, comment: null,
+  };
+  r = await action('createOrder', [lid, input], { cookie: M1.cookie, path: '/orders' });
+  const num = r.data?.order?.number;
+  check('у лида есть заявка и дата звонка', r.data?.ok === true && !!num && (await page('/calls', M1.cookie)).html.includes(company), JSON.stringify(r.data).slice(0, 200));
+
+  r = await action('refuseLead', [lid, R['Дорого'], ''], { cookie: M2.cookie, path: '/leads/' + lid });
+  check('чужой менеджер в отказ отправить не может', r.data?.ok === false && r.data.error === 'Нет доступа к этому лиду', JSON.stringify(r.data));
+  r = await action('refuseLead', [lid, R['Другое'], '   '], P);
+  check('«Другое» без комментария — нельзя', r.data?.ok === false && String(r.data.error).includes('напишите комментарий'), JSON.stringify(r.data));
+  r = await action('refuseLead', [lid, 'нет-такой', ''], P);
+  check('неизвестная причина — нельзя', r.data?.ok === false && r.data.error === 'Выберите причину отказа', JSON.stringify(r.data));
+  r = await action('refuseLead', [lid, R['Дорого'], 'x'.repeat(1001)], P);
+  check('комментарий длиннее 1000 — нельзя', r.data?.ok === false && String(r.data.error).includes('1000'), JSON.stringify(r.data));
+  r = await action('refuseLead', [lid, R['Дорого'], ''], { path: '/leads/' + lid });
+  check('без входа — ничего', !r.data?.ok, JSON.stringify(r.data ?? null).slice(0, 100));
+  check('…лид всё ещё у менеджера А', (await db.query(`select "assignedManagerId" m from "Lead" where id=$1`, [lid])).rows[0]?.m === u1.id);
+
+  r = await action('refuseLead', [lid, R['Дорого'], '  Перезвонить весной  '], P);
+  const row = async () => (await db.query(`select "assignedManagerId" m, "stageId" s, "nextCallDate" d, "refusalReason" rr, "refusalComment" rc, "refusedByName" rb, "refusedAt" ra, position from "Lead" where id=$1`, [lid])).rows[0];
+  let L = await row();
+  check('в отказ: без менеджера, этапа и даты звонка; причина, комментарий, кто, когда', r.data?.ok === true && L.m === null && L.s === null && L.d === null && L.rr === 'Дорого'
+    && L.rc === 'Перезвонить весной' && L.rb === u1.name && L.ra && Date.now() - new Date(L.ra).getTime() < 60000, JSON.stringify([r.data, L]));
+  const ev = async () => (await db.query(`select text, "authorId" from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [lid])).rows[0];
+  let e = await ev();
+  check('в чаттере: «Отказ: Дорого — «Перезвонить весной»» от менеджера А', e?.text === 'Отказ: Дорого — «Перезвонить весной»' && e.authorId === u1.id, JSON.stringify(e));
+  r = await action('refuseLead', [lid, R['Дорого'], ''], { cookie: ADMIN, path: '/leads/' + lid });
+  check('повторно в отказ — нельзя', r.data?.ok === false && r.data.error === 'Лид уже в отказе', JSON.stringify(r.data));
+
+  check('нет на доске менеджера и у Admin', !(await page('/leads', M1.cookie)).html.includes(company) && !(await page('/leads', ADMIN)).html.includes(company));
+  check('нет в «Звонках»', !(await page('/calls', M1.cookie)).html.includes(company) && !(await page('/calls', ADMIN)).html.includes(company));
+  let pc = await page('/clients', M2.cookie);
+  const tile = pc.html.slice(pc.html.lastIndexOf('data-client-tile=', pc.html.indexOf(company)), pc.html.indexOf(company) + 3000);
+  check('«Клиенты»: плитка с лентой «Проигрыш», менеджер «—»', pc.status === 200 && tile.includes(`data-client-tile="${lid}"`) && tile.includes('data-client-refused') && tile.includes('data-lost-ribbon') && tile.includes('Отказ: Дорого') && tile.includes('>—</span>'), tile.slice(0, 300));
+  const nRef = (await db.query(`select count(*)::int n from "Lead" where "refusedAt" is not null`)).rows[0].n;
+  check('кнопка «Отказы (N)»', new RegExp(`data-clients-scope="refused"[^>]*>Отказы<span[^>]*>${nRef}<`).test(pc.html), (pc.html.match(/data-clients-scope="refused"[^]*?<\/button>/) || [''])[0]);
+  check('…дата последней заявки видна (как у всех)', tile.includes('Заявка '), tile.slice(0, 100));
+
+  let pl = await page('/leads/' + lid, M2.cookie);
+  check('карточку в отказе открывает любой менеджер', pl.status === 200 && pl.html.includes('data-refused-lead') && pl.html.includes(company) && pl.html.includes(phone), pl.status);
+  check('…лента «Проигрыш», причина, комментарий, кто', pl.html.includes('data-lost-ribbon') && /data-refusal-info[^]*Отказ: Дорого[^]*Перезвонить весной/.test(pl.html) && pl.html.slice(pl.html.indexOf('data-refusal-info'), pl.html.indexOf('data-refusal-info') + 600).includes(u1.name));
+  check('…только чтение: без поля записи, этапов, «В отказ»; есть «Взять себе»', !pl.html.includes('data-chatter-send') && !pl.html.includes('lead-stagebar') && !pl.html.includes('data-refuse-lead') && pl.html.includes('data-take-self') && !pl.html.includes('data-assign-lead'));
+  check('…история видна', pl.html.includes('Отказ: Дорого'));
+  check('…заявки менеджеру не видны', !pl.html.includes('Заявки клиента') && !pl.html.includes('ИП Отказов'));
+  pl = await page('/leads/' + lid, ADMIN);
+  check('Admin: заявки клиента видны, «Назначить» с выбором менеджера', pl.html.includes('Заявки клиента') && pl.html.includes('data-assign-lead') && pl.html.includes(`<option value="${u2.id}"`) && !pl.html.includes('data-take-self'));
+
+  r = await action('updateLead', [{ id: lid, contactName: 'Правка' }], { cookie: M2.cookie, path: '/leads/' + lid });
+  const roErr = 'Лид в отказе — сначала нажмите «Взять себе»';
+  check('правка полей — нельзя (и бывшему владельцу)', r.data?.ok === false && r.data.error === roErr, JSON.stringify(r.data));
+  r = await action('updateLead', [{ id: lid, contactName: 'Правка' }], { cookie: ADMIN, path: '/leads/' + lid });
+  check('…и Admin', r.data?.ok === false && r.data.error === roErr, JSON.stringify(r.data));
+  r = await action('addComment', [lid, 'запись', []], { cookie: M2.cookie, path: '/leads/' + lid });
+  check('запись в чаттер лида — нельзя', r.data?.ok === false, JSON.stringify(r.data));
+  const evId = (await db.query(`select id from "LeadEvent" where "leadId"=$1 order by "createdAt" desc limit 1`, [lid])).rows[0].id;
+  r = await action('deleteFeedItem', [lid, 'event', evId], { cookie: M2.cookie, path: '/leads/' + lid });
+  check('удалить запись чаттера — нельзя', r.data?.ok === false && (await db.query(`select 1 from "LeadEvent" where id=$1`, [evId])).rows.length === 1, JSON.stringify(r.data));
+  const st = (await db.query(`select id from "Stage" where "ownerId"=$1 order by position limit 1`, [u1.id])).rows[0].id;
+  r = await action('setLeadStage', [lid, st], P);
+  check('этап — нельзя', r.data?.ok === false && (await row()).s === null, JSON.stringify(r.data));
+  const t1 = (await db.query(`select id from "Tag" where "ownerId"=$1 and name=$2`, [u1.id, tagName])).rows[0]?.id;
+  r = await action('toggleLeadTag', [lid, t1, false], P);
+  check('теги — нельзя', r.data?.ok === false && (await db.query(`select 1 from "LeadTag" where "leadId"=$1`, [lid])).rows.length === 1, JSON.stringify(r.data));
+  r = await action('createOrder', [lid, input], { cookie: ADMIN, path: '/orders' });
+  check('новая заявка — нельзя (и Admin)', r.data?.ok === false, JSON.stringify(r.data).slice(0, 200));
+  r = await action('deleteLead', [lid], { cookie: ADMIN });
+  check('удалить — нельзя', r.data?.ok === false && !!(await row()), JSON.stringify(r.data));
+  check('логотип — нельзя', (await fetch(`${BASE}/api/leads/${lid}/logo`, { method: 'DELETE', headers: { Cookie: M2.cookie } })).status === 403);
+
+  let po = await page('/orders', M1.cookie);
+  check('заявка пропала из «Заявок» бывшего владельца', !po.html.includes(company));
+  po = await page(`/orders/${num}`, M1.cookie);
+  check('…и страница заявки ему недоступна', !po.html.includes('ИП Отказов'), po.status);
+  po = await page(`/orders/${num}`, ADMIN);
+  check('Admin: страница заявки — «Менеджер: — (клиент в отказе)»', po.status === 200 && po.html.replace(/<!-- -->/g, '').includes('клиент в отказе'), po.status);
+  const oid = (await db.query(`select id from "Order" where number=$1`, [num])).rows[0].id;
+  r = await action('addComment', [lid, 'по заявке', [], oid], { cookie: ADMIN, path: `/orders/${num}` });
+  check('Admin пишет в чаттер заявки клиента в отказе', r.data?.ok === true, JSON.stringify(r.data).slice(0, 200));
+  const pa = await page('/analytics?period=all', ADMIN);
+  check('аналитика: строка «Без менеджера»', pa.html.includes('Без менеджера'));
+
+  r = await action('checkLeadOverlap', [{ phone }, null], { cookie: M2.cookie, path: '/leads' });
+  const ov = r.data?.overlaps?.[0];
+  check('пересечение: «В отказе (Дорого)», открыть может любой', ov?.leadId === lid && ov.refusalReason === 'Дорого' && ov.canOpen === true && ov.managerName === null && ov.stageName === null, JSON.stringify(r.data));
+
+  // Взять себе
+  r = await action('takeLead', [lid, null], { cookie: M2.cookie, path: '/leads/' + lid });
+  L = await row();
+  const first2 = (await db.query(`select id, name from "Stage" where "ownerId"=$1 order by position limit 1`, [u2.id])).rows[0];
+  check('«Взять себе»: лид у менеджера Б, первый этап, отказ стёрт', r.data?.ok === true && r.data.managerName === u2.name && L.m === u2.id && L.s === first2.id && L.rr === null && L.rc === null && L.rb === null && L.ra === null, JSON.stringify([r.data, L]));
+  const tags2 = (await db.query(`select t.name, t."ownerId" from "LeadTag" lt join "Tag" t on t.id=lt."tagId" where lt."leadId"=$1`, [lid])).rows;
+  check('…теги перенесены (как при передаче)', tags2.length === 1 && tags2[0].name === tagName && tags2[0].ownerId === u2.id, JSON.stringify(tags2));
+  e = await ev();
+  check(`…в чаттере «Взят из отказа (этап «${first2.name}»)»`, e?.text === `Взят из отказа (этап «${first2.name}»)` && e.authorId === u2.id, JSON.stringify(e));
+  check('…на доске менеджера Б, редактировать можно', (await page('/leads', M2.cookie)).html.includes(company) && (await action('updateLead', [{ id: lid, contactName: 'Новый контакт' }], { cookie: M2.cookie, path: '/leads/' + lid })).data?.ok === true);
+  r = await action('takeLead', [lid, null], { cookie: M1.cookie, path: '/leads/' + lid });
+  check('взять уже взятый — нельзя', r.data?.ok === false && String(r.data.error).includes('не в отказе'), JSON.stringify(r.data));
+  check('бывшему владельцу карточка снова закрыта', !(await page('/leads/' + lid, M1.cookie)).html.includes(phone));
+
+  // Admin назначает менеджеру
+  r = await action('refuseLead', [lid, R['Другое'], 'Ушли к конкурентам'], { cookie: M2.cookie, path: '/leads/' + lid });
+  check('владелец (Б) отправил в отказ с «Другое» и комментарием', r.data?.ok === true && (await row()).rr === 'Другое');
+  r = await action('takeLead', [lid, null], { cookie: ADMIN, path: '/leads/' + lid });
+  check('Admin без выбора менеджера — нельзя', r.data?.ok === false && r.data.error === 'Выберите менеджера', JSON.stringify(r.data));
+  const adminId = (await db.query(`select id from "User" where role='ADMIN' order by "createdAt" limit 1`)).rows[0].id;
+  r = await action('takeLead', [lid, adminId], { cookie: ADMIN, path: '/leads/' + lid });
+  check('…назначить не-менеджеру — нельзя', r.data?.ok === false && String(r.data.error).includes('не является менеджером'), JSON.stringify(r.data));
+  r = await action('takeLead', [lid, u1.id], { cookie: ADMIN, path: '/leads/' + lid });
+  e = await ev();
+  check('Admin назначил менеджеру А: первый этап, запись в чаттере', r.data?.ok === true && (await row()).m === u1.id && e?.text.startsWith(`Из отказа назначен менеджеру ${u1.name} (этап «`), JSON.stringify([r.data, e]));
+
+  // Одновременно «Взять себе» — лид достаётся одному
+  await action('refuseLead', [lid, R['Нет перевозок'], ''], P);
+  const both = await Promise.all([M1, M2].map((m) => action('takeLead', [lid, null], { cookie: m.cookie, path: '/leads/' + lid })));
+  check('два «Взять себе» сразу — лид у одного', both.filter((x) => x.data?.ok === true).length === 1 && both.filter((x) => x.data?.ok === false).length === 1, JSON.stringify(both.map((x) => x.data)));
+
+  // Причины — ведёт Admin
+  r = await action('createRefusalReason', [{ name: 'Сезонность', requireComment: false }], { cookie: M1.cookie, path: '/settings' });
+  check('менеджер причины не меняет', r.data?.ok === false, JSON.stringify(r.data));
+  const name = `Сезонность ${rnd}`;
+  r = await action('createRefusalReason', [{ name: `  ${name}  `, requireComment: true }], { cookie: ADMIN, path: '/settings' });
+  const added = r.data?.reasons?.at(-1);
+  check('Admin добавил причину — в конце списка', r.data?.ok === true && added?.name === name && added.requireComment === true, JSON.stringify(r.data).slice(0, 300));
+  r = await action('createRefusalReason', [{ name: name.toUpperCase() }], { cookie: ADMIN, path: '/settings' });
+  check('…повтор (без регистра) — нельзя', r.data?.ok === false && String(r.data.error).includes('уже есть'), JSON.stringify(r.data));
+  r = await action('updateRefusalReason', [added.id, { name: `${name} (зима)`, requireComment: false }], { cookie: ADMIN, path: '/settings' });
+  check('…переименовал и снял «нужен комментарий»', r.data?.ok === true && r.data.reasons.some((x) => x.id === added.id && x.name === `${name} (зима)` && !x.requireComment), JSON.stringify(r.data).slice(0, 300));
+  r = await action('updateRefusalReason', [added.id, { name: 'дорого' }], { cookie: ADMIN, path: '/settings' });
+  check('…имя другой причины — нельзя', r.data?.ok === false, JSON.stringify(r.data));
+  r = await action('deleteRefusalReason', [added.id], { cookie: ADMIN, path: '/settings' });
+  check('…удалил', r.data?.ok === true && !r.data.reasons.some((x) => x.id === added.id) && r.data.reasons.length === 7, JSON.stringify(r.data).slice(0, 200));
+  // Старые отказы хранят причину текстом — переименование их не меняет.
+  const lid2 = (await db.query(`select id from "Lead" where id=$1`, [lid])).rows[0].id;
+  const owner2 = (await db.query(`select "assignedManagerId" m from "Lead" where id=$1`, [lid2])).rows[0].m;
+  const OC = owner2 === u1.id ? M1.cookie : M2.cookie;
+  await action('refuseLead', [lid2, R['Не наш клиент'], ''], { cookie: OC, path: '/leads/' + lid2 });
+  r = await action('updateRefusalReason', [R['Не наш клиент'], { name: 'Не наш профиль' }], { cookie: ADMIN, path: '/settings' });
+  check('переименование причины не меняет уже отказанных', r.data?.ok === true && (await row()).rr === 'Не наш клиент');
+  await action('updateRefusalReason', [R['Не наш клиент'], { name: 'Не наш клиент' }], { cookie: ADMIN, path: '/settings' });
+  const ps = await page('/settings', ADMIN);
+  check('«Настройки» у Admin — «Причины отказа»', ps.status === 200 && ps.html.includes('data-refusal-reasons') && ps.html.includes('Работают с другим поставщиком'));
+  check('…у менеджера — нет', !(await page('/settings', M1.cookie)).html.includes('data-refusal-reasons'));
+  const keep = R['Дорого'];
+  await db.query(`delete from "RefusalReason" where id<>$1`, [keep]);
+  r = await action('deleteRefusalReason', [keep], { cookie: ADMIN, path: '/settings' });
+  check('последнюю причину удалить нельзя', r.data?.ok === false && r.data.error === 'Должна остаться хотя бы одна причина', JSON.stringify(r.data));
+  await db.query(`delete from "RefusalReason"`);
+  r = await action('listRefusalReasons', [], { cookie: M1.cookie });
+  check('пустой список заполняется начальным', r.data?.reasons?.length === 7, JSON.stringify(r.data).slice(0, 100));
 }
 
 console.log(`\nИтого: ${passed} ✅  ${failed} ❌`);

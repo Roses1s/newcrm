@@ -93,9 +93,11 @@ async function main() {
         );
       }
 
-      // 1. Лиды без этапа (старые данные) — в этап своего менеджера.
+      // 1. Лиды без этапа (старые данные, до 0.10) — в этап своего менеджера.
+      // С 0.19.1 этап снова может быть пустым — у лидов в отказе (колонка
+      // refusedAt есть): тогда шаг не нужен и этап обязательным не делается.
       const stageInfo = await columnInfo(tx, "Lead", "stageId");
-      if (stageInfo?.is_nullable === "YES") {
+      if (stageInfo?.is_nullable === "YES" && !(await columnInfo(tx, "Lead", "refusedAt"))) {
         const orphans = await tx.$queryRawUnsafe<{ n: number }[]>(
           `SELECT COUNT(*)::int AS n FROM "Lead" WHERE "stageId" IS NULL`,
         );

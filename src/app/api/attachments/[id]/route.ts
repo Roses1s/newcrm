@@ -17,7 +17,7 @@ const INLINE_TYPES = new Set([
   "text/plain",
 ]);
 
-async function loadWithAccess(id: string) {
+async function loadWithAccess(id: string, write = false) {
   const session = await getSession();
   if (!session) return { error: NextResponse.json({ error: "Не авторизован" }, { status: 401 }) };
   const att = await prisma.attachment.findUnique({
@@ -28,11 +28,16 @@ async function loadWithAccess(id: string) {
       mimeType: true,
       commentId: true,
       uploadedById: true,
+      orderId: true,
       lead: { select: { assignedManagerId: true } },
     },
   });
-  // Чужой файл — как будто его нет.
-  if (!att || (session.role !== "ADMIN" && att.lead.assignedManagerId !== session.userId)) {
+  // Чужой файл — как будто его нет. Файлы чаттера лида в отказе (0.19.1)
+  // может смотреть любой (карточка открыта всем, только чтение); файлы его
+  // заявок — только Admin.
+  const own = !!att && (session.role === "ADMIN" || att.lead.assignedManagerId === session.userId);
+  const refusedView = !!att && !write && att.lead.assignedManagerId === null && att.orderId === null;
+  if (!att || (!own && !refusedView)) {
     return { error: NextResponse.json({ error: "Файл не найден" }, { status: 404 }) };
   }
   return { session, att };
@@ -78,7 +83,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 /** Удаление ещё не отправленного файла (крестик у файла в поле ввода). */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const params = await ctx.params;
-  const res = await loadWithAccess(params.id);
+  const res = await loadWithAccess(params.id, true);
   if ("error" in res) return res.error;
   const { session, att } = res;
   if (att.commentId || att.uploadedById !== session.userId) {

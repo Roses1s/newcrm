@@ -8,7 +8,7 @@ import { DragDropContext, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { createLeadMatcher, hasActiveFilters, moveWithHidden } from "@/lib/lead-filters";
-import type { BoardColumn, LeadDTO, ManagerOption } from "@/lib/types";
+import { isBoardLead, type BoardColumn, type BoardLeadDTO, type LeadDTO, type ManagerOption } from "@/lib/types";
 import { normStageName } from "../../../prisma/stages-core";
 import { Column, RenameInput } from "./column";
 import { LeadFormDialog } from "./lead-form-dialog";
@@ -18,13 +18,13 @@ import { reorderLeads, setLeadPriority } from "@/actions/leads";
 import { createStage, deleteStage, renameStage, reorderStages, setStageColor } from "@/actions/stages";
 import { safe } from "@/lib/safe-action";
 
-type Cards = Record<string, LeadDTO[]>;
+type Cards = Record<string, BoardLeadDTO[]>;
 
-function columnKeyOf(lead: LeadDTO, editable: boolean): string {
+function columnKeyOf(lead: BoardLeadDTO, editable: boolean): string {
   return editable ? lead.stage.id : `n:${normStageName(lead.stage.name)}`;
 }
 
-function buildCards(leads: LeadDTO[], cols: BoardColumn[], editable: boolean): Cards {
+function buildCards(leads: BoardLeadDTO[], cols: BoardColumn[], editable: boolean): Cards {
   const cards: Cards = {};
   for (const c of cols) cards[c.key] = [];
   for (const lead of leads) {
@@ -43,7 +43,7 @@ export function KanbanBoard({
   managers,
   boardManager,
 }: {
-  initialLeads: LeadDTO[];
+  initialLeads: BoardLeadDTO[];
   initialColumns: BoardColumn[];
   /** Чья доска (этапы можно менять); null — общая доска администратора. */
   ownerId: string | null;
@@ -100,7 +100,7 @@ export function KanbanBoard({
     setSaveError(msg);
   }
 
-  function handleOpen(lead: LeadDTO) {
+  function handleOpen(lead: BoardLeadDTO) {
     // Игнорируем клик, если он произошёл сразу после перетаскивания.
     if (draggingRef.current) return;
     router.push(`/leads/${lead.id}`);
@@ -109,6 +109,7 @@ export function KanbanBoard({
   /** Новый лид — добавляем на доску (если он относится к текущей доске). */
   function handleCreated(lead: LeadDTO) {
     setCreateOpen(false);
+    if (!isBoardLead(lead)) return;
     if (managerFilterId && lead.assignedManager.id !== managerFilterId) return;
     const key = columnKeyOf(lead, editable);
     if (!editable && !boardCols.some((c) => c.key === key)) {
@@ -123,7 +124,7 @@ export function KanbanBoard({
     });
   }
 
-  function handlePriority(lead: LeadDTO, priority: number) {
+  function handlePriority(lead: BoardLeadDTO, priority: number) {
     if (lead.priority === priority) return;
     const patch = (p: number) =>
       setCards((prev) => {

@@ -203,7 +203,7 @@ export function OrdersView({
                     <td className="whitespace-nowrap px-3.5 py-3 font-mono text-xs text-muted-foreground" suppressHydrationWarning>
                       {formatDateShort(o.createdAt)}
                     </td>
-                    <td className="max-w-[10rem] truncate px-3.5 py-3 text-muted-foreground">{o.manager.name}</td>
+                    <td className="max-w-[10rem] truncate px-3.5 py-3 text-muted-foreground">{o.manager?.name ?? "—"}</td>
                     {showClient && (
                       <td className="max-w-[13rem] truncate px-3.5 py-3 font-medium">{o.client.company}</td>
                     )}

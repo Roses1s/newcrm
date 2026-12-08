@@ -44,6 +44,8 @@ const WHAT: Record<LeadOverlap["field"], string> = { inn: "Этот ИНН", pho
  * Плашка под полем: чей это лид — название, менеджер, этап, последняя заявка;
  * свой (у Admin — любой) можно открыть. ИНН — красная (второй лид с ним
  * создать и сохранить нельзя), телефон и e-mail — жёлтое предупреждение.
+ * Лид в отказе (0.19.1): «В отказе (причина) — Взять себе» (ссылка на карточку,
+ * там кнопка «Взять себе»).
  */
 export function OverlapNotice({
   overlaps,
@@ -74,10 +76,25 @@ export function OverlapNotice({
         <p key={o.leadId} data-overlap-lead={o.leadId}>
           {WHAT[field]} уже есть{list.length > 1 ? "" : ":"} <b className="font-semibold">{o.company}</b>
           {" — "}
-          {o.own ? "ваш лид" : o.managerName ? `менеджер ${o.managerName}` : "без менеджера"}
+          {o.refusalReason !== null ? (
+            <span data-overlap-refused>В отказе ({o.refusalReason})</span>
+          ) : o.own ? (
+            "ваш лид"
+          ) : o.managerName ? (
+            `менеджер ${o.managerName}`
+          ) : (
+            "без менеджера"
+          )}
           {o.stageName ? `, этап «${o.stageName}»` : ""}
           {o.lastOrderAt ? `, последняя заявка ${formatDateShort(o.lastOrderAt)}` : ""}
-          {o.canOpen && (
+          {o.refusalReason !== null ? (
+            <>
+              {" — "}
+              <Link href={`/leads/${o.leadId}`} className="font-semibold underline underline-offset-2" target="_blank" data-overlap-take>
+                Взять себе
+              </Link>
+            </>
+          ) : o.canOpen && (
             <>
               {" · "}
               <Link href={`/leads/${o.leadId}`} className="font-semibold underline underline-offset-2" target="_blank">

@@ -1,7 +1,7 @@
 // «Аналитика → По менеджерам» (0.17.1). Запуск: npm run test:unit
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildManagerStats, periodOptions, sumManagerStats } from "../../src/lib/monthly-stats";
+import { buildManagerStats, NO_MANAGER_ROW, periodOptions, sumManagerStats } from "../../src/lib/monthly-stats";
 
 const at = (month: string, day = 5) => `${month}-${String(day).padStart(2, "0")}T09:00:00Z`;
 const people = [
@@ -12,7 +12,7 @@ const people = [
 ];
 // 4 × (130 000 / 100 000, перевозчик без НДС) в одном месяце: итог месяца 19 672,13 (реестр),
 // а у каждого из двух менеджеров по 9 836,07 — сумма колонки 19 672,14.
-const reg = (managerId: string, month = "2026-12") => ({ managerId, clientRate: 130000, carrierRate: 100000, carrierVat: "NONE" as const, createdAt: at(month) });
+const reg = (managerId: string | null, month = "2026-12") => ({ managerId, clientRate: 130000, carrierRate: 100000, carrierVat: "NONE" as const, createdAt: at(month) });
 
 test("месяц: строки по менеджерам, «Итого» = итог месяца как в реестре", () => {
   const orders = [reg("m1"), reg("m1"), reg("m2"), reg("m2"), reg("m2", "2026-11"), { managerId: "m1", clientRate: 5000, carrierRate: null, createdAt: at("2026-12") }];
@@ -45,4 +45,20 @@ test("periodOptions — месяцы с данными и текущий, нов
   // 31.08 22:30 UTC — это уже 1 сентября по Москве.
   assert.deepEqual(periodOptions([at("2026-09"), at("2026-11"), at("2026-09", 20), "2026-08-31T22:30:00Z"], "2026-12"), ["2026-12", "2026-11", "2026-09"]);
   assert.deepEqual(periodOptions([], "2027-01"), ["2027-01"]);
+});
+
+test("клиенты в отказе (0.19.1): строка «Без менеджера» — последней, входит в «Итого»", () => {
+  const orders = [reg("m1"), reg(null), reg(null), reg("m2")];
+  const leads = [{ managerId: null, createdAt: at("2026-12", 3) }, { managerId: "m2", createdAt: at("2026-12", 4) }];
+  const { rows, total } = buildManagerStats(orders, leads, people, "2026-12");
+  assert.deepEqual(rows.map((r) => [r.managerId, r.name, r.count, r.newLeads]), [
+    ["m1", "Анна", 1, 0],
+    ["m2", "Борис", 1, 1],
+    [NO_MANAGER_ROW, "Без менеджера", 2, 1],
+  ]);
+  assert.equal(total.count, 4);
+  assert.equal(total.margin, 19672.13);
+  assert.equal(total.newLeads, 2);
+  // Без отказов строки нет.
+  assert.ok(!buildManagerStats([reg("m1")], [], people, "2026-12").rows.some((r) => r.managerId === NO_MANAGER_ROW));
 });

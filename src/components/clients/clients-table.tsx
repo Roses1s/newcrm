@@ -1,5 +1,6 @@
 "use client";
 
+import { LostBadge } from "@/components/refusal/lost-ribbon";
 import { Lock } from "lucide-react";
 import { stageDot } from "@/lib/constants";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
@@ -32,8 +33,10 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
         </thead>
         <tbody>
           {clients.map((c) => {
-            const stage = { dot: stageDot(c.stage.color), label: c.stage.name };
+            const stage = c.stage ? { dot: stageDot(c.stage.color), label: c.stage.name } : null;
             const locked = !c.canOpen;
+            // Заявок и сумм нет у чужого клиента и (у менеджера) у клиента в отказе.
+            const noData = c.ordersCount === null;
             return (
               <tr
                 key={c.id}
@@ -60,6 +63,7 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
                     {locked && <Lock className="h-3.5 w-3.5 shrink-0" aria-label={LOCK_TITLE} />}
                     <CompanyLogo url={c.logoUrl} className="h-6 w-6" />
                     <span className={cn("truncate", !locked && "font-medium")}>{c.company}</span>
+                    {c.refusal && <LostBadge className="ml-1" />}
                   </div>
                   {c.contactName && (
                     <div className="truncate text-xs text-muted-foreground">{c.contactName}</div>
@@ -69,16 +73,22 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
                   {c.phone}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3">
-                  <span className="inline-flex items-center gap-1.5 text-xs">
-                    <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
-                    {stage.label}
-                  </span>
+                  {stage ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs">
+                      <span className={`h-2 w-2 rounded-full ${stage.dot}`} />
+                      {stage.label}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-destructive" title={c.refusal ? `Отказ: ${c.refusal.reason}` : undefined}>
+                      Отказ{c.refusal ? `: ${c.refusal.reason}` : ""}
+                    </span>
+                  )}
                 </td>
                 <td className="px-3.5 py-3 text-center font-medium">
-                  {locked ? <Hidden /> : c.ordersCount}
+                  {noData ? <Hidden /> : c.ordersCount}
                 </td>
                 <td className="px-3.5 py-3 text-center">
-                  {locked ? (
+                  {noData ? (
                     <Hidden />
                   ) : (
                     <span
@@ -93,24 +103,24 @@ export function ClientsTable({ clients, onOpen }: { clients: ClientRow[]; onOpen
                   )}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3 text-right">
-                  {locked ? <Hidden /> : `${formatMoney(c.turnover ?? 0)} ₽`}
+                  {noData ? <Hidden /> : `${formatMoney(c.turnover ?? 0)} ₽`}
                 </td>
                 <td
                   className={cn(
                     "whitespace-nowrap px-3.5 py-3 text-right font-medium",
-                    !locked &&
+                    !noData &&
                       ((c.margin ?? 0) < 0
                         ? "text-destructive"
                         : "text-money"),
                   )}
                 >
-                  {locked ? <Hidden /> : `${formatMoney(c.margin ?? 0)} ₽`}
+                  {noData ? <Hidden /> : `${formatMoney(c.margin ?? 0)} ₽`}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
                   {c.lastOrderAt ? formatDate(c.lastOrderAt) : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3.5 py-3 text-muted-foreground">
-                  {c.manager.name}
+                  {c.manager?.name ?? "—"}
                 </td>
               </tr>
             );

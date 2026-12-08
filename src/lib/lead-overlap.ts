@@ -3,6 +3,7 @@
 // телефона или e-mail — только предупреждение (один номер бывает у разных
 // фирм). Видно то же, что и в «Клиентах»: название, менеджер, этап, дата
 // последней заявки — у всех, ссылка — на свой лид (у Admin — на любой).
+// Лид в отказе (0.19.1): «В отказе (причина) — Взять себе», ссылка — у всех.
 import "server-only";
 import { prisma } from "@/lib/db";
 import { overlapKeys, phoneKey } from "@/lib/overlap-core";
@@ -40,6 +41,8 @@ export async function findLeadOverlaps(
       assignedManagerId: true,
       assignedManager: { select: { name: true } },
       stage: { select: { name: true } },
+      refusalReason: true,
+      refusedAt: true,
       orders: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
@@ -49,6 +52,7 @@ export async function findLeadOverlaps(
     const l = byId.get(h.id);
     if (!l) return [];
     const own = l.assignedManagerId === viewer.userId;
+    const refused = l.refusedAt !== null;
     return [
       {
         field: h.field,
@@ -58,7 +62,9 @@ export async function findLeadOverlaps(
         stageName: l.stage?.name ?? null,
         lastOrderAt: l.orders[0]?.createdAt.toISOString() ?? null,
         own,
-        canOpen: own || isAdmin,
+        // Лид в отказе (0.19.1) открывает любой — чтобы взять себе.
+        canOpen: own || isAdmin || refused,
+        refusalReason: refused ? (l.refusalReason ?? "без причины") : null,
       },
     ];
   });
@@ -68,10 +74,13 @@ export async function findLeadOverlaps(
 export async function innTakenError(inn: string, exceptId?: string): Promise<string | null> {
   const same = await prisma.lead.findFirst({
     where: { inn, ...(exceptId ? { id: { not: exceptId } } : {}) },
-    select: { company: true, assignedManager: { select: { name: true } } },
+    select: { company: true, refusedAt: true, assignedManager: { select: { name: true } } },
     orderBy: { createdAt: "asc" },
   });
   if (!same) return null;
+  if (same.refusedAt) {
+    return `ИНН ${inn} уже есть в CRM: «${same.company}» — в отказе. Второй лид с этим ИНН создать нельзя — откройте его в «Клиентах» и нажмите «Взять себе»`;
+  }
   const who = same.assignedManager?.name ? ` — менеджер ${same.assignedManager.name}` : "";
   return `ИНН ${inn} уже есть в CRM: «${same.company}»${who}. Второй лид с этим ИНН создать нельзя`;
 }

@@ -75,7 +75,7 @@ export async function getManagerStats(
     prisma.lead.findMany({ select: { assignedManagerId: true, createdAt: true } }),
   ]);
   // Все менеджеры + любой, за кем закреплены лиды (например, менеджер, ставший Admin).
-  const owners = [...new Set(leads.map((l) => l.assignedManagerId))];
+  const owners = [...new Set(leads.map((l) => l.assignedManagerId).filter((id): id is string => !!id))];
   const people = await prisma.user.findMany({
     where: { OR: [{ role: "MANAGER" }, { id: { in: owners } }] },
     select: { id: true, name: true, isActive: true },
@@ -99,7 +99,8 @@ export async function getManagerStats(
 /** Лиды, из которых можно создать заявку (выпадающий список в форме). */
 export async function getLeadOptions(managerId: string | null): Promise<LeadOption[]> {
   const leads = await prisma.lead.findMany({
-    where: managerId ? { assignedManagerId: managerId } : {},
+    // Клиенту в отказе (0.19.1) заявку не создать — его в списке нет.
+    where: { assignedManagerId: managerId ?? { not: null } },
     select: {
       id: true,
       company: true,
@@ -115,13 +116,13 @@ export async function getLeadOptions(managerId: string | null): Promise<LeadOpti
       company: string;
       contactName: string | null;
       phone: string;
-      assignedManager: { name: string };
+      assignedManager: { name: string } | null;
     }) => ({
       id: l.id,
       company: l.company,
       contactName: l.contactName,
       phone: l.phone,
-      managerName: l.assignedManager.name,
+      managerName: l.assignedManager?.name ?? "—",
     }),
   );
 }
@@ -139,7 +140,9 @@ type ClientOrderRow = {
 /**
  * Клиенты — все лиды CRM (с заявками и без).
  * Manager видит в списке и чужих клиентов, но только название, этап и
- * ответственного; открыть карточку чужого клиента нельзя.
+ * ответственного; открыть карточку чужого клиента нельзя. Клиента в отказе
+ * (0.19.1) открыть может любой (только чтение), но его заявки и суммы видит
+ * только Admin.
  * Admin видит всё; managerId — необязательный фильтр админа по менеджеру.
  */
 export async function getClients(
@@ -156,6 +159,8 @@ export async function getClients(
       contactName: true,
       phone: true,
       inn: true,
+      refusalReason: true,
+      refusedAt: true,
       stage: { select: { id: true, name: true, color: true } },
       tags: {
         select: { tag: { select: { id: true, name: true, color: true } } },
@@ -175,16 +180,19 @@ export async function getClients(
     contactName: string | null;
     phone: string;
     inn: string | null;
-    stage: LeadStageInfo;
+    refusalReason: string | null;
+    refusedAt: Date | null;
+    stage: LeadStageInfo | null;
     tags: { tag: TagDTO }[];
-    assignedManagerId: string;
-    assignedManager: { id: string; name: string };
+    assignedManagerId: string | null;
+    assignedManager: { id: string; name: string } | null;
     orders: ClientOrderRow[];
   }[];
 
   return leads.map((l): ClientRow => {
-    const canOpen = isAdmin || l.assignedManagerId === viewer.userId;
-    if (!canOpen) {
+    const full = isAdmin || (l.assignedManagerId !== null && l.assignedManagerId === viewer.userId);
+    const refusal = l.refusedAt ? { reason: l.refusalReason ?? "—", at: l.refusedAt.toISOString() } : null;
+    if (!full) {
       // Чужой клиент: только то, что нужно, чтобы не дублировать клиента —
       // название, контакт, ИНН, теги (0.16.2), телефон и дата последней заявки
       // (0.16.3), этап, менеджер. Число заявок и суммы в браузер не передаются.
@@ -196,7 +204,9 @@ export async function getClients(
         logoUrl: leadLogoUrl(l.id, l.logoKey),
         stage: l.stage,
         manager: l.assignedManager,
-        canOpen: false,
+        refusal,
+        // Клиента в отказе может открыть любой (только чтение, 0.19.1).
+        canOpen: refusal !== null,
         contactName: l.contactName,
         phone: l.phone,
         inn: l.inn,
@@ -238,6 +248,7 @@ export async function getClients(
       logoUrl: leadLogoUrl(l.id, l.logoKey),
       stage: l.stage,
       manager: l.assignedManager,
+      refusal,
       canOpen: true,
       contactName: l.contactName,
       phone: l.phone,

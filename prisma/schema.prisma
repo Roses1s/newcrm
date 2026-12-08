@@ -98,9 +98,9 @@ model Lead {
   company   String // Название компании или ФИО клиента
   contactName String? // ФИО контактного лица
   phone     String
-  /// Этап воронки (из этапов ответственного менеджера).
-  stageId   String
-  stage     Stage    @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  /// Этап воронки (из этапов ответственного менеджера). null — лид в отказе (0.19.1).
+  stageId   String?
+  stage     Stage?   @relation(fields: [stageId], references: [id], onDelete: Restrict)
   position  Int      @default(0) // Порядок в колонке (для Drag-and-Drop)
   /// Приоритет: 0–3 звезды
   priority  Int      @default(0)
@@ -114,9 +114,18 @@ model Lead {
   logoKey      String?
   logoMime     String?
 
-  assignedManagerId String
+  /// Ответственный менеджер. null — лид в отказе (0.19.1): без менеджера и
+  /// этапа, вне канбана и «Звонков»; в «Клиентах» с лентой «ПРОИГРЫШ».
+  assignedManagerId String?
   // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)
-  assignedManager   User     @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Restrict)
+  assignedManager   User?    @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Restrict)
+
+  /// Отказ (0.19.1): причина (текстом — список причин может меняться),
+  /// комментарий, кто и когда. refusedAt != null — лид в отказе.
+  refusalReason  String?
+  refusalComment String?
+  refusedByName  String?
+  refusedAt      DateTime?
 
   comments Comment[]
   /// История изменений (этап, менеджер, поля, заявки) — показывается в чаттере
@@ -133,6 +142,19 @@ model Lead {
   @@index([stageId])
   @@index([assignedManagerId])
   @@index([inn])
+  @@index([refusedAt])
+}
+
+/// Причина отказа (0.19.1). Список ведёт Admin; начальный — при первом
+/// обращении (src/lib/refusal.ts). requireComment — без комментария нельзя
+/// («Другое»).
+model RefusalReason {
+  id             String  @id @default(cuid())
+  name           String  @unique
+  requireComment Boolean @default(false)
+  position       Int     @default(0)
+
+  createdAt DateTime @default(now())
 }
 
 /// Тег лида. У каждого менеджера свой набор тегов (как этапы).

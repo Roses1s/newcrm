@@ -5,7 +5,7 @@ import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
 import { TransferNotice } from "@/components/kanban/transfer-notice";
 import { getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
-import type { BoardColumn, LeadDTO, ManagerOption } from "@/lib/types";
+import { isBoardLead, type BoardColumn, type BoardLeadDTO, type ManagerOption } from "@/lib/types";
 
 // Всегда рендерим на сервере (данные зависят от сессии и фильтра).
 export const dynamic = "force-dynamic";
@@ -23,10 +23,11 @@ export default async function LeadsPage({
   // Админ может выбрать конкретного менеджера; иначе видит всех.
   const filterManagerId = isAdmin ? searchParams.manager ?? null : session.userId;
 
+  // Лиды в отказе (0.19.1, без менеджера) на доску не попадают.
   const where =
     filterManagerId && filterManagerId !== "all"
       ? { assignedManagerId: filterManagerId }
-      : {};
+      : { assignedManagerId: { not: null } };
 
   const raw = (await prisma.lead.findMany({
     where,
@@ -34,7 +35,7 @@ export default async function LeadsPage({
     orderBy: [{ position: "asc" }],
   })) as unknown as LeadWithRelations[];
 
-  const leads: LeadDTO[] = raw.map(toLeadDTO);
+  const leads: BoardLeadDTO[] = raw.map(toLeadDTO).filter(isBoardLead);
 
   const managers: ManagerOption[] = isAdmin
     ? await prisma.user.findMany({

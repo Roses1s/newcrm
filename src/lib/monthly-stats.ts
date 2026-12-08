@@ -103,7 +103,11 @@ export function marginPercent(margin: number, turnover: number): number | null {
 // итогом месяца в таблице выше (и с реестром).
 // ---------------------------------------------------------------------------
 
+/** managerId строки «Без менеджера» — клиенты в отказе (0.19.1). */
+export const NO_MANAGER_ROW = "none";
+
 export interface ManagerStat {
+  /** id менеджера или NO_MANAGER_ROW. */
   managerId: string;
   /** ФИО; у отключённых — «ФИО (отключён)». */
   name: string;
@@ -125,20 +129,23 @@ export interface ManagerTotals {
  * Строки «По менеджерам». period — «YYYY-MM» или null (за всё время).
  * Показываются активные сотрудники из `people` и все, у кого в периоде есть
  * заявки или новые лиды (в т. ч. отключённые). Сортировка — по марже, затем
- * по обороту и имени.
+ * по обороту и имени. managerId = null — клиент в отказе (0.19.1): строка
+ * «Без менеджера» в самом низу, если у таких клиентов есть заявки или новые
+ * лиды в периоде.
  */
 export function buildManagerStats(
-  orders: (OrderForTotals & { managerId: string })[],
-  leads: { managerId: string; createdAt: Date | string }[],
+  orders: (OrderForTotals & { managerId: string | null })[],
+  leads: { managerId: string | null; createdAt: Date | string }[],
   people: { id: string; name: string; isActive: boolean }[],
   period: string | null,
 ): { rows: ManagerStat[]; total: ManagerTotals } {
   const inPeriod = (at: Date | string) => !period || monthKeyOf(at) === period;
   const ords = orders.filter((o) => inPeriod(o.createdAt));
+  const keyOf = (id: string | null) => id ?? NO_MANAGER_ROW;
   const newLeads = new Map<string, number>();
-  for (const l of leads) if (inPeriod(l.createdAt)) newLeads.set(l.managerId, (newLeads.get(l.managerId) ?? 0) + 1);
+  for (const l of leads) if (inPeriod(l.createdAt)) newLeads.set(keyOf(l.managerId), (newLeads.get(keyOf(l.managerId)) ?? 0) + 1);
   const byManager = new Map<string, OrderForTotals[]>();
-  for (const o of ords) byManager.set(o.managerId, [...(byManager.get(o.managerId) ?? []), o]);
+  for (const o of ords) byManager.set(keyOf(o.managerId), [...(byManager.get(keyOf(o.managerId)) ?? []), o]);
 
   const kopOf = (list: OrderForTotals[]) => list.reduce((kop, o) => kop + Math.round((o.clientRate ?? 0) * 100), 0);
   const rows: ManagerStat[] = people
@@ -157,6 +164,18 @@ export function buildManagerStats(
     .filter((r) => r.active || r.count > 0 || r.newLeads > 0)
     .map(({ active: _active, ...r }) => r)
     .sort((a, b) => b.margin - a.margin || b.turnover - a.turnover || a.name.localeCompare(b.name, "ru"));
+  const none = byManager.get(NO_MANAGER_ROW) ?? [];
+  const noneLeads = newLeads.get(NO_MANAGER_ROW) ?? 0;
+  if (none.length > 0 || noneLeads > 0) {
+    rows.push({
+      managerId: NO_MANAGER_ROW,
+      name: "Без менеджера",
+      count: none.length,
+      turnover: kopOf(none) / 100,
+      margin: monthlyMarginTotal(exactMarginsByMonth(none)),
+      newLeads: noneLeads,
+    });
+  }
 
   return {
     rows,

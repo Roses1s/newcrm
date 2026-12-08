@@ -10,9 +10,14 @@ import { mergeMonthlyMargins, monthlyFromStrings, monthlyMarginTotal } from "@/l
 import { ClientsTable } from "@/components/clients/clients-table";
 import { ClientTiles } from "@/components/clients/client-tiles";
 
-type Scope = "all" | "mine" | "withOrders";
+type Scope = "all" | "mine" | "withOrders" | "refused";
 /** Вид раздела (0.16.1): плитки — всегда по умолчанию, выбор не запоминается. */
 type View = "tiles" | "list";
+
+/** «Мои» — свои клиенты (клиенты в отказе открываются всем, но они ничьи). */
+function isMine(c: ClientRow): boolean {
+  return c.canOpen && c.refusal === null;
+}
 
 function digits(value: string): string {
   return value.replace(/\D/g, "");
@@ -36,7 +41,8 @@ export function ClientsView({
   const [scope, setScope] = useState<Scope>("all");
   const [view, setView] = useState<View>("tiles");
 
-  const mineCount = useMemo(() => clients.filter((c) => c.canOpen).length, [clients]);
+  const mineCount = useMemo(() => clients.filter(isMine).length, [clients]);
+  const refusedCount = useMemo(() => clients.filter((c) => c.refusal !== null).length, [clients]);
   const withOrdersCount = useMemo(
     () => clients.filter((c) => (c.ordersCount ?? 0) > 0).length,
     [clients],
@@ -44,7 +50,8 @@ export function ClientsView({
 
   const visible = useMemo(() => {
     let list = clients;
-    if (scope === "mine") list = list.filter((c) => c.canOpen);
+    if (scope === "mine") list = list.filter(isMine);
+    if (scope === "refused") list = list.filter((c) => c.refusal !== null);
     if (scope === "withOrders") list = list.filter((c) => (c.ordersCount ?? 0) > 0);
 
     const q = query.trim().toLowerCase();
@@ -55,7 +62,7 @@ export function ClientsView({
       // Цифры (от 3) — по телефону и ИНН (0.16.1).
       if (qDigits.length >= 3 && c.phone && digits(c.phone).includes(qDigits)) return true;
       if (qDigits.length >= 3 && c.inn?.includes(qDigits)) return true;
-      const hay = [c.company, c.contactName, c.phone, c.manager.name]
+      const hay = [c.company, c.contactName, c.phone, c.manager?.name, c.refusal?.reason]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -88,6 +95,8 @@ export function ClientsView({
     { value: "all", label: "Все клиенты", count: clients.length },
     ...(isAdmin ? [] : [{ value: "mine" as Scope, label: "Мои", count: mineCount }]),
     { value: "withOrders", label: "С заявками", count: withOrdersCount },
+    // Отказы (0.19.1): лиды без менеджера — любой может открыть и взять себе.
+    { value: "refused", label: "Отказы", count: refusedCount },
   ];
 
   const views: { value: View; label: string; icon: typeof List }[] = [
@@ -105,6 +114,7 @@ export function ClientsView({
               <button
                 key={s.value}
                 type="button"
+                data-clients-scope={s.value}
                 onClick={() => setScope(s.value)}
                 className={cn(
                   "inline-flex h-[2.125rem] items-center rounded-full border bg-card px-3.5 text-[0.78125rem] font-semibold transition-colors",

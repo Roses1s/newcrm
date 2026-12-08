@@ -10,7 +10,8 @@ import type { CallRow } from "@/lib/types";
 /** Лиды с запланированным звонком — по дате, затем по приоритету и названию. */
 export async function getCalls(managerId: string | null): Promise<CallRow[]> {
   const leads = await prisma.lead.findMany({
-    where: { nextCallDate: { not: null }, ...(managerId ? { assignedManagerId: managerId } : {}) },
+    // Лиды в отказе (0.19.1) без менеджера и даты звонка — сюда не попадают.
+    where: { nextCallDate: { not: null }, assignedManagerId: managerId ?? { not: null } },
     select: {
       id: true,
       company: true,
@@ -24,7 +25,7 @@ export async function getCalls(managerId: string | null): Promise<CallRow[]> {
     },
     orderBy: [{ nextCallDate: "asc" }, { priority: "desc" }, { company: "asc" }],
   });
-  return leads.map((l) => ({
+  return leads.flatMap((l) => (!l.stage || !l.assignedManager ? [] : [{
     id: l.id,
     company: l.company,
     contactName: l.contactName,
@@ -34,7 +35,7 @@ export async function getCalls(managerId: string | null): Promise<CallRow[]> {
     stage: l.stage,
     logoUrl: leadLogoUrl(l.id, l.logoKey),
     manager: l.assignedManager,
-  }));
+  }]));
 }
 
 /**
@@ -46,7 +47,7 @@ export async function countDueCalls(user: { id: string; role: string }): Promise
   return prisma.lead.count({
     where: {
       nextCallDate: { not: null, lte: today },
-      ...(user.role === "ADMIN" ? {} : { assignedManagerId: user.id }),
+      assignedManagerId: user.role === "ADMIN" ? { not: null } : user.id,
     },
   });
 }

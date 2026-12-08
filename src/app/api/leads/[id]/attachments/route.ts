@@ -58,6 +58,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     select: { id: true, assignedManagerId: true },
   });
   if (!lead) return fail("Лид не найден", 404);
+  // Лид в отказе (0.19.1): файлы — только в чаттер его заявок и только Admin
+  // (запись в чаттер лида всё равно не пройдёт — addComment).
   if (session.role !== "ADMIN" && lead.assignedManagerId !== session.userId) {
     return fail("Нет доступа к этому лиду", 403);
   }

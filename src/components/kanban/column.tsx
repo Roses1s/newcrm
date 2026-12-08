@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MAX_STAGE_NAME, STAGE_COLORS, stageDot } from "@/lib/constants";
-import type { BoardColumn, LeadDTO } from "@/lib/types";
+import type { BoardColumn, BoardLeadDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadCard } from "./lead-card";
 
@@ -38,14 +38,14 @@ export function Column({
   /** Порядковый номер колонки (для перетаскивания колонок). */
   index: number;
   /** Видимые (после фильтров) лиды колонки. */
-  leads: LeadDTO[];
+  leads: BoardLeadDTO[];
   /** Всего лидов в колонке без учёта фильтров. */
   totalCount: number;
   filtered: boolean;
   /** Можно менять этапы (доска одного менеджера). */
   editable: boolean;
-  onOpen: (lead: LeadDTO) => void;
-  onPriority: (lead: LeadDTO, priority: number) => void;
+  onOpen: (lead: BoardLeadDTO) => void;
+  onPriority: (lead: BoardLeadDTO, priority: number) => void;
   onRename: (column: BoardColumn, name: string) => Promise<boolean>;
   onColor: (column: BoardColumn, color: string) => void;
   onDelete: (column: BoardColumn) => void;

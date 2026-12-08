@@ -57,7 +57,8 @@ export interface LeadDTO {
   company: string;
   contactName: string | null;
   phone: string;
-  stage: LeadStageInfo;
+  /** Этап; null — лид в отказе (0.19.1). */
+  stage: LeadStageInfo | null;
   position: number;
   /** Приоритет 0–3 (звёзды). */
   priority: number;
@@ -70,13 +71,41 @@ export interface LeadDTO {
   accountant: string | null;
   /** Аватар компании (0.14.2) — адрес картинки или null. */
   logoUrl: string | null;
-  assignedManager: UserSummary;
+  /** Ответственный; null — лид в отказе (0.19.1). */
+  assignedManager: UserSummary | null;
+  /** Отказ (0.19.1): причина, комментарий, кто и когда; null — не в отказе. */
+  refusal: RefusalInfo | null;
   /** Теги лида (из набора ответственного менеджера). */
   tags: TagDTO[];
   /** Количество заявок по лиду. */
   ordersCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Лид на доске: с этапом и менеджером (лиды в отказе на доску не попадают). */
+export type BoardLeadDTO = LeadDTO & { stage: LeadStageInfo; assignedManager: UserSummary };
+
+/** Лид на доске? (не в отказе) */
+export function isBoardLead(lead: LeadDTO): lead is BoardLeadDTO {
+  return lead.stage !== null && lead.assignedManager !== null;
+}
+
+/** Отказ лида (0.19.1). */
+export interface RefusalInfo {
+  reason: string;
+  comment: string | null;
+  byName: string | null;
+  /** ISO-время отказа. */
+  at: string;
+}
+
+/** Причина отказа (0.19.1); список ведёт Admin. */
+export interface RefusalReasonDTO {
+  id: string;
+  name: string;
+  /** Без комментария нельзя («Другое»). */
+  requireComment: boolean;
 }
 
 export interface SessionUser {
@@ -165,7 +194,8 @@ export interface OrderDTO {
   number: number;
   status: OrderStatus;
   client: OrderClient;
-  manager: { id: string; name: string };
+  /** Менеджер клиента; null — клиент в отказе (0.19.1, заявки видит только Admin). */
+  manager: { id: string; name: string } | null;
   /** id = null — автор удалён. */
   createdBy: { id: string | null; name: string };
   /** Точки загрузки и выгрузки по порядку (с 0.15.0); в каждой — хотя бы одна. */
@@ -314,9 +344,13 @@ export interface ClientRow {
   company: string;
   /** Аватар компании (виден всем — как и название). */
   logoUrl: string | null;
-  stage: LeadStageInfo;
-  manager: { id: string; name: string };
-  /** Свой клиент (или пользователь — Admin): можно открыть карточку. */
+  /** Этап; null — в отказе. */
+  stage: LeadStageInfo | null;
+  /** Менеджер; null — в отказе (0.19.1). */
+  manager: { id: string; name: string } | null;
+  /** Отказ (0.19.1): лента «ПРОИГРЫШ», причина. Карточку может открыть любой. */
+  refusal: { reason: string; at: string } | null;
+  /** Свой клиент (или пользователь — Admin), или клиент в отказе: можно открыть карточку. */
   canOpen: boolean;
   /** Контактное лицо — видно всем, и у чужого клиента (0.16.2). */
   contactName: string | null;
@@ -418,8 +452,10 @@ export type LeadOverlap = {
   lastOrderAt: string | null;
   /** Свой лид (ответственный — тот, кто смотрит). */
   own: boolean;
-  /** Можно открыть карточку (свой лид или Admin). */
+  /** Можно открыть карточку (свой лид, Admin или лид в отказе). */
   canOpen: boolean;
+  /** Причина отказа, если лид в отказе (0.19.1) — его можно взять себе. */
+  refusalReason: string | null;
 };
 
 /** Состояние компании по ЕГРЮЛ (0.18.3); ACTIVE — действующая. */

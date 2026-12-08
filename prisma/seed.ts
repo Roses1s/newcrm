@@ -229,7 +229,7 @@ async function main() {
       select: { id: true, assignedManagerId: true },
     });
     await prisma.leadTag.createMany({
-      data: names.map((n) => ({ leadId: lead.id, tagId: tagsOf[lead.assignedManagerId][n] })),
+      data: names.map((n) => ({ leadId: lead.id, tagId: tagsOf[lead.assignedManagerId!][n] })),
     });
   }
 

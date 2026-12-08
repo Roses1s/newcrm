@@ -58,7 +58,7 @@ export type LeadWithRelations = {
   company: string;
   contactName: string | null;
   phone: string;
-  stage: { id: string; name: string; color: string };
+  stage: { id: string; name: string; color: string } | null;
   position: number;
   priority?: number;
   nextCallDate?: Date | string | null;
@@ -67,7 +67,11 @@ export type LeadWithRelations = {
   edoOperator?: string | null;
   accountant?: string | null;
   logoKey?: string | null;
-  assignedManager: UserSummary;
+  assignedManager: UserSummary | null;
+  refusalReason?: string | null;
+  refusalComment?: string | null;
+  refusedByName?: string | null;
+  refusedAt?: Date | string | null;
   tags?: { tag: TagDTO }[];
   _count?: { orders: number };
   createdAt: Date | string;
@@ -114,6 +118,14 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
     accountant: l.accountant ?? null,
     logoUrl: leadLogoUrl(l.id, l.logoKey),
     assignedManager: l.assignedManager,
+    refusal: l.refusedAt
+      ? {
+          reason: l.refusalReason ?? "—",
+          comment: l.refusalComment ?? null,
+          byName: l.refusedByName ?? null,
+          at: iso(l.refusedAt),
+        }
+      : null,
     tags: (l.tags ?? []).map((t) => t.tag),
     ordersCount: l._count?.orders ?? 0,
     createdAt: iso(l.createdAt),
@@ -131,7 +143,8 @@ export type OrderWithRelations = {
     company: string;
     contactName: string | null;
     phone: string;
-    assignedManager: { id: string; name: string };
+    /** null — клиент в отказе (0.19.1). */
+    assignedManager: { id: string; name: string } | null;
   };
   createdBy: { id: string; name: string } | null;
   createdByName?: string | null;

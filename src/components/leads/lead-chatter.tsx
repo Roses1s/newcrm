@@ -119,6 +119,7 @@ export function LeadChatter({
   initialHasMore = false,
   currentUser,
   className,
+  readOnly = false,
 }: {
   leadId: string;
   /** Чаттер заявки (null — чаттер лида). */
@@ -128,6 +129,8 @@ export function LeadChatter({
   initialHasMore?: boolean;
   currentUser: { id: string; name: string };
   className?: string;
+  /** Только чтение (лид в отказе, 0.19.1): без поля ввода и удаления. */
+  readOnly?: boolean;
 }) {
   // Новые записи, добавленные в этой вкладке (до обновления данных страницы).
   const [local, setLocal] = useState<FeedItem[]>([]);
@@ -406,7 +409,8 @@ export function LeadChatter({
         </div>
       )}
 
-      {/* Поле ввода */}
+      {/* Поле ввода (у лида в отказе — нет: только чтение, 0.19.1) */}
+      {!readOnly && (
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -545,6 +549,7 @@ export function LeadChatter({
           </div>
         </div>
       </form>
+      )}
 
       {/* Лента */}
       <div className="lead-chatter-feed min-h-[12.5rem] flex-1 overflow-y-auto px-4 pb-4">
@@ -572,7 +577,7 @@ export function LeadChatter({
                   key={it.id}
                   item={it}
                   now={now}
-                  onDelete={removeItem}
+                  onDelete={readOnly ? null : removeItem}
                   onOpenImage={setViewing}
                 />
               ))}
@@ -616,7 +621,8 @@ function FeedEntry({
 }: {
   item: FeedItem;
   now: number;
-  onDelete: (item: FeedItem) => Promise<string | null>;
+  /** null — только чтение (без кнопки удаления). */
+  onDelete: ((item: FeedItem) => Promise<string | null>) | null;
   onOpenImage: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -626,6 +632,7 @@ function FeedEntry({
   async function confirmDelete() {
     setBusy(true);
     setErr(null);
+    if (!onDelete) return;
     const e = await onDelete(item);
     setBusy(false);
     if (e) setErr(e);
@@ -648,7 +655,7 @@ function FeedEntry({
           </span>
         </div>
         {/* Удалить можно любую запись (у кого есть доступ к лиду). */}
-        {!confirming && (
+        {!confirming && onDelete && (
           <button
             type="button"
             onClick={() => setConfirming(true)}

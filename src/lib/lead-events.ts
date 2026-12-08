@@ -49,8 +49,8 @@ export function toSnapshot(l: {
   email: string | null;
   edoOperator: string | null;
   accountant: string | null;
-  stage: { name: string };
-  assignedManager: { name: string };
+  stage: { name: string } | null;
+  assignedManager: { name: string } | null;
 }): LeadSnapshot {
   return {
     company: l.company,
@@ -58,8 +58,8 @@ export function toSnapshot(l: {
     phone: l.phone,
     priority: l.priority,
     nextCallDate: l.nextCallDate,
-    stageName: l.stage.name,
-    managerName: l.assignedManager.name,
+    stageName: l.stage?.name ?? "—",
+    managerName: l.assignedManager?.name ?? "—",
     inn: l.inn,
     email: l.email,
     edoOperator: l.edoOperator,

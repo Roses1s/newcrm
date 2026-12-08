@@ -9,7 +9,7 @@ import { LeadPriorityControl } from "@/components/leads/lead-header-actions";
 import { TagsField } from "@/components/leads/tags-field";
 import { updateLead } from "@/actions/leads";
 import { APP_TIME_ZONE, cn } from "@/lib/utils";
-import type { CompanySuggestion, LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
+import type { BoardLeadDTO, CompanySuggestion, LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
 import { CompanySuggest } from "@/components/companies/company-suggest";
 import { safe } from "@/lib/safe-action";
 import { OverlapNotice, useLeadOverlaps } from "@/components/leads/lead-overlap";
@@ -34,7 +34,7 @@ function valuesOf(lead: LeadDTO): Record<Field, string> {
     contactName: lead.contactName ?? "",
     phone: lead.phone,
     email: lead.email ?? "",
-    assignedManagerId: lead.assignedManager.id,
+    assignedManagerId: lead.assignedManager?.id ?? "",
     edoOperator: lead.edoOperator ?? "",
     accountant: lead.accountant ?? "",
     nextCallDate: lead.nextCallDate ?? "",
@@ -57,7 +57,7 @@ export function LeadInfoCard({
   allTags,
   accountants,
 }: {
-  lead: LeadDTO;
+  lead: BoardLeadDTO;
   isAdmin: boolean;
   /** Активные менеджеры — для передачи лида (админ или ответственный). */
   managers: ManagerOption[];
@@ -127,7 +127,7 @@ export function LeadInfoCard({
       setSaved(valuesOf(res.lead));
       if (field === "assignedManagerId" && !isAdmin) {
         // Лид теперь у другого менеджера — возвращаемся на свою доску.
-        const params = new URLSearchParams({ transferred: res.lead.company, to: res.lead.assignedManager.name });
+        const params = new URLSearchParams({ transferred: res.lead.company, to: res.lead.assignedManager?.name ?? "" });
         router.push(`/leads?${params}`);
         return;
       }

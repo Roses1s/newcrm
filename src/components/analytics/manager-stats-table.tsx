@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useBoardSearch } from "@/components/board-search";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
-import { marginPercent, monthLabel, sumManagerStats, type ManagerStat, type ManagerTotals } from "@/lib/monthly-stats";
+import { NO_MANAGER_ROW, marginPercent, monthLabel, sumManagerStats, type ManagerStat, type ManagerTotals } from "@/lib/monthly-stats";
 import { cn, formatMoney } from "@/lib/utils";
 
 /**
@@ -98,13 +98,20 @@ export function ManagerStatsTable({
               visible.map((r) => (
                 <tr key={r.managerId} className="border-b last:border-b-0 hover:bg-surface-2/50" data-manager-row={r.managerId}>
                   <td className="px-3.5 py-3 font-semibold">
-                    <Link
-                      href={ordersHref(r.managerId)}
-                      className="hover:text-primary hover:underline"
-                      title={period ? `Заявки менеджера за ${monthLabel(period).toLowerCase()}` : "Все заявки менеджера"}
-                    >
-                      {r.name}
-                    </Link>
+                    {r.managerId === NO_MANAGER_ROW ? (
+                      // Клиенты в отказе (0.19.1) — до «Взять себе».
+                      <span className="text-muted-foreground" title="Клиенты в отказе — пока их никто не взял">
+                        {r.name}
+                      </span>
+                    ) : (
+                      <Link
+                        href={ordersHref(r.managerId)}
+                        className="hover:text-primary hover:underline"
+                        title={period ? `Заявки менеджера за ${monthLabel(period).toLowerCase()}` : "Все заявки менеджера"}
+                      >
+                        {r.name}
+                      </Link>
+                    )}
                   </td>
                   <td className="px-3.5 py-3 text-right" data-m-count>
                     {r.count}
