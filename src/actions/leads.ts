@@ -17,7 +17,8 @@ import { EDO_OPERATORS, LEAD_LIMITS, MAX_ATTACHMENTS_PER_NOTE, MAX_PRIORITY } fr
 import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { isFeedField } from "@/lib/feed-fields";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
-import type { CreateLeadInput, FeedItem, LeadDTO, UpdateLeadInput } from "@/lib/types";
+import { findLeadOverlaps, innTakenError } from "@/lib/lead-overlap";
+import type { CreateLeadInput, FeedItem, LeadDTO, LeadOverlap, UpdateLeadInput } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -378,6 +379,11 @@ export async function createLead(
   if (tooLong) return { ok: false, error: tooLong };
   const req = parseRequisites({ inn: input.inn ?? null, email: input.email ?? null });
   if (typeof req === "string") return { ok: false, error: req };
+  // Пересечения (0.19.0): второй лид с тем же ИНН создать нельзя — даже Admin.
+  if (req.inn) {
+    const taken = await innTakenError(req.inn);
+    if (taken) return { ok: false, error: taken };
+  }
 
   // Ответственный менеджер
   let assignedManagerId = session.userId;
@@ -435,7 +441,7 @@ export async function createLead(
  */
 export async function updateLead(
   input: UpdateLeadInput,
-): Promise<{ ok: boolean; error?: string; warning?: string; lead?: LeadDTO }> {
+): Promise<{ ok: boolean; error?: string; lead?: LeadDTO }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
 
@@ -481,6 +487,12 @@ export async function updateLead(
   const req = parseRequisites(input);
   if (typeof req === "string") return { ok: false, error: req };
   Object.assign(data, req);
+  // Пересечения (0.19.0): новый ИНН не должен быть у другого лида. Уже
+  // сохранённый (дубли до 0.19.0) правке других полей не мешает.
+  if (data.inn && data.inn !== existing.inn) {
+    const taken = await innTakenError(data.inn, existing.id);
+    if (taken) return { ok: false, error: taken };
+  }
   if (input.priority !== undefined) {
     const p = parsePriority(input.priority);
     if (p === null) return { ok: false, error: "Некорректный приоритет" };
@@ -528,18 +540,30 @@ export async function updateLead(
     return lead;
   });
 
-  // Дубль ИНН — только предупреждение (как в макете), сохранять не мешает.
-  let warning: string | undefined;
-  if (data.inn) {
-    const same = await prisma.lead.findFirst({
-      where: { inn: data.inn, id: { not: existing.id } },
-      select: { company: true },
-    });
-    if (same) warning = `Лид с таким ИНН уже есть: «${same.company}». Это предупреждение, данные сохранены.`;
-  }
-
   revalidateLead(existing.id);
-  return { ok: true, ...(warning ? { warning } : {}), lead: toLeadDTO(updated as unknown as LeadWithRelations) };
+  return { ok: true, lead: toLeadDTO(updated as unknown as LeadWithRelations) };
+}
+
+/**
+ * Пересечения карточки (0.19.0) для окна «Создать лида» и страницы лида:
+ * другие лиды с тем же ИНН (создать нельзя), телефоном или e-mail
+ * (предупреждение). `exceptId` — сам лид. Проверить может любой вошедший:
+ * видно то же, что в «Клиентах».
+ */
+export async function checkLeadOverlap(
+  input: { inn?: string | null; phone?: string | null; email?: string | null },
+  exceptId?: string | null,
+): Promise<{ ok: true; overlaps: LeadOverlap[] } | { ok: false; error: string }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (!input || typeof input !== "object") return { ok: false, error: "Некорректные данные" };
+  const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : null);
+  const overlaps = await findLeadOverlaps(
+    session,
+    { inn: str(input.inn), phone: str(input.phone), email: str(input.email) },
+    typeof exceptId === "string" ? exceptId : null,
+  );
+  return { ok: true, overlaps };
 }
 
 export async function deleteLead(id: string): Promise<{ ok: boolean; error?: string }> {

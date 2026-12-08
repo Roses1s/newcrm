@@ -403,6 +403,25 @@ export type DadataSuggestion = {
   kind: string | null;
 };
 
+/**
+ * Пересечение карточки (0.19.0): другой лид с тем же ИНН, телефоном или
+ * e-mail. Видно то же, что и в «Клиентах»: название, менеджер, этап, дата
+ * последней заявки.
+ */
+export type LeadOverlap = {
+  field: "inn" | "phone" | "email";
+  leadId: string;
+  company: string;
+  managerName: string | null;
+  stageName: string | null;
+  /** Дата последней заявки (ISO) или null. */
+  lastOrderAt: string | null;
+  /** Свой лид (ответственный — тот, кто смотрит). */
+  own: boolean;
+  /** Можно открыть карточку (свой лид или Admin). */
+  canOpen: boolean;
+};
+
 /** Состояние компании по ЕГРЮЛ (0.18.3); ACTIVE — действующая. */
 export type CompanyStatus = "ACTIVE" | "LIQUIDATING" | "LIQUIDATED" | "BANKRUPT" | "REORGANIZING";
 

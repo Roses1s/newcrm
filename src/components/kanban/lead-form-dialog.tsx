@@ -18,6 +18,7 @@ import { createLead } from "@/actions/leads";
 import type { CompanySuggestion, LeadDTO } from "@/lib/types";
 import { CompanySuggest } from "@/components/companies/company-suggest";
 import { safe } from "@/lib/safe-action";
+import { OverlapNotice, useLeadOverlaps } from "@/components/leads/lead-overlap";
 import { LEAD_LIMITS } from "@/lib/constants";
 
 interface ManagerOption {
@@ -96,6 +97,9 @@ function LeadFormInner({
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Пересечения (0.19.0): лид с тем же ИНН — создать нельзя; телефон, e-mail — предупреждение.
+  const overlaps = useLeadOverlaps({ inn, phone, email });
+  const innTaken = overlaps.some((o) => o.field === "inn");
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -149,6 +153,7 @@ function LeadFormInner({
               autoComplete="off"
             />
           </CompanySuggest>
+          <OverlapNotice overlaps={overlaps} field="inn" blockText="Второй лид с этим ИНН создать нельзя." />
         </Field>
 
         <Field label="Контактное лицо">
@@ -169,6 +174,7 @@ function LeadFormInner({
             placeholder="+7 (___) ___-__-__"
           />
         </Field>
+        <OverlapNotice overlaps={overlaps} field="phone" className="col-span-2" />
 
         <Field label="E-mail" className="col-span-2">
           <Input
@@ -180,6 +186,7 @@ function LeadFormInner({
             aria-label="E-mail"
             autoComplete="off"
           />
+          <OverlapNotice overlaps={overlaps} field="email" />
         </Field>
 
         {isAdmin ? (
@@ -216,7 +223,7 @@ function LeadFormInner({
           <Button type="button" variant="outline" onClick={onCancel}>
             Отмена
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || innTaken}>
             {pending && <Loader2 className="h-4 w-4 animate-spin" />}
             Создать
           </Button>

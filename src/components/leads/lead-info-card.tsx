@@ -12,6 +12,7 @@ import { APP_TIME_ZONE, cn } from "@/lib/utils";
 import type { CompanySuggestion, LeadDTO, ManagerOption, TagDTO, UpdateLeadInput } from "@/lib/types";
 import { CompanySuggest } from "@/components/companies/company-suggest";
 import { safe } from "@/lib/safe-action";
+import { OverlapNotice, useLeadOverlaps } from "@/components/leads/lead-overlap";
 import { trackSave } from "@/lib/save-state";
 import { EDO_OPERATORS, LEAD_LIMITS } from "@/lib/constants";
 
@@ -68,7 +69,12 @@ export function LeadInfoCard({
   const router = useRouter();
   const [saved, setSaved] = useState(() => valuesOf(lead));
   const [error, setError] = useState<{ field: Field; text: string } | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  // Пересечения (0.19.0): ИНН, телефон и e-mail — как вводятся сейчас.
+  const [typed, setTyped] = useState<{ inn?: string; phone?: string; email?: string }>({});
+  const overlaps = useLeadOverlaps(
+    { inn: typed.inn ?? saved.inn, phone: typed.phone ?? saved.phone, email: typed.email ?? saved.email },
+    lead.id,
+  );
   // Менеджер передаёт свой лид: сначала подтверждение (после передачи доступа к лиду не будет).
   const [transfer, setTransfer] = useState<{ id: string; name: string } | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -119,7 +125,6 @@ export function LeadInfoCard({
         return;
       }
       setSaved(valuesOf(res.lead));
-      if (input.inn !== undefined) setWarning(res.warning ?? null);
       if (field === "assignedManagerId" && !isAdmin) {
         // Лид теперь у другого менеджера — возвращаемся на свою доску.
         const params = new URLSearchParams({ transferred: res.lead.company, to: res.lead.assignedManager.name });
@@ -173,12 +178,14 @@ export function LeadInfoCard({
           maxLength={LEAD_LIMITS.inn}
           filter={(v) => v.replace(/\D/g, "")}
           onCompany={(c) => pickCompany("inn", c)}
+          onDraft={(v) => setTyped((t) => (t.inn === v ? t : { ...t, inn: v }))}
         />
-        {warning && (
-          <p className="my-1 rounded-lg bg-warn-soft px-3 py-1.5 text-xs font-medium text-warn" role="status" data-inn-warning>
-            {warning}
-          </p>
-        )}
+        <OverlapNotice
+          overlaps={overlaps}
+          field="inn"
+          className="my-1"
+          blockText={(typed.inn ?? saved.inn) !== saved.inn ? "Сохранить этот ИНН нельзя — он уже у другого лида." : null}
+        />
         <TextRow {...common} field="contactName" label="Контакт" value={saved.contactName} placeholder="Фамилия Имя" maxLength={LEAD_LIMITS.contactName} />
         <TextRow
           {...common}
@@ -190,6 +197,7 @@ export function LeadInfoCard({
           inputMode="tel"
           placeholder="+7 900 000-00-00"
           maxLength={LEAD_LIMITS.phone}
+          onDraft={(v) => setTyped((t) => (t.phone === v ? t : { ...t, phone: v }))}
           extra={
             saved.phone ? (
               <a
@@ -203,7 +211,18 @@ export function LeadInfoCard({
             ) : null
           }
         />
-        <TextRow {...common} field="email" label="E-mail" value={saved.email} type="email" placeholder="name@example.ru" maxLength={LEAD_LIMITS.email} />
+        <OverlapNotice overlaps={overlaps} field="phone" className="my-1" />
+        <TextRow
+          {...common}
+          field="email"
+          label="E-mail"
+          value={saved.email}
+          type="email"
+          placeholder="name@example.ru"
+          maxLength={LEAD_LIMITS.email}
+          onDraft={(v) => setTyped((t) => (t.email === v ? t : { ...t, email: v }))}
+        />
+        <OverlapNotice overlaps={overlaps} field="email" className="my-1" />
         <Row label="Приоритет">
           <div className="px-2 py-1">
             <LeadPriorityControl leadId={lead.id} priority={lead.priority} />
@@ -348,6 +367,7 @@ function TextRow({
   suggestions,
   className,
   onCompany,
+  onDraft,
 }: Common & {
   field: Field;
   label: string;
@@ -363,8 +383,15 @@ function TextRow({
   className?: string;
   /** Подсказки компаний DaData (0.18.3, «Компания» и «ИНН»): выбор — название и ИНН. */
   onCompany?: (c: CompanySuggestion) => void;
+  /** Текущий ввод (0.19.0, пересечения ИНН/телефона/e-mail). */
+  onDraft?: (v: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  useEffect(() => {
+    onDraftRef.current?.(draft);
+  }, [draft]);
   const focused = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Esc — отмена: blur после неё не должен сохранять.

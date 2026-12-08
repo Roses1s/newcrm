@@ -1184,7 +1184,9 @@ console.log('\n▶ Страница лида');
     check('ИНН сохранён (пробелы убраны), в историю не пишется', q.data?.ok === true && q.data.lead.inn === '7701234568' && !q.data.warning
       && !(ev?.changes ?? []).some((c) => c.field === 'ИНН'), JSON.stringify({ d: q.data?.lead?.inn, ev }));
     q = await action('updateLead', [{ id: l.id, inn: '7812345678' }], P);
-    check('дубль ИНН — предупреждение, но сохранено', q.data?.ok === true && q.data.lead.inn === '7812345678' && String(q.data.warning).includes('«ООО «ФудМаркет»»'), JSON.stringify(q.data));
+    check('дубль ИНН — нельзя (0.19.0): ошибка с названием и менеджером', q.data?.ok === false && String(q.data.error).includes('ИНН 7812345678 уже есть в CRM: «ООО «ФудМаркет»» — менеджер ')
+      && String(q.data.error).endsWith('Второй лид с этим ИНН создать нельзя'), JSON.stringify(q.data));
+    check('…ИНН в базе прежний', (await db.query('select inn from "Lead" where id=$1', [l.id])).rows[0]?.inn === '7701234568');
     q = await action('updateLead', [{ id: l.id, email: 'не почта' }], P);
     check('некорректный e-mail — ошибка', q.data?.ok === false && String(q.data.error).includes('e-mail'), JSON.stringify(q.data));
     q = await action('updateLead', [{ id: l.id, email: ' Boss@TransLogistic.RU ' }], P);
@@ -1207,6 +1209,64 @@ console.log('\n▶ Страница лида');
     await action('updateLead', [{ id: l.id, inn: '7701234567', email: 'info@translogistic.ru', edoOperator: 'kontur', accountant: 'Смирнова О. П.' }], P);
     const pb = await page('/leads/' + l.id, MGR1p);
     check('подсказки «Бухгалтер» — из лидов менеджера', /<datalist id="lead-accountant-list"><option value="Смирнова О. П."/.test(pb.html) && !pb.html.includes('Козлова Е. В.'));
+  }
+
+  console.log('\n▶ Пересечения карточек (0.19.0)');
+  {
+    const P = { cookie: MGR1p, path: '/leads/' + l.id };
+    const food = (await db.query(`select l.id, l.phone, u.name as mgr, u.id as "mgrId", s.name as stage from "Lead" l join "User" u on u.id=l."assignedManagerId" join "Stage" s on s.id=l."stageId" where l.inn='7812345678'`)).rows;
+    const me = (await db.query(`select l.phone, l."contactName", u.name as mgr, u.id as "mgrId" from "Lead" l join "User" u on u.id=l."assignedManagerId" where l.id=$1`, [l.id])).rows[0];
+    check('в сиде ИНН ФудМаркета один, ТрансЛогистик — у manager1', food.length === 1 && me?.mgr && me.phone, JSON.stringify({ food, me }));
+    const f = food[0];
+    let q = await action('updateLead', [{ id: l.id, inn: '7812345678' }], { cookie: ADMIN, path: '/leads/' + l.id });
+    check('дубль ИНН нельзя и Admin', q.data?.ok === false && String(q.data.error).includes('«ООО «ФудМаркет»»'), JSON.stringify(q.data));
+    q = await action('updateLead', [{ id: l.id, inn: '7701234567', contactName: 'Пересечение' }], P);
+    check('свой ИНН (без изменения) и другие поля сохраняются', q.data?.ok === true && q.data.lead.inn === '7701234567' && q.data.lead.contactName === 'Пересечение', JSON.stringify(q.data));
+    q = await action('createLead', [{ company: 'ООО «Дубль»', phone: '+7 900 000-11-22', inn: ' 7701 234 567 ' }], { cookie: MGR1p });
+    check('создать лида с занятым ИНН нельзя (свой лид)', q.data?.ok === false && String(q.data.error).includes('«ООО «ТрансЛогистик»»'), JSON.stringify(q.data));
+    q = await action('createLead', [{ company: 'ООО «Дубль»', phone: '+7 900 000-11-22', inn: '7812345678', assignedManagerId: me.mgrId }], { cookie: ADMIN });
+    check('создать лида с занятым ИНН нельзя и Admin', q.data?.ok === false && String(q.data.error).includes('«ООО «ФудМаркет»»'), JSON.stringify(q.data));
+    check('…лид «ООО «Дубль»» не создан', (await db.query(`select count(*)::int as n from "Lead" where company='ООО «Дубль»'`)).rows[0].n === 0);
+
+    const ov = async (input, exceptId, cookie = MGR1p) => (await action('checkLeadOverlap', [input, exceptId ?? null], { cookie, path: '/leads' })).data;
+    let o = await ov({ inn: '7812345678' });
+    const fo = o?.overlaps?.[0];
+    check('проверка ИНН: компания, менеджер, этап (как в «Клиентах»)', o?.ok === true && o.overlaps.length === 1 && fo.field === 'inn' && fo.leadId === f.id && fo.company === 'ООО «ФудМаркет»'
+      && fo.managerName === f.mgr && fo.stageName === f.stage && fo.own === (f.mgrId === me.mgrId), JSON.stringify(o));
+    check('…лишнего не отдаёт (ни телефона, ни e-mail)', fo && Object.keys(fo).sort().join(',') === 'canOpen,company,field,lastOrderAt,leadId,managerName,own,stageName', JSON.stringify(fo));
+    o = await ov({ inn: '7701234567' });
+    check('свой лид: own и «Открыть»', o?.overlaps?.length === 1 && o.overlaps[0].own === true && o.overlaps[0].canOpen === true && o.overlaps[0].leadId === l.id, JSON.stringify(o));
+    o = await ov({ inn: '7701234567' }, null, MGR2p);
+    check('чужой лид: менеджер виден, открыть нельзя', o?.overlaps?.length === 1 && o.overlaps[0].own === false && o.overlaps[0].canOpen === false && o.overlaps[0].managerName === me.mgr, JSON.stringify(o));
+    o = await ov({ inn: '7701234567' }, null, ADMIN);
+    check('Admin может открыть любой', o?.overlaps?.[0]?.canOpen === true && o.overlaps[0].own === false, JSON.stringify(o));
+    o = await ov({ inn: '7701234567' }, l.id);
+    check('на странице лида сам лид не считается', o?.ok === true && o.overlaps.length === 0, JSON.stringify(o));
+    o = await ov({ inn: '77012' });
+    check('неполный ИНН не проверяется', o?.ok === true && o.overlaps.length === 0, JSON.stringify(o));
+    const last10 = me.phone.replace(/\D/g, '').slice(-10);
+    o = await ov({ phone: `8 (${last10.slice(0, 3)}) ${last10.slice(3)}` });
+    check('телефон — по последним 10 цифрам (8… = +7…)', o?.overlaps?.some((x) => x.field === 'phone' && x.leadId === l.id), JSON.stringify(o));
+    o = await ov({ email: ' INFO@TransLogistic.RU ' });
+    check('e-mail — без регистра', o?.overlaps?.length === 1 && o.overlaps[0].field === 'email' && o.overlaps[0].leadId === l.id, JSON.stringify(o));
+    o = await ov({ inn: '7812345678', phone: f.phone, email: 'zakaz@foodmarket.ru' });
+    check('три совпадения — три строки', ['inn', 'phone', 'email'].every((k) => o?.overlaps?.some((x) => x.field === k && x.leadId === f.id)), JSON.stringify(o));
+    o = (await action('checkLeadOverlap', [{ inn: '7812345678' }, null], { path: '/leads' })).data;
+    check('без входа — ничего', !o?.ok && !o?.overlaps, JSON.stringify(o));
+
+    q = await action('createLead', [{ company: 'ООО «Тот же номер»', phone: me.phone, email: 'INFO@translogistic.ru' }], { cookie: MGR2p });
+    check('телефон и e-mail совпали — только предупреждение, лид создан', q.data?.ok === true && q.data.lead.email === 'info@translogistic.ru', JSON.stringify(q.data));
+    const twin = q.data?.lead?.id;
+    if (twin) {
+      // Дубли ИНН, заведённые до 0.19.0, правке других полей не мешают.
+      await db.query(`update "Lead" set inn='7812345678' where id=$1`, [twin]);
+      q = await action('updateLead', [{ id: twin, contactName: 'Старый дубль', inn: '7812345678' }], { cookie: MGR2p, path: '/leads/' + twin });
+      check('старый дубль ИНН: остальные поля сохраняются', q.data?.ok === true && q.data.lead.contactName === 'Старый дубль', JSON.stringify(q.data));
+      q = await action('updateLead', [{ id: twin, inn: '7701234567' }], { cookie: MGR2p, path: '/leads/' + twin });
+      check('…а сменить на другой занятый ИНН нельзя', q.data?.ok === false && String(q.data.error).includes('«ООО «ТрансЛогистик»»'), JSON.stringify(q.data));
+      await action('deleteLead', [twin], { cookie: ADMIN });
+    }
+    await action('updateLead', [{ id: l.id, contactName: me.contactName ?? null }], P);
   }
 
   console.log('\n▶ Раскладка страницы лида (0.12.1)');
