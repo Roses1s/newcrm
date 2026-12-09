@@ -24,7 +24,7 @@ import { ProfileMenu } from "@/components/profile-menu";
 import { PlanWidget } from "@/components/plan/plan-progress";
 import type { Role, SessionUser, SidebarPlan } from "@/lib/types";
 
-const APP_VERSION = "0.19.11";
+const APP_VERSION = "0.19.12";
 
 type NavItem = {
   href: string;
@@ -78,81 +78,109 @@ function NavLinks({
   badges?: NavBadges;
 }) {
   const pathname = usePathname();
+  // Подсказка свёрнутого меню (0.19.12): одна на всё меню, position: fixed —
+  // рисуется поверх страницы. Раньше она была внутри прокручиваемого списка:
+  // список её обрезал, а браузер вместо подсказки показывал полосу прокрутки вбок.
+  const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!collapsed) setTip(null);
+  }, [collapsed]);
+  const showTip = (el: HTMLElement, text: string) => {
+    const r = el.getBoundingClientRect();
+    setTip({ text, top: r.top + r.height / 2, left: r.right });
+  };
+  const hideTip = () => setTip(null);
 
   return (
-    <nav className="flex-1 overflow-y-auto">
-      {NAV.map((group) => {
-        const items = group.items.filter((item) => !item.adminOnly || role === "ADMIN");
-        if (items.length === 0) return null;
-        return (
-          <div key={group.label} className="mb-2">
-            {collapsed ? (
-              <div className="mx-auto my-2.5 h-px w-6 bg-border" aria-hidden />
-            ) : (
-              <div className="px-3 pb-1.5 pt-3 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-3">
-                {group.label}
+    <>
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden" onScroll={hideTip}>
+        {NAV.map((group) => {
+          const items = group.items.filter((item) => !item.adminOnly || role === "ADMIN");
+          if (items.length === 0) return null;
+          return (
+            <div key={group.label} className="mb-2">
+              {collapsed ? (
+                <div className="mx-auto my-2.5 h-px w-6 bg-border" aria-hidden />
+              ) : (
+                <div className="px-3 pb-1.5 pt-3 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                  {group.label}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {items.map((item) => {
+                  const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                  const Icon = item.icon;
+                  const badge = badges[item.href as keyof NavBadges] ?? 0;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => {
+                        hideTip();
+                        onNavigate?.();
+                      }}
+                      onMouseEnter={collapsed ? (e) => showTip(e.currentTarget, tipText(item.label, badge)) : undefined}
+                      onMouseLeave={collapsed ? hideTip : undefined}
+                      onFocus={collapsed ? (e) => showTip(e.currentTarget, tipText(item.label, badge)) : undefined}
+                      onBlur={collapsed ? hideTip : undefined}
+                      aria-label={collapsed ? item.label : undefined}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "group relative flex h-10 items-center gap-3 rounded-[0.625rem] text-[0.8125rem] transition-colors",
+                        collapsed ? "justify-center px-0" : "px-3",
+                        active
+                          ? "bg-primary-soft font-semibold text-primary-ink"
+                          : "font-medium text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                      )}
+                    >
+                      <Icon
+                        className={cn("h-[1.125rem] w-[1.125rem] shrink-0", active ? "text-primary" : "text-ink-3 group-hover:text-foreground")}
+                        strokeWidth={1.9}
+                      />
+                      {!collapsed && item.label}
+                      {badge > 0 &&
+                        (collapsed ? (
+                          <span
+                            data-nav-badge={item.href}
+                            title={badgeTitle(badge)}
+                            className="absolute right-1.5 top-1 min-w-[1.0625rem] rounded-full bg-destructive px-1 text-center font-mono text-[0.625rem] font-semibold leading-[1.0625rem] text-destructive-foreground"
+                          >
+                            {badge > 99 ? "99+" : badge}
+                          </span>
+                        ) : (
+                          <span
+                            data-nav-badge={item.href}
+                            title={badgeTitle(badge)}
+                            className="ml-auto min-w-[1.375rem] rounded-full bg-destructive px-1.5 text-center font-mono text-[0.6875rem] font-semibold leading-5 text-destructive-foreground"
+                          >
+                            {badge > 99 ? "99+" : badge}
+                          </span>
+                        ))}
+                    </Link>
+                  );
+                })}
               </div>
-            )}
-            <div className="space-y-0.5">
-              {items.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
-                const Icon = item.icon;
-                const badge = badges[item.href as keyof NavBadges] ?? 0;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-label={collapsed ? item.label : undefined}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "group relative flex h-10 items-center gap-3 rounded-[0.625rem] text-[0.8125rem] transition-colors",
-                      collapsed ? "justify-center px-0" : "px-3",
-                      active
-                        ? "bg-primary-soft font-semibold text-primary-ink"
-                        : "font-medium text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-                    )}
-                  >
-                    <Icon
-                      className={cn("h-[1.125rem] w-[1.125rem] shrink-0", active ? "text-primary" : "text-ink-3 group-hover:text-foreground")}
-                      strokeWidth={1.9}
-                    />
-                    {collapsed ? (
-                      // Подсказка при наведении на иконку.
-                      <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md group-hover:block group-focus-visible:block">
-                        {item.label}
-                        {badge > 0 && ` · ${badge}`}
-                      </span>
-                    ) : (
-                      item.label
-                    )}
-                    {badge > 0 &&
-                      (collapsed ? (
-                        <span
-                          data-nav-badge={item.href}
-                          title={badgeTitle(badge)}
-                          className="absolute right-1.5 top-1 min-w-[1.0625rem] rounded-full bg-destructive px-1 text-center font-mono text-[0.625rem] font-semibold leading-[1.0625rem] text-destructive-foreground"
-                        >
-                          {badge > 99 ? "99+" : badge}
-                        </span>
-                      ) : (
-                        <span
-                          data-nav-badge={item.href}
-                          title={badgeTitle(badge)}
-                          className="ml-auto min-w-[1.375rem] rounded-full bg-destructive px-1.5 text-center font-mono text-[0.6875rem] font-semibold leading-5 text-destructive-foreground"
-                        >
-                          {badge > 99 ? "99+" : badge}
-                        </span>
-                      ))}
-                  </Link>
-                );
-              })}
             </div>
-          </div>
-        );
-      })}
-    </nav>
+          );
+        })}
+      </nav>
+      {collapsed && tip && (
+        <span
+          role="tooltip"
+          data-nav-tip
+          className="pointer-events-none fixed z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md"
+          style={{ top: tip.top, left: tip.left }}
+        >
+          {tip.text}
+        </span>
+      )}
+    </>
   );
+}
+
+/** Текст подсказки свёрнутого меню: «Звонки · 4» при просроченных звонках. */
+function tipText(label: string, badge: number): string {
+  return badge > 0 ? `${label} · ${badge}` : label;
 }
 
 function Brand({ collapsed = false }: { collapsed?: boolean }) {
