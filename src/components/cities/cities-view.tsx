@@ -44,8 +44,9 @@ type DialogState =
   | null;
 
 /**
- * Экран «Города» (0.18.1), для всех: вкладки «Не из справочника» (написания
- * из заявок без города справочника), «В заявках» и «Весь справочник».
+ * Экран «Города» (0.18.1), для всех: вкладки «В заявках» (по умолчанию с
+ * 0.19.3), «Не из справочника» (написания из заявок без города справочника)
+ * и «Весь справочник».
  * Поиск в шапке фильтрует строки. Клик по строке — номера заявок.
  */
 export function CitiesView({
@@ -87,8 +88,8 @@ export function CitiesView({
   }
 
   const tabs: { value: CitiesTab; label: string; count: number }[] = [
-    { value: "manual", label: "Не из справочника", count: spellings.length },
     { value: "used", label: "В заявках", count: used.length },
+    { value: "manual", label: "Не из справочника", count: spellings.length },
     { value: "all", label: "Весь справочник", count: cities.length },
   ];
 
@@ -108,7 +109,7 @@ export function CitiesView({
             {tabs.map((t) => (
               <Link
                 key={t.value}
-                href={t.value === "manual" ? "/cities" : `/cities?view=${t.value}`}
+                href={t.value === "used" ? "/cities" : `/cities?view=${t.value}`}
                 aria-current={t.value === tab ? "page" : undefined}
                 data-cities-tab={t.value}
                 className={cn(

@@ -2456,11 +2456,19 @@ console.log('\n▶ 0.18.1: экран «Города»');
   const C = (name, ...args) => action(name, args, { cookie: B.cookie, path: '/cities' });
   const stopOf = async (orderId, kind = 'LOADING') => (await db.query(`select s.id, s.city, s."cityId" from "OrderStop" s where s."orderId"=$1 and kind=$2 order by position limit 1`, [orderId, kind])).rows[0];
 
-  // Экран.
-  let p = await page('/cities', B.cookie);
+  // Экран. По умолчанию (0.19.3) — «В заявках»; «Не из справочника» — ?view=manual.
+  const p0 = await page('/cities', B.cookie);
+  const html0 = p0.html.replace(/<script[\s\S]*?<\/script>/g, '');
+  const tabOrder = [...html0.matchAll(/data-cities-tab="(\w+)"/g)].map((m) => m[1]).join(',');
+  check('0.19.3: вкладки по порядку «В заявках» → «Не из справочника» → «Весь справочник»', tabOrder === 'used,manual,all', tabOrder);
+  check('0.19.3: /cities открывает «В заявках»', p0.status === 200 && html0.includes('data-cities="used"')
+    && /data-cities-tab="used"[^>]*aria-current="page"|aria-current="page"[^>]*data-cities-tab="used"/.test(html0)
+    && /data-cities-tab="used"[^>]*href="\/cities"/.test(html0) && /data-cities-tab="manual"[^>]*href="\/cities\?view=manual"/.test(html0), html0.slice(html0.indexOf('data-cities-tabs'), html0.indexOf('data-cities-tabs') + 900));
+  check('0.19.3: старый адрес ?view=used — тоже «В заявках»', (await page('/cities?view=used', B.cookie)).html.includes('data-cities="used"'));
+  let p = await page('/cities?view=manual', B.cookie);
   const html = p.html.replace(/<script[\s\S]*?<\/script>/g, '');
   const sp = (key) => { const i = html.indexOf(`data-spelling="${key}"`); return i < 0 ? '' : html.slice(i, html.indexOf('</tr>', i)); };
-  check('/cities у менеджера: вкладка «Не из справочника» по умолчанию', p.status === 200 && html.includes('data-cities="manual"')
+  check('/cities?view=manual у менеджера: вкладка «Не из справочника»', p.status === 200 && html.includes('data-cities="manual"')
     && /data-cities-tab="manual"[^>]*aria-current="page"|aria-current="page"[^>]*data-cities-tab="manual"/.test(html), p.status);
   check('«Питер» и «г. питер» — одна строка, 3 заявки (и чужие), «также: питер»', /data-s-count[^>]*>3</.test(sp('питер')) && sp('питер').includes('>Питер<') && sp('питер').includes('также: <!-- -->питер'), sp('питер').slice(0, 500));
   check('кнопки «Объединить» и «В справочник»', sp('питер').includes('data-s-merge') && sp('питер').includes('data-s-add'));
@@ -2485,7 +2493,7 @@ console.log('\n▶ 0.18.1: экран «Города»');
   check('в подсказках у Санкт-Петербурга — «Питер»', JSON.stringify(r.data?.cities?.find((c) => c.id === SPB)?.aliases) === '["Питер"]');
   p = await page('/cities?view=used', B.cookie);
   check('«В заявках»: у Санкт-Петербурга написание «Питер» с «×»', p.html.includes(`data-alias="${alias.id}"`) && p.html.includes('Забыть написание «Питер»'));
-  check('«Не из справочника»: «питер» больше нет', !(await page('/cities', B.cookie)).html.includes('data-spelling="питер"'));
+  check('«Не из справочника»: «питер» больше нет', !(await page('/cities?view=manual', B.cookie)).html.includes('data-spelling="питер"'));
 
   // Своё место из написания.
   r = await C('createCity', { name: 'г. Шушары', region: 'Ленинградская обл' }, 'шушары');
