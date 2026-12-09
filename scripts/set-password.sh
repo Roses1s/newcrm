@@ -51,7 +51,7 @@ const bcrypt = require("bcryptjs");
 const prisma = new PrismaClient();
 (async () => {
   const email = process.env.TARGET_EMAIL.trim().toLowerCase();
-  const passwordHash = await bcrypt.hash(process.env.NEW_PASSWORD, 10);
+  const passwordHash = await bcrypt.hash(process.env.NEW_PASSWORD, 12);
   const r = await prisma.user.updateMany({ where: { email }, data: { passwordHash, sessionVersion: { increment: 1 } } });
   if (r.count === 0) { console.error("Пользователь не найден: " + email); process.exit(2); }
   console.log("✅ Пароль обновлён для " + email);

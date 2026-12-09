@@ -1,6 +1,6 @@
 {
   "name": "crmdetroid",
-  "version": "0.19.4",
+  "version": "0.19.5",
   "private": true,
   "description": "CRM для логистической компании «Детроид»",
   "scripts": {
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^20.14.10",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.19",

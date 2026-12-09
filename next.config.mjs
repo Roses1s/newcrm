@@ -13,6 +13,32 @@ const securityHeaders = [
   },
 ];
 
+/**
+ * Content-Security-Policy (0.19.5) — пока в режиме «только сообщать»
+ * (Report-Only): браузер ничего не блокирует, а нарушения присылает на
+ * /api/csp-report (строки «CSP:» в логах приложения). Когда нарушений нет —
+ * переименовать заголовок в «Content-Security-Policy».
+ * 'unsafe-inline' у скриптов нужен Next.js (встроенные скрипты гидратации
+ * без nonce), у стилей — Radix/inline style. 'unsafe-eval' — только в
+ * разработке (горячая перезагрузка).
+ */
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  // Просмотрщик PDF — фрейм со своим файлом (/api/attachments/…).
+  "frame-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+  "report-uri /api/csp-report",
+].join("; ");
+securityHeaders.push({ key: "Content-Security-Policy-Report-Only", value: csp });
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,

@@ -10,6 +10,18 @@ import { getSidebarPlan } from "@/lib/plan-data";
 import { BoardSearchProvider } from "@/components/board-search";
 import type { ManagerOption, SidebarPlan } from "@/lib/types";
 
+/**
+ * Второстепенные данные меню (поиск менеджеров, счётчик звонков, план):
+ * их сбой не должен ронять всю CRM (0.19.5) — пишем в лог и показываем
+ * меню без них.
+ */
+function soft<T>(label: string, promise: Promise<T>, fallback: T): Promise<T> {
+  return promise.catch((e) => {
+    console.error(`Меню: не удалось загрузить «${label}»:`, e);
+    return fallback;
+  });
+}
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -23,18 +35,18 @@ export default async function DashboardLayout({
   const sidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value !== "open";
 
   // Админ может открыть доску менеджера, набрав его имя в поиске.
-  const [managers, dueCalls, plan]: [ManagerOption[], number, SidebarPlan] = await Promise.all([
+  const [managers, dueCalls, plan]: [ManagerOption[], number, SidebarPlan | null] = await Promise.all([
     user.role === "ADMIN"
-      ? prisma.user.findMany({
+      ? soft<ManagerOption[]>("менеджеры", prisma.user.findMany({
           where: { role: "MANAGER" },
           select: { id: true, name: true, isActive: true },
           orderBy: [{ isActive: "desc" }, { name: "asc" }],
-        })
+        }), [])
       : Promise.resolve([]),
     // Счётчик у «Звонков» (0.17.0): на сегодня и просроченные.
-    countDueCalls(user),
+    soft("звонки", countDueCalls(user), 0),
     // План по марже на текущий месяц (0.19.2).
-    getSidebarPlan(user),
+    soft<SidebarPlan | null>("план", getSidebarPlan(user), null),
   ]);
 
   return (

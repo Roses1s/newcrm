@@ -6,12 +6,15 @@ import { prisma } from "@/lib/db";
 import {
   createSessionCookie,
   clearSessionCookie,
+  hashPassword,
+  needsRehash,
   revokeCurrentSession,
   verifyDummyPassword,
   verifyPassword,
 } from "@/lib/auth";
 import {
   LOGIN_MAX_PER_ACCOUNT,
+  LOGIN_MAX_PER_EMAIL,
   LOGIN_MAX_PER_IP,
   LOGIN_WINDOW_MS,
   blockedFor,
@@ -48,9 +51,12 @@ export async function login(
   const ip = await clientIp();
   const ipKey = `ip:${ip}`;
   const accountKey = `acc:${ip}|${email}`;
+  // Один email со всех IP (0.19.5): подбор с множества адресов.
+  const emailKey = `email:${email}`;
   const wait = Math.max(
     blockedFor(ipKey, LOGIN_MAX_PER_IP),
     blockedFor(accountKey, LOGIN_MAX_PER_ACCOUNT),
+    blockedFor(emailKey, LOGIN_MAX_PER_EMAIL),
   );
   if (wait > 0) {
     return {
@@ -67,6 +73,7 @@ export async function login(
   if (!user || !ok) {
     registerFailure(ipKey, LOGIN_WINDOW_MS);
     registerFailure(accountKey, LOGIN_WINDOW_MS);
+    registerFailure(emailKey, LOGIN_WINDOW_MS);
     return { error: "Неверный email или пароль" };
   }
   if (!user.isActive) {
@@ -74,6 +81,16 @@ export async function login(
   }
 
   resetFailures(accountKey);
+  resetFailures(emailKey);
+  // Хэш старой стоимости (до 0.19.5) — пересчитываем, пока пароль известен.
+  // Сбой не мешает войти.
+  if (needsRehash(user.passwordHash)) {
+    try {
+      await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(password) } });
+    } catch (e) {
+      console.error("Не удалось обновить хэш пароля:", e);
+    }
+  }
   await createSessionCookie({ userId: user.id, sv: user.sessionVersion });
 
   redirect("/leads");

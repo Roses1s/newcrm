@@ -9,8 +9,23 @@ import type { Role, SessionUser } from "@/lib/types";
 const SESSION_COOKIE = "session";
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 дней
 
+/**
+ * Стоимость bcrypt (0.19.5: 10 → 12, ~4× дороже подбор по украденной базе).
+ * Старые хэши (10) работают и пересчитываются при входе — см. needsRehash.
+ */
+export const BCRYPT_COST = 12;
+
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 10);
+  return bcrypt.hash(password, BCRYPT_COST);
+}
+
+/** Хэш сделан с меньшей стоимостью, чем сейчас нужна, — пересчитать при входе. */
+export function needsRehash(hash: string): boolean {
+  try {
+    return bcrypt.getRounds(hash) < BCRYPT_COST;
+  } catch {
+    return false;
+  }
 }
 
 export async function verifyPassword(
@@ -20,8 +35,11 @@ export async function verifyPassword(
   return bcrypt.compare(password, hash);
 }
 
-/** Хэш-пустышка: проверка для несуществующего email занимает столько же времени. */
-const DUMMY_HASH = "$2a$10$JJ6SSa3GmKDi2s1TxzzG/.EfNzOmsJHp0NsdsiwDAWPPso2.XHkP.";
+/**
+ * Хэш-пустышка: проверка для несуществующего email занимает столько же
+ * времени. Стоимость — как у BCRYPT_COST (12).
+ */
+const DUMMY_HASH = "$2a$12$dOJHljs346lzxcpKkTH5SeegQoIoYasTUFfvNF7zs7s1n6u.uTCIC";
 
 /** Сравнение с хэшем-пустышкой (вход с несуществующим email). Всегда false. */
 export async function verifyDummyPassword(password: string): Promise<false> {

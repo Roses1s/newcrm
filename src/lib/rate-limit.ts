@@ -16,6 +16,13 @@ export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 export const LOGIN_MAX_PER_ACCOUNT = 5;
 /** Неудачных попыток с одного IP за окно (любые email). */
 export const LOGIN_MAX_PER_IP = 20;
+/**
+ * Неудачных попыток для одного email со ВСЕХ IP за окно (0.19.5) — против
+ * подбора с множества адресов. Порог выше, чем у пары «IP + email», чтобы
+ * чужие ошибки не закрывали вход владельцу слишком легко; успешный вход
+ * счётчик сбрасывает.
+ */
+export const LOGIN_MAX_PER_EMAIL = 30;
 
 function sweep(now: number) {
   if (buckets.size < 5000) return;

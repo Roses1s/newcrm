@@ -19,9 +19,10 @@ async function main() {
   console.log("🌱 Запуск seed-скрипта CRM «Детроид»...");
 
   // --- Пользователи ---
-  const adminPassword = await bcrypt.hash("admin123", 10);
-  const manager1Password = await bcrypt.hash("manager123", 10);
-  const manager2Password = await bcrypt.hash("manager123", 10);
+  // Стоимость — как BCRYPT_COST в src/lib/auth.ts (12).
+  const adminPassword = await bcrypt.hash("admin123", 12);
+  const manager1Password = await bcrypt.hash("manager123", 12);
+  const manager2Password = await bcrypt.hash("manager123", 12);
 
   await prisma.user.upsert({
     where: { email: "admin@detroid.ru" },

@@ -6,6 +6,8 @@ const SESSION_COOKIE = "session";
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // Отчёты CSP (0.19.5) браузер шлёт без cookie — пускаем без входа.
+  if (pathname === "/api/csp-report") return NextResponse.next();
   const token = req.cookies.get(SESSION_COOKIE)?.value;
 
   let isAuthed = false;
