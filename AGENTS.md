@@ -82,7 +82,8 @@
 2. `npm run test:unit` и `npm run lint` (ESLint, 0 предупреждений).
 3. Автотест на стенде (`docs/DEV-SANDBOX.md`): `bash scripts/sandbox/smoke.sh`.
    Он должен дать `Итого: N ✅ 0 ❌`. Новое поведение покрывайте новыми
-   проверками в `tests/e2e/smoke.mjs`.
+   проверками в частях `tests/e2e/smoke/NN-*.mjs` (запуск — `tests/e2e/smoke.mjs`,
+   помощники — `tests/e2e/lib.mjs`; README, раздел 10).
 4. Если менялся код, версия поднята в трёх файлах: `src/components/sidebar.tsx` (`APP_VERSION`),
    `package.json`, `package-lock.json` (два места).
 5. Обновлены `README.md`, `docs/CHANGELOG.md` и `docs/STATUS.md`;
@@ -109,7 +110,7 @@
 |---|---|
 | Новый чат Arena создаёт ветку от `main`, а в `main` только «Initial commit» | Подтянуть код из прежней рабочей ветки через `merge --ff-only` (см. `docs/MASTER_PROMPT.md`). На сервере переключить клон на новую ветку |
 | `git fetch origin` в песочнице не видит другие ветки | Указывать refspec явно: `git fetch origin <ветка>:refs/remotes/origin/<ветка>` |
-| Новое поле заявки (`Order`) | Добавить его в `copyOrder` (`src/actions/orders.ts`) и в список `pick` в `tests/e2e/smoke.mjs` |
+| Новое поле заявки (`Order`) | Добавить его в `copyOrder` (`src/actions/orders.ts`) и в список `pick` в `tests/e2e/smoke/02-orders-clients.mjs` |
 | Деньги | Только `src/lib/order-money.ts`: точные дроби, одно округление в конце. Итоги считаются «по месяцам», как в реестре заказчика. Эталон — 251 704,93 (unit-тест `monthly-stats`) |
 | Изменение схемы БД | С 0.19.8 — миграции Prisma: после правки `prisma/schema.prisma` создать миграцию `bash scripts/sandbox/new-migration.sh <имя>` и ПРОСМОТРЕТЬ SQL (переименование = DROP+ADD → переписать на `RENAME COLUMN`; перенос данных — в тот же файл). При старте контейнера — `migrate deploy` (`prisma/migrate-db.ts`). Применённые миграции, `0_init` и `prisma/baseline.prisma` не менять. В `prepare-db.ts` больше ничего не добавлять |
 | Стенд не проверяет migrate deploy и переход старой БД | Стенд выполняет SQL миграций напрямую. «Миграции = схема» и переход старой базы проверяет GitHub Actions — после push дождаться зелёной проверки |

@@ -5,7 +5,10 @@
 set -e
 source "$(dirname "$0")/env.sh"
 [ "$1" = "--no-reset" ] || bash "$SB_SCRIPTS/reset-db.sh"
-cp "$REPO/tests/e2e/smoke.mjs" "$CRM_SANDBOX/app/tests/e2e/smoke.mjs"
+# Тест — из репозитория (0.19.9: smoke.mjs + lib.mjs + части в smoke/).
+E2E="$CRM_SANDBOX/app/tests/e2e"
+cp "$REPO"/tests/e2e/*.mjs "$E2E/"
+rm -rf "$E2E/smoke" && cp -r "$REPO/tests/e2e/smoke" "$E2E/smoke"
 cd "$CRM_SANDBOX/app/tests/e2e"
 set +e
 E2E_BASE_URL="http://127.0.0.1:$CRM_APP_PORT" DATABASE_URL="$DB_URL" \

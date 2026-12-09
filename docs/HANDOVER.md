@@ -18,7 +18,7 @@
 
 ---
 
-Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.8)
+Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.9)
 Задача: код-ревью проекта (отчёт был в чате) → заказчик: «Начинаем делать все
 по порядку». План действий из отчёта — 3 этапа, каждый — отдельная версия и
 выкатка (после «работает» — следующий этап):
@@ -42,7 +42,7 @@
      OrderWithRelations = Prisma.*GetPayload (`satisfies Prisma.*Include`),
      FieldChange — type (подходит для InputJsonValue). Остались только
      обоснованные `as unknown as` в src/lib/db.ts (globalThis, Proxy).
-   - 0.19.8 — СДЕЛАНО: prisma/migrations/0_init (+ migration_lock.toml),
+   - 0.19.8 — ВЫКАЧЕНО (на сервере «0_init marked as applied», «No pending migrations»): prisma/migrations/0_init (+ migration_lock.toml),
      prisma/baseline.prisma (снимок схемы 0_init — не менять),
      prisma/migrate-db.ts (Dockerfile CMD: migrate-db.ts && npm run start):
      есть _prisma_migrations → deploy; пусто → deploy; старая база →
@@ -52,9 +52,15 @@
      переход, данные на месте, повторный запуск; drift → стоп; пустая база)
      и в check — «миграции = схема» с shadow DB. Стенд: reset-db применяет SQL
      миграций; scripts/sandbox/new-migration.sh. Автотест 918.
-   - 0.19.9 — разбить order-page.tsx (шапка/статус, данные, маршрут, деньги,
-     перевозчик, файлы, чаттер) и smoke.mjs (по разделам + общие помощники);
-     число проверок то же.
+   - 0.19.9 — СДЕЛАНО: src/components/orders/order-page/ (index.ts —
+     реэкспорт; header, info-cards, route, carrier, items, pills, fields;
+     чаттер и файлы и раньше были в LeadChatter); tests/e2e/lib.mjs +
+     smoke/01…18 (разбивка скриптом по анализу областей видимости: общие
+     переменные — только ADMIN/MGR2/MGR3/adminId/m1–m3 из части 01; p, r —
+     свои в каждой части). Проверок 918, как было.
+   ЭТАП 3 ЗАКРЫТ. Дальше — пункты 🟢 из отчёта (1.2 сервисный слой, 1.3
+   InputError/cleanName → src/lib/input.ts, 2.3 orderDate @map, 3.4, 3.5,
+   4.5 memo(LeadCard), 5.2 audit(), 6.3) — заказчику сначала план.
    Дополнительно из отчёта (мелкое): deleteFeedItem → `orderId: scope`;
    выход GET — проверка Sec-Fetch-Site; копия тома uploads в deploy.sh;
    chown только чужих файлов в docker-entrypoint.sh; журнал audit() удалений.
