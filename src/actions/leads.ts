@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
 import {
   LEAD_SNAPSHOT_SELECT,
   diffLeads,
@@ -453,7 +453,7 @@ export async function createLead(
   });
 
   revalidateLead();
-  return { ok: true, lead: toLeadDTO(created as unknown as LeadWithRelations) };
+  return { ok: true, lead: toLeadDTO(created) };
 }
 
 /**
@@ -567,7 +567,7 @@ export async function updateLead(
   });
 
   revalidateLead(existing.id);
-  return { ok: true, lead: toLeadDTO(updated as unknown as LeadWithRelations) };
+  return { ok: true, lead: toLeadDTO(updated) };
 }
 
 /**

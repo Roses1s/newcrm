@@ -2,12 +2,12 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
-import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
 import { APP_TIME_ZONE } from "@/lib/utils";
 import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, monthQueryRange, type OrderForTotals } from "@/lib/order-money";
 import { buildManagerStats, buildMonthlyStats, sortPeriods, type ManagerStat, type ManagerTotals, type MonthStat } from "@/lib/monthly-stats";
-import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, TagDTO, VatRate } from "@/lib/types";
+import type { ClientRow, LeadOption, OrderDTO, OrderStatus, VatRate } from "@/lib/types";
 
 /**
  * Чьи данные показывать: Manager — всегда только свои;
@@ -25,14 +25,14 @@ export async function getOrders(
   managerId: string | null,
   leadId?: string,
 ): Promise<OrderDTO[]> {
-  const raw = (await prisma.order.findMany({
+  const raw = await prisma.order.findMany({
     where: {
       ...(leadId ? { leadId } : {}),
       ...(managerId ? { lead: { assignedManagerId: managerId } } : {}),
     },
     include: ORDER_INCLUDE,
     orderBy: { number: "desc" },
-  })) as unknown as OrderWithRelations[];
+  });
   return raw.map(toOrderDTO);
 }
 
@@ -144,16 +144,6 @@ export async function getLeadOptions(managerId: string | null): Promise<LeadOpti
   );
 }
 
-type ClientOrderRow = {
-  status: string;
-  /** DECIMAL из БД (Prisma.Decimal). */
-  clientRate: { toString(): string } | number | null;
-  carrierRate: { toString(): string } | number | null;
-  clientVat: string;
-  carrierVat: string;
-  createdAt: Date;
-};
-
 /**
  * Клиенты — все лиды CRM (с заявками и без).
  * Manager видит в списке и чужих клиентов, но только название, этап и
@@ -167,7 +157,7 @@ export async function getClients(
   managerId: string | null,
 ): Promise<ClientRow[]> {
   const isAdmin = viewer.role === "ADMIN";
-  const leads = (await prisma.lead.findMany({
+  const leads = await prisma.lead.findMany({
     where: isAdmin && managerId ? { assignedManagerId: managerId } : {},
     select: {
       id: true,
@@ -190,21 +180,7 @@ export async function getClients(
       },
     },
     orderBy: { company: "asc" },
-  })) as unknown as {
-    id: string;
-    company: string;
-    logoKey: string | null;
-    contactName: string | null;
-    phone: string;
-    inn: string | null;
-    refusalReason: string | null;
-    refusedAt: Date | null;
-    stage: LeadStageInfo | null;
-    tags: { tag: TagDTO }[];
-    assignedManagerId: string | null;
-    assignedManager: { id: string; name: string } | null;
-    orders: ClientOrderRow[];
-  }[];
+  });
 
   return leads.map((l): ClientRow => {
     const full = isAdmin || (l.assignedManagerId !== null && l.assignedManagerId === viewer.userId);

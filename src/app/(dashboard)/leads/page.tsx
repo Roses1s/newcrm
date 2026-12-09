@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
 import { KanbanBoard } from "@/components/kanban/kanban-board";
 import { TransferNotice } from "@/components/kanban/transfer-notice";
 import { getStagesByManager, mergeStageColumns, stagesToColumns } from "@/lib/stages";
@@ -29,11 +29,11 @@ export default async function LeadsPage({
       ? { assignedManagerId: filterManagerId }
       : { assignedManagerId: { not: null } };
 
-  const raw = (await prisma.lead.findMany({
+  const raw = await prisma.lead.findMany({
     where,
     include: LEAD_INCLUDE,
     orderBy: [{ position: "asc" }],
-  })) as unknown as LeadWithRelations[];
+  });
 
   const leads: BoardLeadDTO[] = raw.map(toLeadDTO).filter(isBoardLead);
 

@@ -118,7 +118,7 @@ export async function logLeadEvent(
       orderId: params.orderId ?? null,
       authorId: params.authorId,
       text: params.text ?? null,
-      changes: changes.length ? (changes as unknown as Prisma.InputJsonValue) : undefined,
+      changes: changes.length ? (changes) : undefined,
     },
   });
 }
@@ -134,7 +134,7 @@ export async function logStageChanges(
     data: items.map((i) => ({
       leadId: i.leadId,
       authorId,
-      changes: [{ field: "Этап", from: i.from, to: i.to }] as unknown as Prisma.InputJsonValue,
+      changes: [{ field: "Этап", from: i.from, to: i.to }],
     })),
   });
 }
@@ -152,7 +152,7 @@ export async function logManagerTransfer(
     data: moved.map((m) => {
       const changes: FieldChange[] = [{ field: "Ответственный", from: fromName, to: toName }];
       if (m.fromStage !== m.toStage) changes.push({ field: "Этап", from: m.fromStage, to: m.toStage });
-      return { leadId: m.leadId, authorId, changes: changes as unknown as Prisma.InputJsonValue };
+      return { leadId: m.leadId, authorId, changes: changes };
     }),
   });
 }

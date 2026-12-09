@@ -4,7 +4,7 @@ import { ArrowLeft, ClipboardList, Lock } from "lucide-react";
 import { CompanyLogoEditor } from "@/components/leads/company-logo";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { LEAD_INCLUDE, toLeadDTO, type LeadWithRelations } from "@/lib/mappers";
+import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
 import { getOrders } from "@/lib/orders-data";
 import { computeTotals } from "@/lib/order-filters";
 import { getOrderStatusMeta } from "@/lib/constants";
@@ -41,10 +41,10 @@ export default async function LeadPage({
   const session = await getSession();
   if (!session) redirect("/api/auth/logout");
 
-  const raw = (await prisma.lead.findUnique({
+  const raw = await prisma.lead.findUnique({
     where: { id: params.id },
     include: LEAD_INCLUDE,
-  })) as unknown as LeadWithRelations | null;
+  });
   if (!raw) notFound();
 
   const isAdmin = session.role === "ADMIN";

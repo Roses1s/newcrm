@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Lock, Truck } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { ORDER_INCLUDE, toOrderDTO } from "@/lib/mappers";
 import { getLeadFeed } from "@/lib/lead-feed";
 import { pagerAround } from "@/components/record-pager";
 import { LeadChatter } from "@/components/leads/lead-chatter";
@@ -37,10 +37,10 @@ export default async function OrderPage({
   const number = /^\d{1,9}$/.test(params.number) ? Number(params.number) : NaN;
   if (!Number.isSafeInteger(number)) notFound();
 
-  const raw = (await prisma.order.findUnique({
+  const raw = await prisma.order.findUnique({
     where: { number },
     include: ORDER_INCLUDE,
-  })) as unknown as OrderWithRelations | null;
+  });
   if (!raw) notFound();
 
   const isAdmin = session.role === "ADMIN";

@@ -7,7 +7,7 @@ import { isForeignKeyViolation, isNotFound, isUniqueViolation } from "@/lib/pris
 import { getSession } from "@/lib/auth";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
-import { ORDER_INCLUDE, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
+import { ORDER_INCLUDE, toOrderDTO } from "@/lib/mappers";
 import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ensureCarrier } from "@/lib/carriers-data";
 import { resolveStopCity } from "@/lib/cities-data";
@@ -384,10 +384,10 @@ async function logStatusChange(
 }
 
 async function loadDTO(id: string): Promise<OrderDTO> {
-  const order = (await prisma.order.findUniqueOrThrow({
+  const order = await prisma.order.findUniqueOrThrow({
     where: { id },
     include: ORDER_INCLUDE,
-  })) as unknown as OrderWithRelations;
+  });
   return toOrderDTO(order);
 }
 

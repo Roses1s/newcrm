@@ -79,7 +79,7 @@
 
 1. `npx tsc --noEmit -p .` и `npx tsc --noEmit -p prisma/tsconfig.json`.
    Желательно также с `--noUnusedLocals --noUnusedParameters`.
-2. `npm run test:unit`.
+2. `npm run test:unit` и `npm run lint` (ESLint, 0 предупреждений).
 3. Автотест на стенде (`docs/DEV-SANDBOX.md`): `bash scripts/sandbox/smoke.sh`.
    Он должен дать `Итого: N ✅ 0 ❌`. Новое поведение покрывайте новыми
    проверками в `tests/e2e/smoke.mjs`.
@@ -88,6 +88,9 @@
 5. Обновлены `README.md`, `docs/CHANGELOG.md` и `docs/STATUS.md`;
    `docs/HANDOVER.md` очищен.
 6. Коммит запушен в текущую ветку. Заказчику дана команда деплоя.
+7. После push — проверка GitHub Actions («Проверка», `.github/workflows/check.yml`)
+   зелёная: `gh run list --branch <ветка> --limit 1`, при ошибке —
+   `gh run view <id> --log-failed`.
 
 ## 5. Если сессия оборвётся
 

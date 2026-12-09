@@ -1,13 +1,13 @@
 {
   "name": "crmdetroid",
-  "version": "0.19.6",
+  "version": "0.19.7",
   "private": true,
   "description": "CRM для логистической компании «Детроид»",
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p prisma/tsconfig.json",
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "db:generate": "prisma generate",
@@ -44,11 +44,14 @@
     "tsx": "^4.16.2"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.19",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
     "postcss": "^8.4.39",
     "server-only": "^0.0.1",
     "tailwindcss": "^3.4.6",

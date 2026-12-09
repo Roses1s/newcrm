@@ -48,7 +48,8 @@ const nextConfig = {
   images: { unoptimized: true },
   // Prisma и её бинарники движка не должны бандлиться в серверные компоненты Next.
   serverExternalPackages: ["@prisma/client", "prisma"],
-  // ESLint в проекте не настроен — не блокируем сборку.
+  // ESLint (0.19.7) запускается отдельно — `npm run lint` и GitHub Actions
+  // (.github/workflows/check.yml); сборку на сервере он не останавливает.
   eslint: {
     ignoreDuringBuilds: true,
   },

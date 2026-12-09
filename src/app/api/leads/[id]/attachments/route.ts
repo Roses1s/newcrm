@@ -15,7 +15,6 @@ function fail(error: string, status: number) {
 /** Безопасное имя файла для показа: без путей и управляющих символов. */
 function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
-  // eslint-disable-next-line no-control-regex
   const clean = base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
   return (clean || "файл").slice(0, 200);
 }

@@ -397,11 +397,13 @@ export interface AttachmentDTO {
 }
 
 /** Изменение поля: «старое → новое (Поле)». */
-export interface FieldChange {
+// type, а не interface: так массив изменений без приведения типов подходит
+// для JSON-колонки Prisma (LeadEvent.changes).
+export type FieldChange = {
   field: string;
   from: string | null;
   to: string | null;
-}
+};
 
 export interface FeedAuthor {
   /** null — автор удалён (name = «Имя (удалён)»). */

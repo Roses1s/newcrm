@@ -1,0 +1,108 @@
+# Автоматическая проверка (0.19.7): на каждое изменение в рабочих ветках arena/**
+# и в pull request. Результат — вкладка «Actions» репозитория на GitHub.
+# Ветку main проверка не трогает и в неё ничего не пишет (права — только чтение).
+#
+# Шаги: типы (tsc) → ESLint → unit-тесты → сборка → полный автотест
+# (tests/e2e/smoke.mjs) на временной чистой базе PostgreSQL с данными из seed.
+name: Проверка
+
+on:
+  push:
+    branches: ["arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Типы, ESLint, тесты, сборка, автотест
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: crm_user
+          POSTGRES_PASSWORD: crm_password
+          POSTGRES_DB: crmdetroid
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crm_user -d crmdetroid"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      # Только для временной базы этой проверки — не настоящие данные и не сервер.
+      DATABASE_URL: postgresql://crm_user:crm_password@127.0.0.1:5432/crmdetroid?schema=public
+      JWT_SECRET: ci-only-secret-0123456789-abcdefghijklmnopqrstuv
+      NEXT_TELEMETRY_DISABLED: "1"
+      APP_PORT: "3100"
+      DADATA_PORT: "3199"
+      DADATA_KEY: ci-dadata-key-not-real
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Зависимости
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --prefix tests/e2e --no-audit --no-fund
+
+      - name: Prisma Client
+        run: npx prisma generate
+
+      - name: Типы (tsc)
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Unit-тесты
+        run: npm run test:unit
+
+      - name: Сборка
+        run: npm run build
+
+      - name: База для автотеста (схема как в Dockerfile + seed)
+        run: |
+          npx tsx prisma/prepare-db.ts
+          npx prisma db push --skip-generate
+          npx tsx prisma/seed.ts
+
+      - name: Запуск сайта
+        run: |
+          NODE_ENV=production PORT=$APP_PORT HOSTNAME=127.0.0.1 \
+            DADATA_API_KEY=$DADATA_KEY DADATA_SUGGEST_URL=http://127.0.0.1:$DADATA_PORT/suggest \
+            nohup npx next start > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fs -o /dev/null "http://127.0.0.1:$APP_PORT/login" && exit 0
+            sleep 2
+          done
+          cat /tmp/app.log
+          exit 1
+
+      - name: Автотест (smoke)
+        run: |
+          code=0
+          E2E_BASE_URL=http://127.0.0.1:$APP_PORT E2E_DADATA_PORT=$DADATA_PORT E2E_DADATA_KEY=$DADATA_KEY \
+            node tests/e2e/smoke.mjs > /tmp/smoke.log 2>&1 || code=$?
+          grep -B1 -A2 "^  ❌" /tmp/smoke.log | cut -c1-600 | head -80 || true
+          tail -1 /tmp/smoke.log
+          exit $code
+
+      - name: Логи сайта и автотеста
+        if: always()
+        run: |
+          echo "----- сайт (хвост) -----"; tail -100 /tmp/app.log 2>/dev/null || true
+          echo "----- автотест (хвост) -----"; tail -40 /tmp/smoke.log 2>/dev/null || true

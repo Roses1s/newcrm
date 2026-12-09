@@ -1,11 +1,10 @@
+import type { Prisma } from "@prisma/client";
 import type {
   LeadDTO,
   OrderDTO,
   OrderStatus,
   OrderStopDTO,
   OrderStopKind,
-  TagDTO,
-  UserSummary,
   VatRate,
 } from "@/lib/types";
 
@@ -22,7 +21,7 @@ export const LEAD_INCLUDE = {
   // Примечания чаттера сюда не входят: доска их не показывает, а страница
   // лида загружает ленту отдельно (src/lib/lead-feed.ts).
   _count: { select: { orders: true } },
-};
+} satisfies Prisma.LeadInclude;
 
 /** Общий include для загрузки заявки со связями. */
 export const ORDER_INCLUDE = {
@@ -50,33 +49,13 @@ export const ORDER_INCLUDE = {
     },
     orderBy: [{ kind: "asc" as const }, { position: "asc" as const }, { id: "asc" as const }],
   },
-};
+} satisfies Prisma.OrderInclude;
 
-/** Форма ответа Prisma с LEAD_INCLUDE. */
-export type LeadWithRelations = {
-  id: string;
-  company: string;
-  contactName: string | null;
-  phone: string;
-  stage: { id: string; name: string; color: string } | null;
-  position: number;
-  priority?: number;
-  nextCallDate?: Date | string | null;
-  inn?: string | null;
-  email?: string | null;
-  edoOperator?: string | null;
-  accountant?: string | null;
-  logoKey?: string | null;
-  assignedManager: UserSummary | null;
-  refusalReason?: string | null;
-  refusalComment?: string | null;
-  refusedByName?: string | null;
-  refusedAt?: Date | string | null;
-  tags?: { tag: TagDTO }[];
-  _count?: { orders: number };
-  createdAt: Date | string;
-  updatedAt: Date | string;
-};
+/**
+ * Форма ответа Prisma с LEAD_INCLUDE — тип выводится из схемы (0.19.7):
+ * переименование поля в schema.prisma сразу даёт ошибку компиляции здесь.
+ */
+export type LeadWithRelations = Prisma.LeadGetPayload<{ include: typeof LEAD_INCLUDE }>;
 
 /** Адрес аватара компании; ключ файла в адресе — новый файл не берётся из кэша. */
 export function leadLogoUrl(id: string, key: string | null | undefined): string | null {
@@ -133,55 +112,8 @@ export function toLeadDTO(l: LeadWithRelations): LeadDTO {
   };
 }
 
-/** Форма ответа Prisma для заявки с ORDER_INCLUDE. */
-export type OrderWithRelations = {
-  id: string;
-  number: number;
-  status: string;
-  lead: {
-    id: string;
-    company: string;
-    contactName: string | null;
-    phone: string;
-    /** null — клиент в отказе (0.19.1). */
-    assignedManager: { id: string; name: string } | null;
-  };
-  createdBy: { id: string; name: string } | null;
-  createdByName?: string | null;
-  stops: {
-    id: string;
-    kind: string;
-    position: number;
-    city: string | null;
-    cityId: string | null;
-    cityRef: { region: string | null } | null;
-    street: string | null;
-    contact: string | null;
-  }[];
-  loadingDate: Date | string | null;
-  unloadingDate: Date | string | null;
-  cargo: string | null;
-  weightTons: number | null;
-  volumeM3: number | null;
-  vehicleType: string | null;
-  /** DECIMAL из БД (Prisma.Decimal). */
-  clientRate: { toString(): string } | number | null;
-  carrierRate: { toString(): string } | number | null;
-  clientVat: string;
-  carrierVat: string;
-  carrierName: string | null;
-  carrierInn: string | null;
-  carrierContact: string | null;
-  carrierEmail: string | null;
-  hasTrailer: boolean;
-  trailerPlate: string | null;
-  driverName: string | null;
-  driverPhone: string | null;
-  vehiclePlate: string | null;
-  comment: string | null;
-  createdAt: Date | string;
-  updatedAt: Date | string;
-};
+/** Форма ответа Prisma для заявки с ORDER_INCLUDE (тип из схемы, 0.19.7). */
+export type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
 /** Дата без времени (@db.Date хранится как полночь UTC) → "YYYY-MM-DD". */
 function day(value: Date | string | null): string | null {
