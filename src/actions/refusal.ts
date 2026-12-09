@@ -14,6 +14,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { logLeadEvent } from "@/lib/lead-events";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { ensureManagerStages } from "@/lib/stages";
@@ -239,7 +240,8 @@ export async function deleteRefusalReason(id: string): Promise<Result<{ reasons:
     return { ok: false, error: "Должна остаться хотя бы одна причина" };
   }
   try {
-    await prisma.refusalReason.delete({ where: { id } });
+    const gone = await prisma.refusalReason.delete({ where: { id }, select: { name: true } });
+    await audit("удалена причина отказа", { id, name: gone.name });
   } catch (e) {
     if (isNotFound(e)) return { ok: false, error: "Причина не найдена — обновите страницу" };
     throw e;

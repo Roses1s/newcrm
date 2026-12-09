@@ -31,6 +31,7 @@ const PARTS = [
   '16-security-0195',
   '17-perf-0196',
   '18-migrations-0198',
+  '19-security-01910',
 ];
 for (const part of PARTS) await import(`./smoke/${part}.mjs`);
 

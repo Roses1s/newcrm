@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { LEAD_INCLUDE, toLeadDTO } from "@/lib/mappers";
 import {
   LEAD_SNAPSHOT_SELECT,
@@ -357,19 +358,23 @@ export async function deleteFeedItem(
   if (scope === false) return { ok: false, error: "Запись не найдена" };
   if (kind === "note") {
     const note = await prisma.comment.findFirst({
-      where: { id, leadId, ...(scope ? { orderId: scope } : {}) },
-      select: { attachments: { select: { id: true } } },
+      // Только запись этого чаттера (0.19.10): из чаттера лида (scope = null)
+      // нельзя удалить запись чаттера заявки, и наоборот.
+      where: { id, leadId, orderId: scope },
+      select: { text: true, attachments: { select: { id: true } } },
     });
     if (!note) return { ok: false, error: "Запись не найдена" };
     await prisma.comment.delete({ where: { id } });
     await removeAttachmentFiles(note.attachments.map((a) => a.id));
+    await audit("удалено примечание", { leadId, orderId: scope, id, files: note.attachments.length || null, text: note.text?.slice(0, 80) });
   } else if (kind === "event") {
     const ev = await prisma.leadEvent.findFirst({
-      where: { id, leadId, ...(scope ? { orderId: scope } : {}) },
+      where: { id, leadId, orderId: scope },
       select: { id: true },
     });
     if (!ev) return { ok: false, error: "Запись не найдена" };
     await prisma.leadEvent.delete({ where: { id } });
+    await audit("удалена запись истории", { leadId, orderId: scope, id });
   } else {
     return { ok: false, error: "Запись не найдена" };
   }
@@ -598,7 +603,7 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
 
   const existing = await prisma.lead.findUnique({
     where: { id: typeof id === "string" ? id : "" },
-    select: { assignedManagerId: true, logoKey: true, _count: { select: { orders: true } } },
+    select: { company: true, inn: true, assignedManagerId: true, logoKey: true, _count: { select: { orders: true } } },
   });
   if (!existing) return { ok: false, error: "Лид не найден" };
   const denied = leadEditError(session, existing.assignedManagerId);
@@ -623,6 +628,7 @@ export async function deleteLead(id: string): Promise<{ ok: boolean; error?: str
   }
   await removeAttachmentFiles(files.map((f) => f.id));
   await removeLogoFile(existing.logoKey);
+  await audit("удалён лид", { id, company: existing.company, inn: existing.inn, files: files.length || null });
   revalidateLead();
   return { ok: true };
 }

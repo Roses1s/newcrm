@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { MAX_TAG_NAME, MAX_TAGS_PER_OWNER } from "@/lib/constants";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { STAGE_COLOR_KEYS, normTagName } from "../../prisma/stages-core";
@@ -134,11 +135,12 @@ export async function deleteTag(tagId: string): Promise<Result> {
   if (!session) return { ok: false, error: "Не авторизован" };
   const tag = await prisma.tag.findUnique({
     where: { id: typeof tagId === "string" ? tagId : "" },
-    select: { id: true, ownerId: true },
+    select: { id: true, name: true, ownerId: true },
   });
   if (!tag || !canAccess(session, tag.ownerId)) return { ok: false, error: "Тег не найден" };
   try {
     await prisma.tag.delete({ where: { id: tag.id } });
+    await audit("удалён тег", { id: tag.id, name: tag.name, ownerId: tag.ownerId });
   } catch (e) {
     // Уже удалён параллельно — результат тот же.
     if (!isNotFound(e)) throw e;

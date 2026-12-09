@@ -7,6 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { MAX_STAGE_NAME } from "@/lib/constants";
 import { logStageChanges } from "@/lib/lead-events";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/prisma-errors";
@@ -255,6 +256,7 @@ export async function deleteStage(stageId: string, targetStageId?: string | null
     throw e;
   }
 
+  await audit("удалён этап", { id: stage.id, name: stage.name, ownerId: stage.ownerId, movedTo: target?.name, leads: moved.length || null });
   revalidateBoards();
   for (const l of moved) revalidatePath(`/leads/${l.id}`);
   return { ok: true, moved: moved.length };

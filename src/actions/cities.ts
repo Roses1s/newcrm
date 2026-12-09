@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { getCityOptions } from "@/lib/cities-data";
 import { dadata } from "@/lib/dadata";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
@@ -258,14 +259,16 @@ export async function deleteCity(id: string): Promise<Result> {
   if (!session) return { ok: false, error: "Не авторизован" };
   if (typeof id !== "string" || !id) return { ok: false, error: GONE };
   try {
-    await prisma.$transaction(async (tx) => {
-      const city = await tx.city.findUnique({ where: { id }, select: { source: true } });
+    const name = await prisma.$transaction(async (tx) => {
+      const city = await tx.city.findUnique({ where: { id }, select: { name: true, source: true } });
       if (!city) throw new InputError(GONE);
       if (city.source !== "MANUAL") throw new InputError(SEED_LOCKED);
       const used = await tx.orderStop.findMany({ where: { cityId: id }, select: { orderId: true }, distinct: ["orderId"] });
       if (used.length) throw new InputError(`Место есть в заявках (${used.length}) — сначала объедините его с другим городом`);
       await tx.city.delete({ where: { id } });
+      return city.name;
     });
+    await audit("удалён город", { id, name });
     refresh();
     return { ok: true };
   } catch (e) {
@@ -284,6 +287,7 @@ export async function mergeCity(fromId: string, toId: string): Promise<Result<{ 
   if (typeof fromId !== "string" || typeof toId !== "string" || !fromId || !toId) return { ok: false, error: GONE };
   if (fromId === toId) return { ok: false, error: "Выберите другой город" };
   try {
+    let names = { from: "", to: "" };
     const count = await prisma.$transaction(async (tx) => {
       const [from, to] = await Promise.all([
         tx.city.findUnique({ where: { id: fromId }, select: { id: true, name: true, nameKey: true, source: true } }),
@@ -297,8 +301,10 @@ export async function mergeCity(fromId: string, toId: string): Promise<Result<{ 
       await tx.cityAlias.deleteMany({ where: { nameKey: to.nameKey } });
       await tx.city.delete({ where: { id: from.id } });
       await rememberAlias(tx, from.nameKey, from.name, to.id);
+      names = { from: from.name, to: to.name };
       return new Set(stops.map((s) => s.orderId)).size;
     });
+    await audit("город объединён и удалён", { id: fromId, name: names.from, into: names.to, intoId: toId, orders: count });
     refresh();
     return { ok: true, count };
   } catch (e) {
@@ -312,7 +318,8 @@ export async function deleteCityAlias(id: string): Promise<Result> {
   if (!session) return { ok: false, error: "Не авторизован" };
   if (typeof id !== "string" || !id) return { ok: false, error: "Написание не найдено — обновите страницу" };
   try {
-    await prisma.cityAlias.delete({ where: { id } });
+    const alias = await prisma.cityAlias.delete({ where: { id }, select: { name: true, cityId: true } });
+    await audit("удалено написание города", { id, name: alias.name, cityId: alias.cityId });
   } catch (e) {
     if (isNotFound(e)) return { ok: false, error: "Написание не найдено — обновите страницу" };
     throw e;

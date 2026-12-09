@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession, hashPassword, type SessionPayload } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import {
   normalizeEmail,
   validateEmail,
@@ -363,6 +364,7 @@ export async function deleteUser(input: {
     return count;
   });
 
+  await audit("удалён сотрудник", { id: existing.id, name: existing.name, role: existing.role, leadsTo: transferToId, leads: transferred });
   revalidateUserViews();
   revalidatePath("/orders");
   revalidatePath("/clients");

@@ -7,6 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { getCarrierOptions } from "@/lib/carriers-data";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { carrierNameKey } from "../../prisma/carriers-core";
@@ -102,12 +103,14 @@ export async function deleteCarrier(id: string): Promise<Result> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
   if (typeof id !== "string" || !id) return { ok: false, error: GONE };
+  let gone: { name: string; inn: string | null };
   try {
-    await prisma.carrier.delete({ where: { id } });
+    gone = await prisma.carrier.delete({ where: { id }, select: { name: true, inn: true } });
   } catch (e) {
     if (isNotFound(e)) return { ok: false, error: GONE };
     throw e;
   }
+  await audit("удалён перевозчик", { id, name: gone.name, inn: gone.inn });
   revalidate();
   return { ok: true };
 }

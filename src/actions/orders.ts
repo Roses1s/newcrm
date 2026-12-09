@@ -5,6 +5,7 @@ import { logLeadEvent, orderStatusLabel } from "@/lib/lead-events";
 import { prisma } from "@/lib/db";
 import { isForeignKeyViolation, isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO } from "@/lib/mappers";
@@ -701,6 +702,7 @@ export async function deleteOrder(id: string): Promise<SimpleResult> {
     throw e;
   }
   await removeAttachmentFiles(files.map((f) => f.id));
+  await audit("удалена заявка", { id: own.id, number: own.number, leadId: own.leadId, files: files.length || null });
   revalidate(own.leadId);
   return { ok: true };
 }

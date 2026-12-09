@@ -3,7 +3,8 @@
 # deploy.sh — обновление CRM «Детроид» на сервере после новых коммитов.
 # Запуск (от пользователя crm):  ~/newcrm/scripts/deploy.sh
 # Перед обновлением делается резервная копия БД в ~/newcrm/backups/
-# (хранятся 10 последних). Данные БД сохраняются (volume pgdata), seed НЕ
+# (хранятся 10 последних) и, с 0.19.10, копия файлов чаттера — том uploads
+# (хранятся 5 последних). Данные БД сохраняются (volume pgdata), seed НЕ
 # выполняется.
 # =============================================================================
 set -euo pipefail
@@ -41,6 +42,22 @@ if docker compose ps --status running --services 2>/dev/null | grep -qx db; then
   fi
 else
   echo "    БД ещё не запущена — копия не нужна"
+fi
+
+echo "==> Резервная копия файлов чаттера"
+if docker compose ps --status running --services 2>/dev/null | grep -qx app; then
+  UPLOADS_BACKUP="backups/uploads-$(date +%Y%m%d-%H%M%S).tar.gz"
+  if docker compose exec -T app tar -C /app/uploads -czf - . > "${UPLOADS_BACKUP}"; then
+    echo "    ${UPLOADS_BACKUP} ($(du -h "${UPLOADS_BACKUP}" | cut -f1))"
+    # Оставляем 5 последних копий.
+    ls -1t backups/uploads-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+  else
+    # Обновление файлы не меняет — без копии продолжаем, но предупреждаем.
+    rm -f "${UPLOADS_BACKUP}"
+    echo "!! Не удалось сделать копию файлов чаттера — продолжаю без неё." >&2
+  fi
+else
+  echo "    Приложение ещё не запущено — копия не нужна"
 fi
 
 echo "==> Пересборка и перезапуск"
