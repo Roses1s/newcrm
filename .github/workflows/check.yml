@@ -47,9 +47,9 @@ jobs:
       DADATA_KEY: ci-dadata-key-not-real
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -99,6 +99,8 @@ jobs:
             node tests/e2e/smoke.mjs > /tmp/smoke.log 2>&1 || code=$?
           grep -B1 -A2 "^  ❌" /tmp/smoke.log | cut -c1-600 | head -80 || true
           tail -1 /tmp/smoke.log
+          # Итог — в аннотацию (видно на странице проверки и через API, без скачивания логов).
+          echo "::notice title=Автотест::$(tail -1 /tmp/smoke.log)"
           exit $code
 
       - name: Логи сайта и автотеста
