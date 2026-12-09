@@ -69,7 +69,7 @@
      E2E_APP_LOG — часть 19 сверяет строки AUDIT. Проверок 934.
      Первый deploy после изменения deploy.sh выполнял старую версию (bash
      дочитывает открытый файл) — копия uploads появилась со второго запуска.
-   - 0.19.11 — СДЕЛАНО (ждём выкатку): 1.3 src/lib/input.ts (InputError,
+   - 0.19.11 — ВЫКАЧЕНО, «Работает»: 1.3 src/lib/input.ts (InputError,
      squish, cleanName) — orders/cities/stages/tags/refusal; 2.3 Order.orderDate
      @map("createdAt") — migrate diff пустой, миграции нет; DTO/формы/API
      по-прежнему createdAt; 4.5 LeadCard = memo, handleOpen/handlePriority —
