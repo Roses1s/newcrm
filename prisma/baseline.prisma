@@ -1,0 +1,461 @@
+// =====================================================================
+// СНИМОК СХЕМЫ НАЧАЛЬНОЙ МИГРАЦИИ 0_init (версия 0.19.8). НЕ МЕНЯТЬ.
+// Рабочая схема — prisma/schema.prisma. Этот файл нужен только
+// prisma/migrate-db.ts: базу, созданную до 0.19.8 через `db push`, он сверяет
+// с этим снимком, прежде чем отметить 0_init применённой (без движка-«тени»).
+// =====================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------
+// Перечисления
+// ---------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  MANAGER
+}
+
+/// Статусы заявки на перевозку
+// Налог в ставке заявки (с 0.13.1): НДС 22/10/7/5/0 % или без НДС.
+enum VatRate {
+  VAT22
+  VAT10
+  VAT7
+  VAT5
+  VAT0
+  NONE
+}
+
+// Статусы заявки (с 0.13; старые статусы при обновлении стали «Новая»,
+// см. prisma/prepare-db.ts).
+enum OrderStatus {
+  NEW      // Новая
+  VERIFIED // Проверена и подписана заявка
+  LOADED   // Машина загрузилась
+  UNLOADED // Машина выгрузилась
+}
+
+// ---------------------------------------------------------------------
+// Модели
+// ---------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(MANAGER)
+  avatarUrl    String?
+  /// false — учётная запись отключена (вход запрещён, данные сохраняются)
+  isActive     Boolean  @default(true)
+  /// Увеличивается при смене пароля / отключении — старые сессии становятся недействительными
+  sessionVersion Int    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Лиды, назначенные менеджеру (в качестве ответственного)
+  assignedLeads Lead[]  @relation("AssignedLeads")
+  // Комментарии, оставленные пользователем
+  comments      Comment[]
+  // Заявки, созданные пользователем
+  createdOrders Order[] @relation("CreatedOrders")
+  // Записи истории изменений лидов (чаттер)
+  leadEvents    LeadEvent[]
+  // Загруженные файлы
+  attachments   Attachment[]
+  // Свои этапы воронки (у каждого менеджера свой набор колонок)
+  stages        Stage[]
+  // План по марже по месяцам (0.19.2)
+  plans         ManagerPlan[]
+  // Свои теги лидов (у каждого менеджера свой набор)
+  tags          Tag[]
+}
+
+/// Этап воронки (колонка канбана). У каждого менеджера — свой набор этапов.
+model Stage {
+  id       String @id @default(cuid())
+  ownerId  String
+  owner    User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name     String
+  /// Ключ цвета точки: slate, amber, blue, violet, rose, emerald, sky, orange, teal, pink
+  color    String @default("slate")
+  /// Порядок колонок на доске
+  position Int    @default(0)
+
+  leads Lead[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, name])
+  @@index([ownerId, position])
+}
+
+model Lead {
+  id        String    @id @default(cuid())
+  company   String // Название компании или ФИО клиента
+  contactName String? // ФИО контактного лица
+  phone     String
+  /// Ключ телефона для пересечений (0.19.6): последние 10 цифр; "" — цифр
+  /// меньше 10; null — ещё не посчитан (старые записи — досчитываются сами,
+  /// см. src/lib/lead-overlap.ts). Пишется вместе с phone (createLead/updateLead).
+  phoneKey String?
+  /// Этап воронки (из этапов ответственного менеджера). null — лид в отказе (0.19.1).
+  stageId   String?
+  stage     Stage?   @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  position  Int      @default(0) // Порядок в колонке (для Drag-and-Drop)
+  /// Приоритет: 0–3 звезды
+  priority  Int      @default(0)
+  nextCallDate DateTime? @db.Date // Дата следующего звонка
+  /// Реквизиты (версия 0.12.1, все необязательные)
+  inn          String? // ИНН: 10 или 12 цифр
+  email        String? // E-mail клиента
+  edoOperator  String? // Оператор ЭДО: ключ из EDO_OPERATORS (src/lib/constants.ts)
+  accountant   String? // Бухгалтер клиента (ФИО)
+  /// Аватар компании (0.14.2): ключ файла в UPLOAD_DIR/logos и его тип
+  logoKey      String?
+  logoMime     String?
+
+  /// Ответственный менеджер. null — лид в отказе (0.19.1): без менеджера и
+  /// этапа, вне канбана и «Звонков»; в «Клиентах» с лентой «ПРОИГРЫШ».
+  assignedManagerId String?
+  // Restrict: удалить менеджера можно только после передачи его лидов (см. deleteUser)
+  assignedManager   User?    @relation("AssignedLeads", fields: [assignedManagerId], references: [id], onDelete: Restrict)
+
+  /// Отказ (0.19.1): причина (текстом — список причин может меняться),
+  /// комментарий, кто и когда. refusedAt != null — лид в отказе.
+  refusalReason  String?
+  refusalComment String?
+  refusedByName  String?
+  refusedAt      DateTime?
+
+  comments Comment[]
+  /// История изменений (этап, менеджер, поля, заявки) — показывается в чаттере
+  events      LeadEvent[]
+  /// Файлы, прикреплённые в чаттере
+  attachments Attachment[]
+  /// Заявки на перевозку. Лид с заявками отображается в «Клиентах».
+  orders   Order[]
+  /// Теги лида (из тегов ответственного менеджера)
+  tags     LeadTag[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stageId])
+  @@index([assignedManagerId])
+  @@index([inn])
+  @@index([refusedAt])
+  @@index([phoneKey])
+  @@index([createdAt])
+}
+
+/// Причина отказа (0.19.1). Список ведёт Admin; начальный — при первом
+/// обращении (src/lib/refusal.ts). requireComment — без комментария нельзя
+/// («Другое»).
+model RefusalReason {
+  id             String  @id @default(cuid())
+  name           String  @unique
+  requireComment Boolean @default(false)
+  position       Int     @default(0)
+
+  createdAt DateTime @default(now())
+}
+
+/// Тег лида. У каждого менеджера свой набор тегов (как этапы).
+/// При передаче лида другому менеджеру теги переносятся в его набор
+/// (тег с тем же названием или новый с тем же цветом).
+model Tag {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name    String
+  /// Ключ цвета (как у этапов): slate, amber, blue, violet, rose, emerald, sky, orange, teal, pink
+  color   String @default("slate")
+
+  leads LeadTag[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, name])
+}
+
+/// Связь «лид ↔ тег».
+model LeadTag {
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  tagId  String
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([leadId, tagId])
+  @@index([tagId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  text      String
+  createdAt DateTime @default(now())
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// null — автор удалён; имя сохранено в authorName
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
+
+  attachments Attachment[]
+
+  /// Запись чаттера заявки (null — запись чаттера лида)
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([orderId])
+}
+
+/// Автоматическая запись истории лида: «Перезвонить → Вышел на ЛПР (Этап)».
+model LeadEvent {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// null — автор удалён; имя сохранено в authorName
+  authorId   String?
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String?
+
+  /// Событие текстом: «Лид создан», «Удалена заявка №12» (если не изменение полей)
+  text    String?
+  /// Изменения полей: [{ field: "Этап", from: "Новый", to: "Перезвонить" }]
+  changes Json?
+
+  /// Событие заявки (её чаттер); null — событие лида
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([orderId])
+}
+
+/// Файл, прикреплённый к лиду в чаттере. Сам файл хранится на диске
+/// (UPLOAD_DIR/<id>), в БД — только описание.
+model Attachment {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// Запись чаттера, к которой прикреплён файл (null — загружен, но ещё не отправлен)
+  commentId String?
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  /// null — автор удалён; имя сохранено в uploadedByName
+  uploadedById   String?
+  uploadedBy     User?   @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedByName String?
+
+  fileName String
+  mimeType String
+  size     Int
+
+  /// Файл чаттера заявки (null — чаттер лида)
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([commentId])
+  @@index([orderId])
+}
+
+/// Заявка на перевозку. Всегда создаётся из лида; ответственный менеджер
+/// заявки = ответственный менеджер лида (при передаче лида заявки переходят вместе с ним).
+model Order {
+  id     String      @id @default(cuid())
+  /// Порядковый номер для людей: «Заявка №12»
+  number Int         @unique @default(autoincrement())
+  status OrderStatus @default(NEW)
+
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  /// null — автор удалён; имя сохранено в createdByName
+  createdById   String?
+  createdBy     User?   @relation("CreatedOrders", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName String?
+
+  // Маршрут и сроки. Города, улицы и ответственные — точки маршрута
+  // (OrderStop, с 0.15.0; раньше — loadingAddress/loadingCity и т. п.).
+  stops         OrderStop[]
+  loadingDate   DateTime? @db.Date
+  unloadingDate DateTime? @db.Date
+
+  // Груз и транспорт
+  cargo       String? // Наименование груза
+  weightTons  Float?  // Вес, т
+  volumeM3    Float?  // Объём, м³
+  vehicleType String? // Тип кузова (тент, реф, ...)
+
+  // Финансы (маржа = clientRate − carrierRate). Точный денежный тип:
+  // рубли и копейки без ошибок округления.
+  clientRate  Decimal? @db.Decimal(12, 2) // Ставка клиента, ₽ (с налогом)
+  carrierRate Decimal? @db.Decimal(12, 2) // Ставка перевозчика, ₽ (с налогом)
+  clientVat   VatRate  @default(VAT22)    // Налог в ставке клиента (с 0.13.1)
+  carrierVat  VatRate  @default(VAT22)    // Налог в ставке перевозчика (с 0.13.1)
+
+  // Исполнитель
+  carrierName    String? // Перевозчик
+  carrierInn     String? // ИНН перевозчика (с 0.14)
+  carrierContact String? // Контакт перевозчика: имя, телефон (с 0.14)
+  carrierEmail   String? // E-mail перевозчика (с 0.15.4)
+  hasTrailer     Boolean @default(false) // Есть прицеп (с 0.14.1)
+  trailerPlate   String? // Номер прицепа
+  driverName   String? // Водитель
+  driverPhone  String? // Телефон водителя
+  vehiclePlate String? // Госномер
+
+  comment String?
+
+  // Чаттер заявки (с 0.13)
+  comments    Comment[]
+  events      LeadEvent[]
+  attachments Attachment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([status])
+  /// «Дата заявки»: месячные итоги, план в меню, «Аналитика» (0.19.6).
+  @@index([createdAt])
+}
+
+/// Перевозчик — общий справочник для всех (с 0.17.2). Заявка хранит свою
+/// копию данных перевозчика (carrierName, carrierInn, …): правка или удаление
+/// записи справочника заявки не меняет. Новый перевозчик попадает сюда
+/// автоматически при сохранении заявки (см. src/lib/carriers-data.ts).
+model Carrier {
+  id      String  @id @default(cuid())
+  name    String
+  /// Название для сравнения (нижний регистр, ё → е, без кавычек и лишних пробелов)
+  nameKey String
+  /// ИНН (10 или 12 цифр) — уникален; без ИНН перевозчик узнаётся по названию
+  inn     String? @unique
+  contact String?
+  email   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([nameKey])
+}
+
+/// Вид точки маршрута заявки.
+enum OrderStopKind {
+  LOADING   // загрузка
+  UNLOADING // выгрузка
+}
+
+/// Точка маршрута заявки (с 0.15.0): город, улица и ответственный на месте.
+/// У заявки одна или несколько точек загрузки и выгрузки (порядок — position).
+model OrderStop {
+  id       String        @id @default(cuid())
+  orderId  String
+  order    Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind     OrderStopKind
+  position Int           @default(0)
+  city     String? // Город (пилюля): текст, как видит пользователь
+  /// Город справочника (0.18.0); null — введён вручную («не из справочника»)
+  cityId   String?
+  cityRef  City?         @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  street   String? // Улица, дом
+  contact  String? // Ответственный: имя и телефон (одно поле)
+
+  @@index([orderId, kind, position])
+  @@index([cityId])
+}
+
+/// Откуда запись справочника городов.
+enum CitySource {
+  SEED   // начальный список (HFLabs «Города России», prisma/data/cities.json)
+  DADATA // выбрана из подсказок DaData
+  MANUAL // добавлена пользователем
+}
+
+/// Справочник городов (с 0.18.0) — общий для всех пользователей.
+model City {
+  id         String     @id @default(cuid())
+  name       String // «Москва», «Королёв»
+  /// Название для сравнения (cityKey: нижний регистр, ё → е, без «г.»)
+  nameKey    String
+  /// Регион, как у DaData: «Московская обл», «Респ Адыгея»; у городов
+  /// федерального значения — null
+  region     String?
+  /// Код ФИАС — уникален (у добавленных вручную нет)
+  fiasId     String?    @unique
+  lat        Float?
+  lon        Float?
+  population Int?
+  source     CitySource @default(MANUAL)
+  stops      OrderStop[]
+  aliases    CityAlias[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([nameKey])
+}
+
+/// Другое написание города (0.18.1): запоминается при объединении («Питер» →
+/// Санкт-Петербург). Введённый в заявку текст с таким написанием сам
+/// связывается с городом; в подсказках «питер» находит Санкт-Петербург.
+/// Журнала объединений нет — только само написание.
+model CityAlias {
+  id      String @id @default(cuid())
+  cityId  String
+  city    City   @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  /// Написание, как в заявке
+  name    String
+  /// Для сравнения (cityKey) — одно написание ведёт к одному городу
+  nameKey String @unique
+
+  createdAt DateTime @default(now())
+
+  @@index([cityId])
+}
+
+/// Сессии, завершённые кнопкой «Выйти»: такой токен больше не принимается,
+/// даже если cookie успели скопировать. Записи после истечения срока удаляются.
+model RevokedSession {
+  jti       String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+/// План менеджера по марже (0.19.2). Сумма действует с месяца fromMonth и
+/// дальше — до следующей записи этого менеджера; без записей — стандарт
+/// 300 000 ₽ (DEFAULT_PLAN в src/lib/plan-core.ts). Меняет только Admin.
+model ManagerPlan {
+  id        String   @id @default(cuid())
+  managerId String
+  manager   User     @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  /// «YYYY-MM» (месяц по Москве)
+  fromMonth String
+  amount    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([managerId, fromMonth])
+}

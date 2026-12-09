@@ -2,8 +2,11 @@
 # и в pull request. Результат — вкладка «Actions» репозитория на GitHub.
 # Ветку main проверка не трогает и в неё ничего не пишет (права — только чтение).
 #
-# Шаги: типы (tsc) → ESLint → unit-тесты → сборка → полный автотест
-# (tests/e2e/smoke.mjs) на временной чистой базе PostgreSQL с данными из seed.
+# Задание «check»: типы (tsc) → ESLint → unit-тесты → сборка → схема миграциями
+# (prisma/migrate-db.ts, как при запуске контейнера) и сверка «миграции = схема»
+# → полный автотест (tests/e2e/smoke.mjs) на временной базе с данными из seed.
+# Задание «migrations» (0.19.8): переход базы, созданной через `db push` (до
+# 0.19.8), на миграции; остановка при расхождении; повторный запуск.
 name: Проверка
 
 on:
@@ -45,6 +48,7 @@ jobs:
       APP_PORT: "3100"
       DADATA_PORT: "3199"
       DADATA_KEY: ci-dadata-key-not-real
+      SHADOW_URL: postgresql://crm_user:crm_password@127.0.0.1:5432/crm_shadow
 
     steps:
       - uses: actions/checkout@v5
@@ -74,11 +78,17 @@ jobs:
       - name: Сборка
         run: npm run build
 
-      - name: База для автотеста (схема как в Dockerfile + seed)
+      - name: База для автотеста (миграции, как в Dockerfile, + seed)
         run: |
-          npx tsx prisma/prepare-db.ts
-          npx prisma db push --skip-generate
+          npx tsx prisma/migrate-db.ts
           npx tsx prisma/seed.ts
+
+      - name: Миграции = схема (не забыта ли миграция)
+        run: |
+          psql "${SHADOW_URL%/*}/crmdetroid" -c "CREATE DATABASE crm_shadow"
+          npx prisma migrate diff --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "$SHADOW_URL" --exit-code --script
 
       - name: Запуск сайта
         run: |
@@ -108,3 +118,88 @@ jobs:
         run: |
           echo "----- сайт (хвост) -----"; tail -100 /tmp/app.log 2>/dev/null || true
           echo "----- автотест (хвост) -----"; tail -40 /tmp/smoke.log 2>/dev/null || true
+
+  migrations:
+    name: Переход старой базы на миграции
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: crm_user
+          POSTGRES_PASSWORD: crm_password
+          POSTGRES_DB: crmdetroid
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crm_user -d crmdetroid"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      PG: postgresql://crm_user:crm_password@127.0.0.1:5432
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Зависимости
+        run: |
+          npm ci --no-audit --no-fund
+          npx prisma generate
+
+      - name: Старая база (db push по снимку 0_init + данные) → переход
+        env:
+          DATABASE_URL: postgresql://crm_user:crm_password@127.0.0.1:5432/crmdetroid?schema=public
+        run: |
+          set -eo pipefail
+          counts() { psql "$PG/crmdetroid" -tAc 'select concat_ws(chr(47), (select count(*) from "Lead"), (select count(*) from "User"), (select count(*) from "City"), (select count(*) from "Stage"))'; }
+          # Как на сервере до 0.19.8: схема — db push, в базе есть данные.
+          npx prisma db push --skip-generate --schema prisma/baseline.prisma
+          npx tsx prisma/seed.ts > /dev/null
+          before=$(counts)
+          npx tsx prisma/migrate-db.ts | tee /tmp/m1.log
+          grep -q "переход на миграции Prisma" /tmp/m1.log
+          grep -q "совпадает со схемой 0_init" /tmp/m1.log
+          test "$(psql "$PG/crmdetroid" -tAc "select count(*) from _prisma_migrations where migration_name='0_init' and finished_at is not null and rolled_back_at is null")" = 1
+          after=$(counts)
+          echo "лиды/пользователи/города/этапы до: $before, после: $after"
+          test "$before" = "$after"
+          # Итог — ровно рабочая схема (миграции после 0_init, если есть, применены).
+          npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code --script
+          # Повторный запуск — ничего не делает.
+          npx tsx prisma/migrate-db.ts | tee /tmp/m2.log
+          if grep -q "переход на миграции" /tmp/m2.log; then echo "повторный переход!"; exit 1; fi
+          echo "::notice title=Миграции::старая база переведена на миграции, данные на месте ($after)"
+
+      - name: Расхождение со схемой → остановка, база не меняется
+        env:
+          DATABASE_URL: postgresql://crm_user:crm_password@127.0.0.1:5432/crm_drift?schema=public
+        run: |
+          set -eo pipefail
+          psql "$PG/crmdetroid" -c "CREATE DATABASE crm_drift"
+          npx prisma db push --skip-generate --schema prisma/baseline.prisma
+          psql "$PG/crm_drift" -c 'ALTER TABLE "Lead" DROP COLUMN "phoneKey"'
+          code=0; npx tsx prisma/migrate-db.ts > /tmp/d.log 2>&1 || code=$?
+          cat /tmp/d.log
+          test "$code" != 0
+          grep -q "переход на миграции остановлен" /tmp/d.log
+          grep -q 'phoneKey' /tmp/d.log
+          test "$(psql "$PG/crm_drift" -tAc "select count(*) from information_schema.tables where table_name='_prisma_migrations'")" = 0
+          test "$(psql "$PG/crm_drift" -tAc "select count(*) from information_schema.columns where table_name='Lead' and column_name='phoneKey'")" = 0
+          echo "::notice title=Миграции::при расхождении запуск остановлен, база не изменена"
+
+      - name: Пустая база → схема миграциями
+        env:
+          DATABASE_URL: postgresql://crm_user:crm_password@127.0.0.1:5432/crm_fresh?schema=public
+        run: |
+          set -eo pipefail
+          psql "$PG/crmdetroid" -c "CREATE DATABASE crm_fresh"
+          npx tsx prisma/migrate-db.ts | tee /tmp/f.log
+          grep -q "Пустая база" /tmp/f.log
+          npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code --script
+          npx tsx prisma/migrate-db.ts

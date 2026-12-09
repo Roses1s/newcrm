@@ -45,9 +45,10 @@ EXPOSE 3000
 
 # docker-entrypoint.sh передаёт папку файлов пользователю node и запускает
 # команду от его имени (не от root). Команда:
-#   1) prisma/prepare-db.ts — явные изменения схемы, которые `db push` сам
-#      не делает (удаление устаревших колонок, смена типа; одна транзакция);
-#   2) prisma db push без --accept-data-loss — если изменение грозит потерей
-#      данных, контейнер не стартует, данные не пострадают;
-#   3) запуск приложения.
-CMD ["sh", "/app/docker-entrypoint.sh", "npx tsx prisma/prepare-db.ts && npx prisma db push --skip-generate && npm run start"]
+#   1) prisma/migrate-db.ts — схема БД миграциями Prisma (prisma/migrations,
+#      `migrate deploy`); база, созданная до 0.19.8 через `db push`, один раз
+#      автоматически переводится на миграции (сверка со схемой → начальная
+#      миграция отмечается применённой; при расхождении — остановка, база не
+#      меняется). Подробно — в начале prisma/migrate-db.ts;
+#   2) запуск приложения.
+CMD ["sh", "/app/docker-entrypoint.sh", "npx tsx prisma/migrate-db.ts && npm run start"]
