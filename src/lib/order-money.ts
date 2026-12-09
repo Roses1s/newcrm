@@ -151,6 +151,16 @@ export function monthKeyOf(at: Date | string): string {
   return dayKeyOf(at).slice(0, 7);
 }
 
+/**
+ * Границы месяца «YYYY-MM» для запроса к БД (0.19.6) — с запасом в сутки с
+ * каждой стороны (граница месяца по МСК); точный отбор — monthKeyOf.
+ */
+export function monthQueryRange(month: string): { gte: Date; lt: Date } {
+  const [y, m] = month.split("-").map(Number);
+  const DAY = 86_400_000;
+  return { gte: new Date(Date.UTC(y, m - 1, 1) - DAY), lt: new Date(Date.UTC(y, m, 1) + DAY) };
+}
+
 /** Заявка для итогов: ставки, налоги и «Дата заявки». */
 export type OrderForTotals = OrderMoneyInput & { createdAt: Date | string };
 

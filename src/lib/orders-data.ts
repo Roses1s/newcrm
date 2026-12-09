@@ -4,8 +4,9 @@ import { prisma } from "@/lib/db";
 import { getOrderStatusMeta } from "@/lib/constants";
 import { ORDER_INCLUDE, leadLogoUrl, moneyOrNull, toOrderDTO, type OrderWithRelations } from "@/lib/mappers";
 import { fromKopecks, toKopecks } from "@/lib/utils";
-import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, type OrderForTotals } from "@/lib/order-money";
-import { buildManagerStats, buildMonthlyStats, periodOptions, type ManagerStat, type ManagerTotals, type MonthStat } from "@/lib/monthly-stats";
+import { APP_TIME_ZONE } from "@/lib/utils";
+import { exactMarginsByMonth, monthlyMarginTotal, monthlyToStrings, monthQueryRange, type OrderForTotals } from "@/lib/order-money";
+import { buildManagerStats, buildMonthlyStats, sortPeriods, type ManagerStat, type ManagerTotals, type MonthStat } from "@/lib/monthly-stats";
 import type { ClientRow, LeadOption, LeadStageInfo, OrderDTO, OrderStatus, TagDTO, VatRate } from "@/lib/types";
 
 /**
@@ -61,8 +62,12 @@ export async function getManagerStats(
   period: string | null,
   currentMonth: string,
 ): Promise<{ rows: ManagerStat[]; total: ManagerTotals; periods: string[] }> {
-  const [orders, leads] = await Promise.all([
+  // За месяц — только заявки и лиды этого месяца (с запасом в сутки, точный
+  // отбор — в buildManagerStats), а не вся база (0.19.6).
+  const range = period ? monthQueryRange(period) : undefined;
+  const [orders, leads, ownerRows, monthRows] = await Promise.all([
     prisma.order.findMany({
+      where: range ? { createdAt: range } : {},
       select: {
         clientRate: true,
         carrierRate: true,
@@ -72,10 +77,22 @@ export async function getManagerStats(
         lead: { select: { assignedManagerId: true } },
       },
     }),
-    prisma.lead.findMany({ select: { assignedManagerId: true, createdAt: true } }),
+    prisma.lead.findMany({ where: range ? { createdAt: range } : {}, select: { assignedManagerId: true, createdAt: true } }),
+    // Все, за кем закреплены лиды (не только в этом месяце).
+    prisma.lead.findMany({
+      where: { assignedManagerId: { not: null } },
+      distinct: ["assignedManagerId"],
+      select: { assignedManagerId: true },
+    }),
+    // Месяцы для переключателя — где есть заявки или лиды (по МСК), без
+    // загрузки самих строк.
+    prisma.$queryRaw<{ m: string }[]>`
+      SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM') AS m FROM "Order"
+      UNION
+      SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM') AS m FROM "Lead"`,
   ]);
   // Все менеджеры + любой, за кем закреплены лиды (например, менеджер, ставший Admin).
-  const owners = [...new Set(leads.map((l) => l.assignedManagerId).filter((id): id is string => !!id))];
+  const owners = ownerRows.map((l) => l.assignedManagerId).filter((id): id is string => !!id);
   const people = await prisma.user.findMany({
     where: { OR: [{ role: "MANAGER" }, { id: { in: owners } }] },
     select: { id: true, name: true, isActive: true },
@@ -93,7 +110,7 @@ export async function getManagerStats(
     people,
     period,
   );
-  return { rows, total, periods: periodOptions([...orders, ...leads].map((x) => x.createdAt), currentMonth) };
+  return { rows, total, periods: sortPeriods(monthRows.map((r) => r.m), currentMonth) };
 }
 
 /** Лиды, из которых можно создать заявку (выпадающий список в форме). */

@@ -16,6 +16,11 @@ export function phoneKey(value: string | null | undefined): string | null {
   return d.length >= 10 ? d.slice(-10) : null;
 }
 
+/** Значение колонки Lead.phoneKey (0.19.6): ключ телефона или "" (цифр меньше 10). */
+export function storedPhoneKey(value: string | null | undefined): string {
+  return phoneKey(value) ?? "";
+}
+
 /** E-mail для сравнения: без пробелов и регистра; без «@» — null. */
 export function emailKey(value: string | null | undefined): string | null {
   const e = (value ?? "").trim().toLowerCase();

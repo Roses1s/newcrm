@@ -205,7 +205,11 @@ export function sumManagerStats(rows: ManagerStat[]): ManagerTotals {
 
 /** Месяцы для переключателя: где есть заявки или лиды, и текущий — новые сверху. */
 export function periodOptions(dates: (Date | string)[], current: string): string[] {
-  const set = new Set<string>([current]);
-  for (const d of dates) set.add(monthKeyOf(d));
+  return sortPeriods(dates.map((d) => monthKeyOf(d)), current);
+}
+
+/** То же по готовым ключам «YYYY-MM» (0.19.6: месяцы считает БД). */
+export function sortPeriods(months: string[], current: string): string[] {
+  const set = new Set<string>([current, ...months.filter((m) => /^\d{4}-\d{2}$/.test(m))]);
   return [...set].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
 }

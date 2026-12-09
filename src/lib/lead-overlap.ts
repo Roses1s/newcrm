@@ -12,6 +12,19 @@ import type { LeadOverlap } from "@/lib/types";
 
 const MAX_PER_FIELD = 5;
 
+/**
+ * Досчитать Lead.phoneKey у записей, где он ещё null (лиды до 0.19.6, из
+ * seed). То же правило, что phoneKey(): только цифры, последние 10; меньше
+ * 10 цифр — "". Запрос по индексу, без таких записей ничего не делает.
+ */
+async function fillPhoneKeys(): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "Lead" SET "phoneKey" = CASE
+      WHEN length(regexp_replace(phone, '[^0-9]', '', 'g')) >= 10 THEN right(regexp_replace(phone, '[^0-9]', '', 'g'), 10)
+      ELSE '' END
+    WHERE "phoneKey" IS NULL`;
+}
+
 /** Пересечения для введённых ИНН, телефона и e-mail; `exceptId` — сам лид (страница лида). */
 export async function findLeadOverlaps(
   viewer: SessionPayload,
@@ -23,9 +36,19 @@ export async function findLeadOverlaps(
   const [byInn, byEmail, phones] = await Promise.all([
     keys.inn ? prisma.lead.findMany({ where: { inn: keys.inn, ...not }, select: { id: true }, take: MAX_PER_FIELD }) : [],
     keys.email ? prisma.lead.findMany({ where: { email: keys.email, ...not }, select: { id: true }, take: MAX_PER_FIELD }) : [],
-    // Телефон хранится как введён («+7 (900) …») — сравниваем последние 10 цифр в JS.
-    keys.phone ? prisma.lead.findMany({ where: not, select: { id: true, phone: true } }) : [],
+    // Телефон — по ключу Lead.phoneKey (индекс, 0.19.6); записи, где ключ
+    // ещё не посчитан (null), тоже берём и сверяем в JS — результат верный
+    // всегда, а ключи досчитываются ниже.
+    keys.phone
+      ? prisma.lead.findMany({
+          where: { OR: [{ phoneKey: keys.phone }, { phoneKey: null }], ...not },
+          select: { id: true, phone: true, phoneKey: true },
+        })
+      : [],
   ]);
+  if (phones.some((l) => l.phoneKey === null)) {
+    await fillPhoneKeys().catch((e) => console.error("Не удалось досчитать ключи телефонов:", e));
+  }
   const byPhone = phones.filter((l) => phoneKey(l.phone) === keys.phone).slice(0, MAX_PER_FIELD);
   const hits: { field: LeadOverlap["field"]; id: string }[] = [
     ...byInn.map((l) => ({ field: "inn" as const, id: l.id })),

@@ -1,7 +1,8 @@
 // «Аналитика → По менеджерам» (0.17.1). Запуск: npm run test:unit
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildManagerStats, NO_MANAGER_ROW, periodOptions, sumManagerStats } from "../../src/lib/monthly-stats";
+import { buildManagerStats, NO_MANAGER_ROW, periodOptions, sortPeriods, sumManagerStats } from "../../src/lib/monthly-stats";
+import { monthKeyOf, monthQueryRange } from "../../src/lib/order-money";
 
 const at = (month: string, day = 5) => `${month}-${String(day).padStart(2, "0")}T09:00:00Z`;
 const people = [
@@ -61,4 +62,22 @@ test("клиенты в отказе (0.19.1): строка «Без менед�
   assert.equal(total.newLeads, 2);
   // Без отказов строки нет.
   assert.ok(!buildManagerStats([reg("m1")], [], people, "2026-12").rows.some((r) => r.managerId === NO_MANAGER_ROW));
+});
+
+test("sortPeriods (0.19.6) — ключи из БД: текущий, без повторов и мусора, новые сверху", () => {
+  assert.deepEqual(sortPeriods(["2026-09", "2026-11", "2026-09", "", "2026-1"], "2026-12"), ["2026-12", "2026-11", "2026-09"]);
+  assert.deepEqual(sortPeriods([], "2027-01"), ["2027-01"]);
+});
+
+test("monthQueryRange (0.19.6) — с запасом в сутки покрывает весь месяц по МСК", () => {
+  const r = monthQueryRange("2026-12");
+  // 1 декабря 00:30 МСК = 30 ноября 21:30 UTC — внутри; 1 января 00:30 МСК — тоже внутри запаса.
+  for (const iso of ["2026-11-30T21:30:00Z", "2026-12-15T12:00:00Z", "2026-12-31T20:59:59Z"]) {
+    const d = new Date(iso);
+    assert.equal(monthKeyOf(d), "2026-12");
+    assert.ok(d >= r.gte && d < r.lt, iso);
+  }
+  const jan = monthQueryRange("2027-01");
+  assert.equal(jan.gte.toISOString(), "2026-12-31T00:00:00.000Z");
+  assert.equal(jan.lt.toISOString(), "2027-02-02T00:00:00.000Z");
 });

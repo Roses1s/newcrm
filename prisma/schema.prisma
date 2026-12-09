@@ -100,6 +100,10 @@ model Lead {
   company   String // Название компании или ФИО клиента
   contactName String? // ФИО контактного лица
   phone     String
+  /// Ключ телефона для пересечений (0.19.6): последние 10 цифр; "" — цифр
+  /// меньше 10; null — ещё не посчитан (старые записи — досчитываются сами,
+  /// см. src/lib/lead-overlap.ts). Пишется вместе с phone (createLead/updateLead).
+  phoneKey String?
   /// Этап воронки (из этапов ответственного менеджера). null — лид в отказе (0.19.1).
   stageId   String?
   stage     Stage?   @relation(fields: [stageId], references: [id], onDelete: Restrict)
@@ -145,6 +149,8 @@ model Lead {
   @@index([assignedManagerId])
   @@index([inn])
   @@index([refusedAt])
+  @@index([phoneKey])
+  @@index([createdAt])
 }
 
 /// Причина отказа (0.19.1). Список ведёт Admin; начальный — при первом
@@ -328,6 +334,8 @@ model Order {
 
   @@index([leadId])
   @@index([status])
+  /// «Дата заявки»: месячные итоги, план в меню, «Аналитика» (0.19.6).
+  @@index([createdAt])
 }
 
 /// Перевозчик — общий справочник для всех (с 0.17.2). Заявка хранит свою

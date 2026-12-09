@@ -18,6 +18,7 @@ import { isForeignKeyViolation } from "@/lib/prisma-errors";
 import { isFeedField } from "@/lib/feed-fields";
 import { ensureManagerStages, normStageName, transferLeads, type StageRow } from "@/lib/stages";
 import { findLeadOverlaps, innTakenError } from "@/lib/lead-overlap";
+import { storedPhoneKey } from "@/lib/overlap-core";
 import { canViewLead, leadEditError } from "@/lib/refusal";
 import type { CreateLeadInput, FeedItem, LeadDTO, LeadOverlap, UpdateLeadInput } from "@/lib/types";
 
@@ -133,6 +134,8 @@ export async function reorderLeads(
     allIds.push(...col.ids);
   }
   if (allIds.length === 0) return { ok: true };
+  // Один лид — одно место (иначе непонятно, какое сохранить).
+  if (new Set(allIds).size !== allIds.length) return { ok: false, error: "Некорректные данные" };
 
   const leads = await prisma.lead.findMany({
     where: { id: { in: allIds } },
@@ -140,6 +143,7 @@ export async function reorderLeads(
       id: true,
       assignedManagerId: true,
       stageId: true,
+      position: true,
       stage: { select: { name: true } },
       assignedManager: { select: { name: true } },
     },
@@ -189,14 +193,26 @@ export async function reorderLeads(
     }
   }
 
-  await prisma.$transaction(
-    updates.map((u) =>
-      prisma.lead.update({ where: { id: u.id }, data: { stageId: u.stageId, position: u.position } }),
-    ),
-  );
-
-  // История: смена этапа у перенесённых карточек.
-  await logStageChanges(prisma, session.userId, moved);
+  // Только изменившиеся карточки — одним запросом (0.19.6; раньше — UPDATE
+  // на каждую карточку колонки). История смены этапа — в той же транзакции:
+  // порядок и история сохраняются вместе или не сохраняются вовсе.
+  const changed = updates.filter((u) => {
+    const lead = byId.get(u.id)!;
+    return lead.stageId !== u.stageId || lead.position !== u.position;
+  });
+  await prisma.$transaction(async (tx) => {
+    if (changed.length > 0) {
+      const ids = changed.map((u) => u.id);
+      const stageIds = changed.map((u) => u.stageId);
+      const positions = changed.map((u) => u.position);
+      await tx.$executeRaw`
+        UPDATE "Lead" AS l
+        SET "stageId" = u.s, position = u.p, "updatedAt" = now()
+        FROM unnest(${ids}::text[], ${stageIds}::text[], ${positions}::int[]) AS u(id, s, p)
+        WHERE l.id = u.id`;
+    }
+    await logStageChanges(tx, session.userId, moved);
+  });
   for (const m of moved) revalidatePath(`/leads/${m.leadId}`);
   if (moved.length) revalidatePath("/clients");
 
@@ -418,6 +434,7 @@ export async function createLead(
       company,
       contactName,
       phone,
+      phoneKey: storedPhoneKey(phone),
       inn: req.inn ?? null,
       email: req.email ?? null,
       stageId: stage.id,
@@ -534,7 +551,12 @@ export async function updateLead(
     }
     const lead = await tx.lead.update({
       where: { id: existing.id },
-      data: { ...data, ...(newManagerId ? { assignedManagerId: newManagerId } : {}) },
+      data: {
+        ...data,
+        // Ключ телефона для пересечений — вместе с телефоном (0.19.6).
+        ...(data.phone !== undefined ? { phoneKey: storedPhoneKey(data.phone) } : {}),
+        ...(newManagerId ? { assignedManagerId: newManagerId } : {}),
+      },
       include: LEAD_INCLUDE,
     });
     // История: только смена этапа и ответственного (правки информации

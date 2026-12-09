@@ -18,20 +18,22 @@
 
 ---
 
-Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.5)
+Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.6)
 Задача: код-ревью проекта (отчёт был в чате) → заказчик: «Начинаем делать все
 по порядку». План действий из отчёта — 3 этапа, каждый — отдельная версия и
 выкатка (после «работает» — следующий этап):
-1. 0.19.5 безопасность — СДЕЛАНО, запушено: Node 22 в Dockerfile (+@types/node
+1. 0.19.5 безопасность — ВЫКАЧЕНО, «Работает»: Node 22 в Dockerfile (+@types/node
    22); лимит входа 30 неудач на email со всех IP (сброс при успехе); bcrypt
    12 + пересчёт старых хэшей при входе (needsRehash), seed/set-password — 12;
    CSP Report-Only + /api/csp-report (без входа, лимиты; строки «CSP:» в логе);
    soft() в layout — сбой меню (менеджеры, звонки, план) не роняет страницу.
    Проверки: tsc, unit 63/63, автотест 897 ✅ / 0 ❌ (~100 с из-за bcrypt 12).
-2. 0.19.6 БД: @@index([createdAt]) у Order; getManagerStats — фильтр по месяцу
-   (+ список месяцев отдельным запросом); Lead.phoneKey (+индекс, заполнить
-   старые) для пересечений; reorderLeads — один UPDATE (unnest) + история в
-   той же транзакции. Всё неразрушающее.
+2. 0.19.6 БД — СДЕЛАНО, запушено (README 5.20): индексы Order/Lead(createdAt);
+   getManagerStats — только месяц (monthQueryRange) + месяцы из БД (SQL, МСК);
+   Lead.phoneKey + индекс ("" — <10 цифр, null — не посчитан → fillPhoneKeys
+   досчитывает при проверке пересечений); reorderLeads — один UPDATE unnest
+   только изменившихся + история в транзакции. migrate diff: ADD COLUMN +
+   3 CREATE INDEX. Проверки: tsc, unit 65/65, автотест 914 ✅ / 0 ❌.
 3. Инженерная база: CI (GitHub Actions на push в arena/**, без деплоя, main не
    трогать), ESLint (next/core-web-vitals); Prisma GetPayload вместо
    `as unknown as`; переход на prisma migrate (0_init + resolve --applied —

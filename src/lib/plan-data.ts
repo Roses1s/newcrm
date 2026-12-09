@@ -5,11 +5,9 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { moneyOrNull } from "@/lib/mappers";
-import { exactMarginsByMonth, monthKeyOf, monthlyMarginTotal, type OrderForTotals } from "@/lib/order-money";
+import { exactMarginsByMonth, monthKeyOf, monthlyMarginTotal, monthQueryRange, type OrderForTotals } from "@/lib/order-money";
 import { planForMonth, type PlanEntry } from "@/lib/plan-core";
 import type { SessionUser, SidebarPlan, VatRate } from "@/lib/types";
-
-const DAY = 86_400_000;
 
 /** Записи планов по менеджерам (все месяцы). */
 export async function getPlanEntries(managerIds?: string[]): Promise<Map<string, PlanEntry[]>> {
@@ -34,12 +32,9 @@ export async function getPlansForMonth(managerIds: string[], month: string): Pro
 
 /** Маржа месяца: одного менеджера (managerId) или всех заявок (undefined). */
 export async function monthMargin(month: string, managerId?: string): Promise<number> {
-  const [y, m] = month.split("-").map(Number);
-  // С запасом в сутки — граница месяца по Москве; точный отбор — monthKeyOf.
-  const from = new Date(Date.UTC(y, m - 1, 1) - DAY);
-  const to = new Date(Date.UTC(y, m, 1) + DAY);
+  // С запасом в сутки (граница месяца по МСК); точный отбор — monthKeyOf.
   const rows = await prisma.order.findMany({
-    where: { createdAt: { gte: from, lt: to }, ...(managerId ? { lead: { assignedManagerId: managerId } } : {}) },
+    where: { createdAt: monthQueryRange(month), ...(managerId ? { lead: { assignedManagerId: managerId } } : {}) },
     select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
   });
   const list: OrderForTotals[] = rows
