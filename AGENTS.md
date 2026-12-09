@@ -89,8 +89,11 @@
    `docs/HANDOVER.md` очищен.
 6. Коммит запушен в текущую ветку. Заказчику дана команда деплоя.
 7. После push — проверка GitHub Actions («Проверка», `.github/workflows/check.yml`)
-   зелёная: `gh run list --branch <ветка> --limit 1`, при ошибке —
-   `gh run view <id> --log-failed`.
+   зелёная: `gh run watch <id> --exit-status` (id — из `gh run list --branch
+   <ветка> --limit 1`). Итог автотеста виден в аннотации («Итого: N ✅ 0 ❌»).
+   Полные логи (`gh run view <id> --log-failed`) из песочницы Arena не
+   скачиваются — хост логов закрыт; шаги и время — `gh api
+   repos/<o>/<r>/actions/jobs/<job id>`.
 
 ## 5. Если сессия оборвётся
 
