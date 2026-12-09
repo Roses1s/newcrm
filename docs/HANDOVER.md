@@ -18,7 +18,7 @@
 
 ---
 
-Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.7)
+Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.8)
 Задача: код-ревью проекта (отчёт был в чате) → заказчик: «Начинаем делать все
 по порядку». План действий из отчёта — 3 этапа, каждый — отдельная версия и
 выкатка (после «работает» — следующий этап):
@@ -35,19 +35,23 @@
    только изменившихся + история в транзакции. migrate diff: ADD COLUMN +
    3 CREATE INDEX. Проверки: tsc, unit 65/65, автотест 914 ✅ / 0 ❌.
 3. Инженерная база — план согласован («Согласен»), три версии:
-   - 0.19.7 — СДЕЛАНО: .github/workflows/check.yml (push arena/** и PR:
+   - 0.19.7 — ВЫКАЧЕНО, «Работает»: .github/workflows/check.yml (push arena/** и PR:
      typecheck, lint, unit, build, smoke на Postgres 16 service), ESLint 9
      flat config (eslint.config.mjs, next/core-web-vitals + next/typescript),
      `npm run lint` = eslint --max-warnings 0; LeadWithRelations /
      OrderWithRelations = Prisma.*GetPayload (`satisfies Prisma.*Include`),
      FieldChange — type (подходит для InputJsonValue). Остались только
      обоснованные `as unknown as` в src/lib/db.ts (globalThis, Proxy).
-   - 0.19.8 — prisma migrate: prisma/migrations/0_init (migrate diff
-     --from-empty), CMD `migrate deploy`; переход на сервере АВТОМАТИЧЕСКИЙ
-     (обещано заказчику): нет _prisma_migrations и есть таблица Lead →
-     migrate diff --from-url --to-schema-datamodel --exit-code; пусто →
-     migrate resolve --applied 0_init; расхождение → остановка с понятным
-     сообщением, база не меняется. Проверить на стенде на «старой» и пустой БД.
+   - 0.19.8 — СДЕЛАНО: prisma/migrations/0_init (+ migration_lock.toml),
+     prisma/baseline.prisma (снимок схемы 0_init — не менять),
+     prisma/migrate-db.ts (Dockerfile CMD: migrate-db.ts && npm run start):
+     есть _prisma_migrations → deploy; пусто → deploy; старая база →
+     prepare-db → migrate diff --from-url --to-schema-datamodel baseline
+     --exit-code → resolve --applied 0_init → deploy; расхождение → exit 1,
+     база не меняется. CI: задание migrations (db push baseline + seed →
+     переход, данные на месте, повторный запуск; drift → стоп; пустая база)
+     и в check — «миграции = схема» с shadow DB. Стенд: reset-db применяет SQL
+     миграций; scripts/sandbox/new-migration.sh. Автотест 918.
    - 0.19.9 — разбить order-page.tsx (шапка/статус, данные, маршрут, деньги,
      перевозчик, файлы, чаттер) и smoke.mjs (по разделам + общие помощники);
      число проверок то же.
