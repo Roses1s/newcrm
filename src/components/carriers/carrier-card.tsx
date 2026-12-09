@@ -10,6 +10,7 @@ import { useBoardSearch } from "@/components/board-search";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { CarrierForm, DeleteCarrier } from "@/components/carriers/carriers-view";
+import { CARRIERS_LIST_HREF } from "@/components/carriers/carriers-header";
 import { DirectionsTable, TripsTable } from "@/components/carriers/directions-view";
 import type { CarrierRow, CarrierTrip } from "@/lib/types";
 
@@ -42,7 +43,7 @@ export function CarrierCard({ carrier, trips }: { carrier: CarrierRow; trips: Ca
     <div className="flex flex-col gap-4" data-carrier-card={carrier.id}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href="/carriers" className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
+          <Link href={CARRIERS_LIST_HREF} className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
             Перевозчики
           </Link>
@@ -119,7 +120,7 @@ export function CarrierCard({ carrier, trips }: { carrier: CarrierRow; trips: Ca
       </Dialog>
       <Dialog open={dialog === "delete"} onOpenChange={(o) => !o && setDialog(null)}>
         {dialog === "delete" && (
-          <DeleteCarrier carrier={carrier} onClose={() => setDialog(null)} onDone={() => router.push("/carriers")} />
+          <DeleteCarrier carrier={carrier} onClose={() => setDialog(null)} onDone={() => router.push(CARRIERS_LIST_HREF)} />
         )}
       </Dialog>
     </div>

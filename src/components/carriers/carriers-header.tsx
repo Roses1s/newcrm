@@ -2,14 +2,18 @@ import Link from "next/link";
 import { List, Route } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+/** Вкладка со списком перевозчиков (0.19.4): `/carriers` — «Направления». */
+export const CARRIERS_LIST_HREF = "/carriers?view=list";
+
 /**
  * Заголовок раздела «Перевозчики» с переключателем вкладок (0.17.3):
- * «Перевозчики» (`/carriers`) и «Направления» (`/carriers?view=directions`).
+ * «Направления» (`/carriers`, по умолчанию с 0.19.4) и «Перевозчики»
+ * (`/carriers?view=list`).
  */
 export function CarriersHeader({ active, action }: { active: "list" | "directions"; action?: React.ReactNode }) {
   const tabs = [
-    { value: "list" as const, label: "Перевозчики", href: "/carriers", icon: List },
-    { value: "directions" as const, label: "Направления", href: "/carriers?view=directions", icon: Route },
+    { value: "directions" as const, label: "Направления", href: "/carriers", icon: Route },
+    { value: "list" as const, label: "Перевозчики", href: CARRIERS_LIST_HREF, icon: List },
   ];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">

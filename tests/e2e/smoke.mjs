@@ -2178,8 +2178,8 @@ console.log('\n▶ 0.17.2: «Перевозчики»');
   // Раздел, меню, поиск в шапке.
   const A = await login('calls-a@detroid.ru', 'CallsPass123');
   const B = await login('calls-b@detroid.ru', 'CallsPass123');
-  let p = await page('/carriers', A.cookie);
-  check('/carriers у менеджера — общий справочник', p.status === 200 && p.html.includes('data-carriers') && list.every((c) => p.html.includes(`data-carrier-row="${c.id}"`) || c.id === mag.id));
+  let p = await page('/carriers?view=list', A.cookie);
+  check('/carriers?view=list у менеджера — общий справочник', p.status === 200 && p.html.includes('data-carriers') && list.every((c) => p.html.includes(`data-carrier-row="${c.id}"`) || c.id === mag.id));
   check('колонки: перевозчик, ИНН, контакт, e-mail, заявок, последняя заявка',
     ['Перевозчик</th>', 'ИНН</th>', 'Контакт</th>', 'E-mail</th>', 'Заявок</th>', 'Последняя заявка</th>'].every((t) => p.html.includes(t)));
   check('пункт меню «Перевозчики»', p.html.includes('href="/carriers"') && p.html.includes('Перевозчики'));
@@ -2257,7 +2257,7 @@ console.log('\n▶ 0.17.2: «Перевозчики»');
   check('правка и удаление перевозчика заявку не меняют', kept.carrierName === 'ООО «Северный путь+»' && kept.carrierInn === '7712345678' && kept.carrierContact === 'Ирина', JSON.stringify(kept));
   o = await action('copyOrder', [blank.id], { cookie: A.cookie, path: '/orders' });
   check('копия заявки с удалённым перевозчиком — он снова в справочнике', o.data?.ok === true && (await byInn('7712345678'))[0]?.name === 'ООО «Северный путь+»');
-  p = await page('/carriers', B.cookie);
+  p = await page('/carriers?view=list', B.cookie);
   const vrow = (() => { const i = p.html.indexOf(`data-carrier-row="${veter.id}"`); return p.html.slice(i, p.html.indexOf('</tr>', i)); })();
   check('«Заявок» у нового перевозчика — 2 (по ИНН, разные названия)', new RegExp(`data-c-count[^>]*>2<`).test(vrow), vrow.slice(0, 300));
   p = await page(`/orders/${ord.number}`, A.cookie);
@@ -2295,7 +2295,7 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   // Вкладка «Направления».
   let p = await page('/carriers?view=directions', A.cookie);
   check('/carriers?view=directions у менеджера', p.status === 200 && p.html.includes('data-directions'), p.status);
-  check('вкладки «Перевозчики | Направления», активна «Направления»', /data-carriers-tab="directions"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="directions"/.test(p.html) && p.html.includes('href="/carriers?view=directions"'));
+  check('вкладки «Направления | Перевозчики», активна «Направления»', /data-carriers-tab="directions"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="directions"/.test(p.html) && p.html.includes('href="/carriers?view=list"'));
   let row = rowOf(p.html, 'data-direction', DIR);
   check('направление: «г. Смоукград», «смоукград», «ТЕСТОПОЛЬ» — одно; через промежуточные — тоже', num(row, 'data-d-trips') === '3', row.slice(0, 300));
   check('перевозчиков на направлении — 2 (ИНН и без ИНН)', num(row, 'data-d-carriers') === '2');
@@ -2306,15 +2306,26 @@ console.log('\n▶ 0.17.3: «Перевозчики → Направления»
   check('последний рейс — дата и перевозчик', row.includes('20.11.2026') && row.includes('ИП Направленцев'));
   check('клиента и ставки клиента на странице нет', !p.html.includes(leadA.company) && !p.html.includes(leadB.company) && !p.html.includes('123456') && !p.html.includes(K(123456)));
   check('направления видит и Admin', (await page('/carriers?view=directions', ADMIN)).html.includes(`data-direction="${DIR}"`));
-  check('вкладка «Перевозчики» по умолчанию', /data-carriers-tab="list"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="list"/.test((await page('/carriers', A.cookie)).html));
+  {
+    const d0 = (await page('/carriers', A.cookie)).html;
+    const order = [...d0.matchAll(/data-carriers-tab="(\w+)"/g)].map((m) => m[1]).join(',');
+    check('0.19.4: вкладки по порядку «Направления» → «Перевозчики»', order === 'directions,list', order);
+    check('0.19.4: /carriers открывает «Направления»', d0.includes(`data-direction="${DIR}"`)
+      && /data-carriers-tab="directions"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="directions"/.test(d0)
+      && /data-carriers-tab="directions"[^>]*href="\/carriers"/.test(d0) && /data-carriers-tab="list"[^>]*href="\/carriers\?view=list"/.test(d0));
+    check('0.19.4: старый адрес ?view=directions — тоже «Направления»', (await page('/carriers?view=directions', A.cookie)).html.includes(`data-direction="${DIR}"`));
+    const l0 = (await page('/carriers?view=list', A.cookie)).html;
+    check('0.19.4: ?view=list — вкладка «Перевозчики» со списком', l0.includes('data-carrier-row=') && /data-carriers-tab="list"[^>]*aria-current="page"|aria-current="page"[^>]*data-carriers-tab="list"/.test(l0));
+  }
 
   // Карточка перевозчика.
   const c1 = (await db.query(`select id from "Carrier" where inn='7736207543'`)).rows[0];
   const c3 = (await db.query(`select id from "Carrier" where "nameKey"='ип направленцев'`)).rows[0];
-  p = await page('/carriers', B.cookie);
+  p = await page('/carriers?view=list', B.cookie);
   check('название в списке — ссылка на карточку', p.html.includes(`href="/carriers/${c1.id}"`));
   p = await page(`/carriers/${c1.id}`, B.cookie);
   check('карточка перевозчика (другой менеджер)', p.status === 200 && p.html.includes(`data-carrier-card="${c1.id}"`) && p.html.includes('ООО «Направление-1»'), p.status);
+  check('0.19.4: «← Перевозчики» в карточке ведёт на список', p.html.includes('href="/carriers?view=list"'));
   check('реквизиты: ИНН, «Заявок» — все заявки с ним (4)', p.html.includes('7736207543') && /data-req="count"[^]*?>4</.test(p.html));
   check('направления перевозчика: туда 2, обратно 1', num(rowOf(p.html, 'data-direction', DIR), 'data-d-trips') === '2' && num(rowOf(p.html, 'data-direction', BACK), 'data-d-trips') === '1');
   check('рейсы — только со ставкой (3), свежие сверху', [o5, o2, o1].every((o) => p.html.includes(`data-trip="${o.number}"`)) && !p.html.includes(`data-trip="${o4.number}"`)
