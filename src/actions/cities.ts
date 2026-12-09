@@ -11,6 +11,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { InputError } from "@/lib/input";
 import { getCityOptions } from "@/lib/cities-data";
 import { dadata } from "@/lib/dadata";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
@@ -28,7 +29,6 @@ const SEED_LOCKED = "Город из начального списка или Da
 const DADATA_STALE = "Подсказка DaData устарела — введите название ещё раз";
 const MAX_REGION = 100;
 
-class InputError extends Error {}
 
 /** Города справочника для подсказок (загружаются при первом фокусе поля). */
 export async function listCityOptions(): Promise<Result<{ cities: CityOption[] }>> {

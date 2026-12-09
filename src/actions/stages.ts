@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { cleanName } from "@/lib/input";
 import { MAX_STAGE_NAME } from "@/lib/constants";
 import { logStageChanges } from "@/lib/lead-events";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/prisma-errors";
@@ -48,14 +49,12 @@ async function loadOwnStage(session: SessionPayload, stageId: unknown) {
   return stage;
 }
 
-function cleanName(raw: unknown): string | { error: string } {
-  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!name) return { error: "Введите название этапа" };
-  if (name.length > MAX_STAGE_NAME) {
-    return { error: `Название этапа — не длиннее ${MAX_STAGE_NAME} символов` };
-  }
-  return name;
-}
+const cleanStageName = (raw: unknown) =>
+  cleanName(raw, {
+    max: MAX_STAGE_NAME,
+    empty: "Введите название этапа",
+    tooLong: `Название этапа — не длиннее ${MAX_STAGE_NAME} символов`,
+  });
 
 async function nameTaken(ownerId: string, name: string, exceptId?: string): Promise<boolean> {
   const stages = await prisma.stage.findMany({ where: { ownerId }, select: { id: true, name: true } });
@@ -83,7 +82,7 @@ export async function createStage(input: {
   const ownerId = await resolveOwner(session, input?.managerId);
   if (typeof ownerId !== "string") return { ok: false, error: ownerId.error };
 
-  const name = cleanName(input?.name);
+  const name = cleanStageName(input?.name);
   if (typeof name !== "string") return { ok: false, error: name.error };
 
   const stages = await ensureManagerStages(prisma, ownerId);
@@ -115,7 +114,7 @@ export async function renameStage(stageId: string, rawName: string): Promise<Res
   const stage = await loadOwnStage(session, stageId);
   if (!stage) return { ok: false, error: "Этап не найден" };
 
-  const name = cleanName(rawName);
+  const name = cleanStageName(rawName);
   if (typeof name !== "string") return { ok: false, error: name.error };
   if (name === stage.name) return { ok: true };
   if (await nameTaken(stage.ownerId, name, stage.id)) {

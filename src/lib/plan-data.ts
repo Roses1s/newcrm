@@ -34,17 +34,17 @@ export async function getPlansForMonth(managerIds: string[], month: string): Pro
 export async function monthMargin(month: string, managerId?: string): Promise<number> {
   // С запасом в сутки (граница месяца по МСК); точный отбор — monthKeyOf.
   const rows = await prisma.order.findMany({
-    where: { createdAt: monthQueryRange(month), ...(managerId ? { lead: { assignedManagerId: managerId } } : {}) },
-    select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
+    where: { orderDate: monthQueryRange(month), ...(managerId ? { lead: { assignedManagerId: managerId } } : {}) },
+    select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, orderDate: true },
   });
   const list: OrderForTotals[] = rows
-    .filter((o) => monthKeyOf(o.createdAt) === month)
+    .filter((o) => monthKeyOf(o.orderDate) === month)
     .map((o) => ({
       clientRate: moneyOrNull(o.clientRate),
       carrierRate: moneyOrNull(o.carrierRate),
       clientVat: o.clientVat as VatRate,
       carrierVat: o.carrierVat as VatRate,
-      createdAt: o.createdAt,
+      createdAt: o.orderDate,
     }));
   return monthlyMarginTotal(exactMarginsByMonth(list));
 }

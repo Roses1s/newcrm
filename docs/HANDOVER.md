@@ -18,7 +18,7 @@
 
 ---
 
-Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.10)
+Ветка: arena/176fe04c-newcrm, последний коммит этой задачи: см. `git log` (v0.19.11)
 Задача: код-ревью проекта (отчёт был в чате) → заказчик: «Начинаем делать все
 по порядку». План действий из отчёта — 3 этапа, каждый — отдельная версия и
 выкатка (после «работает» — следующий этап):
@@ -58,7 +58,7 @@
      smoke/01…18 (разбивка скриптом по анализу областей видимости: общие
      переменные — только ADMIN/MGR2/MGR3/adminId/m1–m3 из части 01; p, r —
      свои в каждой части). Проверок 918, как было. ВЫКАЧЕНО, «Работает».
-   - 0.19.10 — СДЕЛАНО (ждём выкатку): 3.4 logout/route.ts — Sec-Fetch-Site
+   - 0.19.10 — ВЫКАЧЕНО (AUDIT и backups/uploads-*.tar.gz на сервере есть): 3.4 logout/route.ts — Sec-Fetch-Site
      cross-site/same-site + действующая сессия → 303 /leads; 3.5 deleteFeedItem
      where { id, leadId, orderId: scope }; 5.2 src/lib/audit.ts — audit() после
      каждого успешного удаления (лид, заявка, примечание, история, сотрудник,
@@ -67,9 +67,15 @@
      docker-entrypoint.sh — find ! -user/! -group node -exec chown. Стенд:
      app.sh пишет лог в $CRM_SANDBOX/app.log, smoke.sh и CI передают
      E2E_APP_LOG — часть 19 сверяет строки AUDIT. Проверок 934.
-   - Дальше 0.19.11 (согласовано): 1.3 InputError/cleanName → src/lib/input.ts;
-     2.3 orderDate @map("createdAt") новой миграцией (данные не меняются);
-     4.5 memo(LeadCard). Потом обсудить 1.2 сервисный слой.
+     Первый deploy после изменения deploy.sh выполнял старую версию (bash
+     дочитывает открытый файл) — копия uploads появилась со второго запуска.
+   - 0.19.11 — СДЕЛАНО (ждём выкатку): 1.3 src/lib/input.ts (InputError,
+     squish, cleanName) — orders/cities/stages/tags/refusal; 2.3 Order.orderDate
+     @map("createdAt") — migrate diff пустой, миграции нет; DTO/формы/API
+     по-прежнему createdAt; 4.5 LeadCard = memo, handleOpen/handlePriority —
+     useCallback; deploy.sh — sha256 себя до/после git pull, изменился →
+     exec заново (DEPLOY_REEXEC=1). Часть 20, проверок 942. Дальше —
+     обсудить с заказчиком 1.2 сервисный слой; CSP — по логам за 1–2 дня.
    ЭТАП 3 ЗАКРЫТ. Дальше — пункты 🟢 из отчёта (1.2 сервисный слой, 1.3
    InputError/cleanName → src/lib/input.ts, 2.3 orderDate @map, 3.4, 3.5,
    4.5 memo(LeadCard), 5.2 audit(), 6.3) — заказчику сначала план.

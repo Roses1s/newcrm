@@ -31,7 +31,7 @@ export async function getCarriers(): Promise<CarrierRow[]> {
     }),
     prisma.order.findMany({
       where: { OR: [{ carrierName: { not: null } }, { carrierInn: { not: null } }] },
-      select: { carrierName: true, carrierInn: true, createdAt: true },
+      select: { carrierName: true, carrierInn: true, orderDate: true },
     }),
   ]);
   const match = carrierMatcher(carriers);
@@ -40,10 +40,10 @@ export async function getCarriers(): Promise<CarrierRow[]> {
     const id = match(o);
     if (!id) continue;
     const s = stats.get(id);
-    if (!s) stats.set(id, { count: 1, last: o.createdAt });
+    if (!s) stats.set(id, { count: 1, last: o.orderDate });
     else {
       s.count += 1;
-      if (o.createdAt > s.last) s.last = o.createdAt;
+      if (o.orderDate > s.last) s.last = o.orderDate;
     }
   }
   return carriers.map((c) => {
@@ -123,7 +123,7 @@ export async function getCarrierTrips(viewer: SessionPayload, carrierId?: string
       select: {
         id: true,
         number: true,
-        createdAt: true,
+        orderDate: true,
         carrierName: true,
         carrierInn: true,
         vehicleType: true,
@@ -148,7 +148,7 @@ export async function getCarrierTrips(viewer: SessionPayload, carrierId?: string
     trips.push({
       orderId: o.id,
       number: o.number,
-      createdAt: o.createdAt.toISOString(),
+      createdAt: o.orderDate.toISOString(),
       ...route,
       carrierId: id,
       carrierName: name,

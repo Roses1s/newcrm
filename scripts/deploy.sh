@@ -11,7 +11,8 @@ set -euo pipefail
 # Скрипт никогда не читает ввод с клавиатуры: на новых версиях Docker
 # `docker compose exec` иначе может зависнуть в ожидании stdin.
 exec < /dev/null
-cd "$(dirname "$0")/.."
+SELF="$(readlink -f "$0")"
+cd "$(dirname "$SELF")/.."
 
 # Обязательные переменные (без них docker compose не запустится).
 for var in DB_PASSWORD JWT_SECRET; do
@@ -25,7 +26,16 @@ BRANCH="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
 echo "==> git pull (${BRANCH})"
 git fetch origin
 git checkout "${BRANCH}"
+SELF_BEFORE="$(sha256sum "$SELF")"
 git pull --ff-only origin "${BRANCH}"
+
+# Если git pull обновил сам deploy.sh — запускаем его заново, уже новую версию
+# (0.19.11). Иначе bash дочитывает старый файл и новые шаги срабатывают только
+# со следующего запуска. Повторный запуск git pull ничего не скачивает.
+if [ -z "${DEPLOY_REEXEC:-}" ] && [ "$(sha256sum "$SELF")" != "$SELF_BEFORE" ]; then
+  echo "==> deploy.sh обновился — запускаю новую версию"
+  exec env DEPLOY_REEXEC=1 BRANCH="${BRANCH}" bash "$SELF" "$@"
+fi
 
 echo "==> Резервная копия БД"
 mkdir -p backups

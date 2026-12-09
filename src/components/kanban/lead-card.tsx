@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { Draggable } from "@hello-pangea/dnd";
 import { ClipboardList, Flame, Phone } from "lucide-react";
 import type { BoardLeadDTO } from "@/lib/types";
@@ -21,7 +22,10 @@ function callState(day: string | null): { cls: string; title: string } {
   return { cls: "border-border bg-surface-2 text-muted-foreground", title: label };
 }
 
-export function LeadCard({
+// memo (0.19.11): на доске сотни карточек; при перетаскивании, поиске или смене
+// приоритета перерисовываются только изменившиеся. Обработчики приходят с доски
+// постоянными (useCallback в kanban-board.tsx), лид не изменился — тот же объект.
+export const LeadCard = memo(function LeadCard({
   lead,
   index,
   onOpen,
@@ -103,4 +107,4 @@ export function LeadCard({
       )}
     </Draggable>
   );
-}
+});

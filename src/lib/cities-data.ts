@@ -32,7 +32,7 @@ export async function getCitiesScreen(viewer: SessionPayload): Promise<{
       select: {
         city: true,
         cityId: true,
-        order: { select: { id: true, number: true, createdAt: true, lead: { select: { assignedManagerId: true } } } },
+        order: { select: { id: true, number: true, orderDate: true, lead: { select: { assignedManagerId: true } } } },
       },
     }),
     prisma.city.findMany({
@@ -47,7 +47,7 @@ export async function getCitiesScreen(viewer: SessionPayload): Promise<{
     order: {
       id: s.order.id,
       number: s.order.number,
-      createdAt: s.order.createdAt.toISOString(),
+      createdAt: s.order.orderDate.toISOString(),
       canOpen: isAdmin || s.order.lead.assignedManagerId === viewer.userId,
     },
   }));

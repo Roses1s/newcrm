@@ -173,7 +173,7 @@ export function toOrderDTO(o: OrderWithRelations): OrderDTO {
     driverPhone: o.driverPhone,
     vehiclePlate: o.vehiclePlate,
     comment: o.comment,
-    createdAt: iso(o.createdAt),
+    createdAt: iso(o.orderDate),
     updatedAt: iso(o.updatedAt),
   };
 }

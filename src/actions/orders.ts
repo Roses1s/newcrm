@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { isForeignKeyViolation, isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { getSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { InputError } from "@/lib/input";
 import { isOrderStatus, VAT_VALUES } from "@/lib/constants";
 import { removeAttachmentFiles } from "@/lib/uploads";
 import { ORDER_INCLUDE, toOrderDTO } from "@/lib/mappers";
@@ -64,7 +65,6 @@ type OrderData = {
   comment: string | null;
 };
 
-class InputError extends Error {}
 
 /** Поля перевозчика в заявке — при их изменении обновляется справочник (0.17.2). */
 const CARRIER_FIELDS = ["carrierName", "carrierInn", "carrierContact", "carrierEmail"] as const;
@@ -440,7 +440,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
         data: {
           ...data,
           number: n,
-          ...(createdAt ? { createdAt } : {}),
+          ...(createdAt ? { orderDate: createdAt } : {}),
           leadId: lead.id,
           createdById: session.userId,
           stops: {
@@ -582,21 +582,21 @@ export async function setOrderCreatedAt(id: string, day: string): Promise<OrderR
 
   const own = await loadOwnOrder(session, id);
   if (typeof own === "string") return { ok: false, error: own };
-  const current = await prisma.order.findUnique({ where: { id: own.id }, select: { createdAt: true } });
+  const current = await prisma.order.findUnique({ where: { id: own.id }, select: { orderDate: true } });
   if (!current) return { ok: false, error: ORDER_GONE };
 
   let createdAt: Date | null;
   try {
-    createdAt = createdAtFrom(day, current.createdAt);
+    createdAt = createdAtFrom(day, current.orderDate);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
   }
   if (!createdAt) return { ok: false, error: "Укажите дату создания" };
-  if (createdAt.getTime() === current.createdAt.getTime()) return { ok: true, order: await loadDTO(own.id) };
+  if (createdAt.getTime() === current.orderDate.getTime()) return { ok: true, order: await loadDTO(own.id) };
 
   try {
-    await prisma.order.update({ where: { id: own.id }, data: { createdAt } });
+    await prisma.order.update({ where: { id: own.id }, data: { orderDate: createdAt } });
   } catch (e) {
     if (isNotFound(e)) return { ok: false, error: ORDER_GONE };
     throw e;

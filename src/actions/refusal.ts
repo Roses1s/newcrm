@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { cleanName } from "@/lib/input";
 import { logLeadEvent } from "@/lib/lead-events";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { ensureManagerStages } from "@/lib/stages";
@@ -169,12 +170,12 @@ async function requireAdmin(): Promise<string | null> {
   return null;
 }
 
-function cleanReasonName(raw: unknown): string | { error: string } {
-  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!name) return { error: "Введите причину" };
-  if (name.length > REFUSAL_LIMITS.reason) return { error: `Причина — не длиннее ${REFUSAL_LIMITS.reason} символов` };
-  return name;
-}
+const cleanReasonName = (raw: unknown) =>
+  cleanName(raw, {
+    max: REFUSAL_LIMITS.reason,
+    empty: "Введите причину",
+    tooLong: `Причина — не длиннее ${REFUSAL_LIMITS.reason} символов`,
+  });
 
 async function sameNameExists(name: string, exceptId?: string): Promise<boolean> {
   const all = await prisma.refusalReason.findMany({ select: { id: true, name: true } });

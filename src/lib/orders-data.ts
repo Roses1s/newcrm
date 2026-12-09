@@ -40,7 +40,7 @@ export async function getOrders(
 export async function getMonthlyStats(managerId: string | null): Promise<MonthStat[]> {
   const rows = await prisma.order.findMany({
     where: managerId ? { lead: { assignedManagerId: managerId } } : {},
-    select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
+    select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, orderDate: true },
   });
   return buildMonthlyStats(
     rows.map((o) => ({
@@ -48,7 +48,7 @@ export async function getMonthlyStats(managerId: string | null): Promise<MonthSt
       carrierRate: moneyOrNull(o.carrierRate),
       clientVat: o.clientVat as VatRate,
       carrierVat: o.carrierVat as VatRate,
-      createdAt: o.createdAt,
+      createdAt: o.orderDate,
     })),
   );
 }
@@ -67,13 +67,13 @@ export async function getManagerStats(
   const range = period ? monthQueryRange(period) : undefined;
   const [orders, leads, ownerRows, monthRows] = await Promise.all([
     prisma.order.findMany({
-      where: range ? { createdAt: range } : {},
+      where: range ? { orderDate: range } : {},
       select: {
         clientRate: true,
         carrierRate: true,
         clientVat: true,
         carrierVat: true,
-        createdAt: true,
+        orderDate: true,
         lead: { select: { assignedManagerId: true } },
       },
     }),
@@ -104,7 +104,7 @@ export async function getManagerStats(
       carrierRate: moneyOrNull(o.carrierRate),
       clientVat: o.clientVat as VatRate,
       carrierVat: o.carrierVat as VatRate,
-      createdAt: o.createdAt,
+      createdAt: o.orderDate,
     })),
     leads.map((l) => ({ managerId: l.assignedManagerId, createdAt: l.createdAt })),
     people,
@@ -176,7 +176,7 @@ export async function getClients(
       assignedManagerId: true,
       assignedManager: { select: { id: true, name: true } },
       orders: {
-        select: { status: true, clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, createdAt: true },
+        select: { status: true, clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, orderDate: true },
       },
     },
     orderBy: { company: "asc" },
@@ -190,7 +190,7 @@ export async function getClients(
       // название, контакт, ИНН, теги (0.16.2), телефон и дата последней заявки
       // (0.16.3), этап, менеджер. Число заявок и суммы в браузер не передаются.
       let last: Date | null = null;
-      for (const o of l.orders) if (!last || o.createdAt > last) last = o.createdAt;
+      for (const o of l.orders) if (!last || o.orderDate > last) last = o.orderDate;
       return {
         id: l.id,
         company: l.company,
@@ -220,7 +220,7 @@ export async function getClients(
     for (const o of l.orders) {
       const status = o.status as OrderStatus;
       if (getOrderStatusMeta(status).active) active++;
-      if (!last || o.createdAt > last) last = o.createdAt;
+      if (!last || o.orderDate > last) last = o.orderDate;
       // Суммы — в копейках (точно).
       const client = moneyOrNull(o.clientRate);
       const carrier = moneyOrNull(o.carrierRate);
@@ -230,7 +230,7 @@ export async function getClients(
         carrierRate: carrier,
         clientVat: o.clientVat as VatRate,
         carrierVat: o.carrierVat as VatRate,
-        createdAt: o.createdAt,
+        createdAt: o.orderDate,
       });
     }
     // Маржа клиента — по правилу реестра «по месяцам» (0.16.0).

@@ -329,13 +329,15 @@ model Order {
   events      LeadEvent[]
   attachments Attachment[]
 
-  createdAt DateTime @default(now())
+  /// «Дата заявки» — её можно править (месяц заявки для итогов, плана и аналитики).
+  /// До 0.19.11 поле называлось createdAt; столбец в базе прежний ("createdAt").
+  orderDate DateTime @default(now()) @map("createdAt")
   updatedAt DateTime @updatedAt
 
   @@index([leadId])
   @@index([status])
   /// «Дата заявки»: месячные итоги, план в меню, «Аналитика» (0.19.6).
-  @@index([createdAt])
+  @@index([orderDate])
 }
 
 /// Перевозчик — общий справочник для всех (с 0.17.2). Заявка хранит свою

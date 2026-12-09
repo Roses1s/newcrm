@@ -11,6 +11,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSession, type SessionPayload } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { cleanName } from "@/lib/input";
 import { MAX_TAG_NAME, MAX_TAGS_PER_OWNER } from "@/lib/constants";
 import { isNotFound, isUniqueViolation } from "@/lib/prisma-errors";
 import { STAGE_COLOR_KEYS, normTagName } from "../../prisma/stages-core";
@@ -51,12 +52,12 @@ async function leadTags(db: Db, leadId: string): Promise<TagDTO[]> {
   return rows.map((r) => r.tag);
 }
 
-function cleanName(raw: unknown): string | { error: string } {
-  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!name) return { error: "Введите название тега" };
-  if (name.length > MAX_TAG_NAME) return { error: `Название тега — не длиннее ${MAX_TAG_NAME} символов` };
-  return name;
-}
+const cleanTagName = (raw: unknown) =>
+  cleanName(raw, {
+    max: MAX_TAG_NAME,
+    empty: "Введите название тега",
+    tooLong: `Название тега — не длиннее ${MAX_TAG_NAME} символов`,
+  });
 
 function isColor(c: unknown): c is string {
   return typeof c === "string" && (STAGE_COLOR_KEYS as readonly string[]).includes(c);
@@ -102,7 +103,7 @@ export async function createLeadTag(input: {
   const lead = await loadLead(session, input?.leadId);
   if (!lead) return { ok: false, error: "Нет доступа к этому лиду" };
 
-  const name = cleanName(input.name);
+  const name = cleanTagName(input.name);
   if (typeof name !== "string") return { ok: false, error: name.error };
   const color = isColor(input.color) ? input.color : "slate";
   const ownerId = lead.assignedManagerId;

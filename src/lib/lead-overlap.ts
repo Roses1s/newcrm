@@ -66,7 +66,7 @@ export async function findLeadOverlaps(
       stage: { select: { name: true } },
       refusalReason: true,
       refusedAt: true,
-      orders: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+      orders: { select: { orderDate: true }, orderBy: { orderDate: "desc" }, take: 1 },
     },
   });
   const byId = new Map(leads.map((l) => [l.id, l]));
@@ -83,7 +83,7 @@ export async function findLeadOverlaps(
         company: l.company,
         managerName: l.assignedManager?.name ?? null,
         stageName: l.stage?.name ?? null,
-        lastOrderAt: l.orders[0]?.createdAt.toISOString() ?? null,
+        lastOrderAt: l.orders[0]?.orderDate.toISOString() ?? null,
         own,
         // Лид в отказе (0.19.1) открывает любой — чтобы взять себе.
         canOpen: own || isAdmin || refused,

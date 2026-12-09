@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Info, Plus, X } from "lucide-react";
@@ -100,11 +100,17 @@ export function KanbanBoard({
     setSaveError(msg);
   }
 
-  function handleOpen(lead: BoardLeadDTO) {
-    // Игнорируем клик, если он произошёл сразу после перетаскивания.
-    if (draggingRef.current) return;
-    router.push(`/leads/${lead.id}`);
-  }
+  // handleOpen и handlePriority — постоянные ссылки (useCallback): карточка лида
+  // обёрнута в memo (0.19.11) и перерисовывается, только если изменился её лид
+  // или место в колонке, а не при каждом изменении доски.
+  const handleOpen = useCallback(
+    (lead: BoardLeadDTO) => {
+      // Игнорируем клик, если он произошёл сразу после перетаскивания.
+      if (draggingRef.current) return;
+      router.push(`/leads/${lead.id}`);
+    },
+    [router],
+  );
 
   /** Новый лид — добавляем на доску (если он относится к текущей доске). */
   function handleCreated(lead: LeadDTO) {
@@ -124,7 +130,7 @@ export function KanbanBoard({
     });
   }
 
-  function handlePriority(lead: BoardLeadDTO, priority: number) {
+  const handlePriority = useCallback((lead: BoardLeadDTO, priority: number) => {
     if (lead.priority === priority) return;
     const patch = (p: number) =>
       setCards((prev) => {
@@ -140,10 +146,10 @@ export function KanbanBoard({
       const res = await safe(setLeadPriority)(lead.id, priority);
       if (!res.ok) {
         patch(lead.priority);
-        showError(res.error ?? "Не удалось сохранить приоритет");
+        setSaveError(res.error ?? "Не удалось сохранить приоритет");
       }
     });
-  }
+  }, []);
 
   // ---- Этапы -------------------------------------------------------------
 

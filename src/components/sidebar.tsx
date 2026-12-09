@@ -24,7 +24,7 @@ import { ProfileMenu } from "@/components/profile-menu";
 import { PlanWidget } from "@/components/plan/plan-progress";
 import type { Role, SessionUser, SidebarPlan } from "@/lib/types";
 
-const APP_VERSION = "0.19.10";
+const APP_VERSION = "0.19.11";
 
 type NavItem = {
   href: string;
