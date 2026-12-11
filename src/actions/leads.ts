@@ -328,18 +328,39 @@ export async function addComment(
   return { ok: true, item: toNoteItem(created) };
 }
 
+/** Изменения файлов сообщения при правке (0.19.16). */
+export type CommentFilesEdit = {
+  /** Файлы сообщения, которые убрать. */
+  remove?: string[];
+  /** Новые (загруженные, ещё не отправленные) файлы — в конец списка. */
+  add?: string[];
+  /** Замена: файл сообщения `from` → новый файл `to` на его месте. */
+  replace?: { from: string; to: string }[];
+};
+
+const strIds = (v: unknown): string[] | null =>
+  v === undefined || v === null
+    ? []
+    : Array.isArray(v) && v.every((x) => typeof x === "string")
+      ? Array.from(new Set(v as string[]))
+      : null;
+
 /**
- * Правка текста сообщения чаттера (0.19.15): только примечания (не события
- * истории); своё сообщение — автору, любое — Admin. Права на чаттер те же, что
- * при отправке (лид в отказе — только чтение, кроме чаттера заявки у Admin).
- * Файлы, время и порядок записи не меняются; ставится editedAt («изменено»).
- * В чаттер не пишется; в журнал — «изменено примечание» с началом старого текста.
+ * Правка сообщения чаттера: текст (0.19.15) и файлы (0.19.16 — убрать,
+ * заменить на месте, добавить). Только примечания (не события истории); своё
+ * сообщение — автору, любое — Admin. Права на чаттер те же, что при отправке
+ * (лид в отказе — только чтение, кроме чаттера заявки у Admin). Лимиты — как при
+ * отправке; всё применяется одной транзакцией, убранные файлы удаляются и с
+ * диска. Время и место записи не меняются; ставится editedAt («изменено»). В
+ * чаттер не пишется; в журнал — «изменено примечание» (старый текст, убранные
+ * файлы, сколько добавлено).
  */
 export async function editComment(
   leadId: string,
   id: string,
   text: string,
   orderId?: string | null,
+  files?: CommentFilesEdit | null,
 ): Promise<{ ok: boolean; error?: string; item?: FeedItem }> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
@@ -357,7 +378,7 @@ export async function editComment(
   // Только запись этого чаттера (как при удалении, 0.19.10).
   const note = await prisma.comment.findFirst({
     where: { id, leadId, orderId: scope },
-    select: { text: true, authorId: true, _count: { select: { attachments: true } } },
+    select: { text: true, authorId: true, attachments: { select: { id: true, fileName: true, createdAt: true } } },
   });
   if (!note) return { ok: false, error: "Запись не найдена" };
   if (note.authorId !== session.userId && session.role !== "ADMIN") {
@@ -366,12 +387,69 @@ export async function editComment(
 
   if (typeof text !== "string") return { ok: false, error: "Пустой комментарий" };
   const clean = text.trim();
-  if (!clean && note._count.attachments === 0) return { ok: false, error: "Пустой комментарий" };
   if (clean.length > 5000) return { ok: false, error: "Комментарий длиннее 5000 символов" };
 
-  if (clean !== note.text) {
-    await prisma.comment.update({ where: { id }, data: { text: clean, editedAt: new Date() } });
-    await audit("изменено примечание", { leadId, orderId: scope, id, was: note.text.slice(0, 80) });
+  // --- Файлы.
+  const f = files && typeof files === "object" ? files : {};
+  const remove = strIds(f.remove);
+  const add = strIds(f.add);
+  const rawReplace = f.replace ?? [];
+  if (
+    !remove ||
+    !add ||
+    !Array.isArray(rawReplace) ||
+    !rawReplace.every((x) => x && typeof x === "object" && typeof x.from === "string" && typeof x.to === "string")
+  ) {
+    return { ok: false, error: "Некорректный запрос" };
+  }
+  const replace = rawReplace as { from: string; to: string }[];
+  const own = new Map(note.attachments.map((a) => [a.id, a]));
+  const froms = replace.map((x) => x.from);
+  const incoming = [...add, ...replace.map((x) => x.to)];
+  if (
+    new Set([...remove, ...froms]).size !== remove.length + froms.length ||
+    ![...remove, ...froms].every((x) => own.has(x))
+  ) {
+    return { ok: false, error: "Файл сообщения не найден — обновите страницу" };
+  }
+  if (new Set(incoming).size !== incoming.length || incoming.some((x) => own.has(x))) {
+    return { ok: false, error: "Файл не найден — загрузите его заново" };
+  }
+  if (incoming.length > 0) {
+    // Новые файлы — загружены этим пользователем к этому чаттеру и ещё не отправлены.
+    const pending = await prisma.attachment.count({
+      where: { id: { in: incoming }, leadId, orderId: scope, commentId: null, uploadedById: session.userId },
+    });
+    if (pending !== incoming.length) return { ok: false, error: "Файл не найден — загрузите его заново" };
+  }
+  const finalCount = note.attachments.length - remove.length + add.length;
+  if (finalCount > MAX_ATTACHMENTS_PER_NOTE) {
+    return { ok: false, error: `Не больше ${MAX_ATTACHMENTS_PER_NOTE} файлов в одной записи` };
+  }
+  if (!clean && finalCount === 0) return { ok: false, error: "Пустой комментарий" };
+
+  const gone = [...remove, ...froms];
+  if (clean !== note.text || gone.length > 0 || add.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      await tx.comment.update({ where: { id }, data: { text: clean, editedAt: new Date() } });
+      // Замена — новый файл встаёт на место старого (порядок файлов — по createdAt).
+      for (const { from, to } of replace) {
+        await tx.attachment.update({ where: { id: to }, data: { commentId: id, createdAt: own.get(from)!.createdAt } });
+      }
+      if (add.length > 0) {
+        await tx.attachment.updateMany({ where: { id: { in: add } }, data: { commentId: id } });
+      }
+      if (gone.length > 0) await tx.attachment.deleteMany({ where: { id: { in: gone }, commentId: id } });
+    });
+    await removeAttachmentFiles(gone);
+    await audit("изменено примечание", {
+      leadId,
+      orderId: scope,
+      id,
+      was: note.text.slice(0, 80),
+      removed: gone.map((x) => own.get(x)!.fileName).join(", ").slice(0, 200) || null,
+      added: incoming.length || null,
+    });
     revalidatePath(`/leads/${leadId}`);
     if (scope) revalidatePath("/orders/[number]", "page");
   }

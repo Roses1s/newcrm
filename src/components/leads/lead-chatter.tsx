@@ -10,6 +10,7 @@ import {
   Minimize2,
   Paperclip,
   Pencil,
+  RefreshCw,
   Search,
   Smile,
   Trash2,
@@ -20,7 +21,7 @@ import { Card } from "@/components/ui/card";
 import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
 import { UserAvatar } from "@/components/user-avatar";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { addComment, deleteFeedItem, editComment, loadMoreFeed } from "@/actions/leads";
+import { addComment, deleteFeedItem, editComment, loadMoreFeed, type CommentFilesEdit } from "@/actions/leads";
 import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
@@ -104,6 +105,34 @@ type Upload = {
   attachment?: AttachmentDTO;
   error?: string;
 };
+
+/** Загрузка одного файла в чаттер (ещё не отправленный — до «Отправить» / «Сохранить»). */
+type UploadFn = (file: File) => Promise<{ attachment?: AttachmentDTO; error?: string }>;
+
+async function uploadAttachment(leadId: string, orderId: string | null, file: File) {
+  if (file.size > MAX_UPLOAD_BYTES) return { error: "больше 10 МБ" };
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (orderId) fd.append("orderId", orderId);
+    const res = await fetch(`/api/leads/${leadId}/attachments`, { method: "POST", body: fd });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) return { error: res.status === 413 ? "больше 10 МБ" : data?.error ?? "ошибка загрузки" };
+    return { attachment: data.attachment as AttachmentDTO };
+  } catch {
+    return { error: "нет связи" };
+  }
+}
+
+/** Файл в правке сообщения (0.19.16). */
+type EditSlot = { key: string; existing?: AttachmentDTO; upload?: Upload };
+
+/** Убрать загруженный, но не отправленный файл (с сервера тоже). */
+function dropPending(a: AttachmentDTO | undefined) {
+  if (a) fetch(`/api/attachments/${a.id}`, { method: "DELETE" }).catch(() => {});
+}
+
+const uploadKey = () => `${Date.now()}-${Math.random()}`;
 
 // ---------------------------------------------------------------------------
 // Чаттер
@@ -209,8 +238,10 @@ export function LeadChatter({
     return null;
   }
 
-  async function saveEdit(item: FeedItem, newText: string): Promise<string | null> {
-    const res = await safe(editComment)(leadId, item.id, newText, orderId);
+  const uploadOne: UploadFn = (file) => uploadAttachment(leadId, orderId, file);
+
+  async function saveEdit(item: FeedItem, newText: string, files: CommentFilesEdit): Promise<string | null> {
+    const res = await safe(editComment)(leadId, item.id, newText, orderId, files);
     if (!res.ok || !res.item) return res.error ?? "Не удалось сохранить";
     const saved = res.item;
     setEdited((prev) => ({ ...prev, [saved.id]: saved }));
@@ -281,46 +312,24 @@ export function LeadChatter({
       return;
     }
     for (const file of list) {
-      const key = `${Date.now()}-${Math.random()}`;
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setUploads((prev) => [
-          ...prev,
-          { key, name: file.name, size: file.size, status: "error", error: "больше 10 МБ" },
-        ]);
-        continue;
-      }
+      const key = uploadKey();
       setUploads((prev) => [...prev, { key, name: file.name, size: file.size, status: "uploading" }]);
-      try {
-        const fd = new FormData();
-        fd.append("file", file);
-        if (orderId) fd.append("orderId", orderId);
-        const res = await fetch(`/api/leads/${leadId}/attachments`, { method: "POST", body: fd });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) {
-          const msg = res.status === 413 ? "больше 10 МБ" : data?.error ?? "ошибка загрузки";
-          setUploads((prev) =>
-            prev.map((u) => (u.key === key ? { ...u, status: "error", error: msg } : u)),
-          );
-        } else {
-          setUploads((prev) =>
-            prev.map((u) =>
-              u.key === key ? { ...u, status: "done", attachment: data.attachment } : u,
-            ),
-          );
-        }
-      } catch {
-        setUploads((prev) =>
-          prev.map((u) => (u.key === key ? { ...u, status: "error", error: "нет связи" } : u)),
-        );
-      }
+      const r = await uploadOne(file);
+      setUploads((prev) =>
+        prev.map((u) =>
+          u.key === key
+            ? r.attachment
+              ? { ...u, status: "done", attachment: r.attachment }
+              : { ...u, status: "error", error: r.error }
+            : u,
+        ),
+      );
     }
   }
 
   function removeUpload(u: Upload) {
     setUploads((prev) => prev.filter((x) => x.key !== u.key));
-    if (u.attachment) {
-      fetch(`/api/attachments/${u.attachment.id}`, { method: "DELETE" }).catch(() => {});
-    }
+    dropPending(u.attachment);
   }
 
   // ----- отправка -----
@@ -595,6 +604,7 @@ export function LeadChatter({
                   now={now}
                   onDelete={readOnly ? null : removeItem}
                   onEdit={canEdit(it) ? saveEdit : null}
+                  onUpload={uploadOne}
                   onOpenImage={setViewing}
                 />
               ))}
@@ -635,6 +645,7 @@ function FeedEntry({
   now,
   onDelete,
   onEdit,
+  onUpload,
   onOpenImage,
 }: {
   item: FeedItem;
@@ -642,7 +653,9 @@ function FeedEntry({
   /** null — только чтение (без кнопки удаления). */
   onDelete: ((item: FeedItem) => Promise<string | null>) | null;
   /** Правка текста сообщения (0.19.15); null — без кнопки «Изменить». */
-  onEdit: ((item: FeedItem, text: string) => Promise<string | null>) | null;
+  onEdit: ((item: FeedItem, text: string, files: CommentFilesEdit) => Promise<string | null>) | null;
+  /** Загрузка файла для правки (0.19.16). */
+  onUpload: UploadFn;
   onOpenImage: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -653,6 +666,13 @@ function FeedEntry({
   const [saving, setSaving] = useState(false);
   const [editErr, setEditErr] = useState<string | null>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
+  // Файлы в правке (0.19.16), по порядку: existing без upload — без изменений,
+  // existing + upload — замена на месте, только upload — новый файл.
+  const [slots, setSlots] = useState<EditSlot[]>([]);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const addFileRef = useRef<HTMLInputElement>(null);
+  const replaceFileRef = useRef<HTMLInputElement>(null);
+  const replaceKey = useRef<string | null>(null);
 
   // Поле правки: фокус в конец текста, высота — по тексту.
   useEffect(() => {
@@ -671,19 +691,96 @@ function FeedEntry({
   function startEdit() {
     if (item.kind !== "note") return;
     setDraft(item.text);
+    setSlots(item.attachments.map((a) => ({ key: a.id, existing: a })));
+    setRemovedIds([]);
     setEditErr(null);
     setConfirming(false);
     setEditing(true);
   }
 
+  function cancelEdit() {
+    // Загруженные в правке файлы не нужны — убрать с сервера.
+    for (const sl of slots) dropPending(sl.upload?.attachment);
+    setSlots([]);
+    setRemovedIds([]);
+    setEditing(false);
+  }
+
+  const setSlotUpload = (key: string, upload: Upload) =>
+    setSlots((prev) => prev.map((sl) => (sl.key === key ? { ...sl, upload } : sl)));
+
+  async function uploadInto(key: string, file: File) {
+    setSlotUpload(key, { key: uploadKey(), name: file.name, size: file.size, status: "uploading" });
+    const r = await onUpload(file);
+    setSlotUpload(
+      key,
+      r.attachment
+        ? { key: uploadKey(), name: file.name, size: file.size, status: "done", attachment: r.attachment }
+        : { key: uploadKey(), name: file.name, size: file.size, status: "error", error: r.error },
+    );
+  }
+
+  function addFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    if (slots.length + list.length > MAX_ATTACHMENTS_PER_NOTE) {
+      setEditErr(`Не больше ${MAX_ATTACHMENTS_PER_NOTE} файлов в одной записи`);
+      return;
+    }
+    setEditErr(null);
+    const fresh = list.map((file) => ({ key: uploadKey(), file }));
+    setSlots((prev) => [...prev, ...fresh.map(({ key }) => ({ key }))]);
+    for (const { key, file } of fresh) void uploadInto(key, file);
+  }
+
+  function replaceFile(key: string, file: File) {
+    const sl = slots.find((x) => x.key === key);
+    if (!sl) return;
+    dropPending(sl.upload?.attachment);
+    setEditErr(null);
+    void uploadInto(key, file);
+  }
+
+  function removeSlot(key: string) {
+    const sl = slots.find((x) => x.key === key);
+    if (!sl) return;
+    dropPending(sl.upload?.attachment);
+    if (sl.existing) setRemovedIds((prev) => [...prev, sl.existing!.id]);
+    setSlots((prev) => prev.filter((x) => x.key !== key));
+    setEditErr(null);
+  }
+
+  /** Отменить замену — вернуть прежний файл. */
+  function undoReplace(key: string) {
+    const sl = slots.find((x) => x.key === key);
+    dropPending(sl?.upload?.attachment);
+    setSlots((prev) => prev.map((x) => (x.key === key ? { key: x.key, existing: x.existing } : x)));
+  }
+
+  const editUploading = slots.some((sl) => sl.upload?.status === "uploading");
+
   async function saveEdit() {
-    if (!onEdit || saving) return;
+    if (!onEdit || saving || editUploading) return;
+    const files: CommentFilesEdit = {
+      remove: removedIds,
+      // Неудачная загрузка замены — замены нет (остаётся прежний файл).
+      replace: slots
+        .filter((sl) => sl.existing && sl.upload?.status === "done")
+        .map((sl) => ({ from: sl.existing!.id, to: sl.upload!.attachment!.id })),
+      add: slots.filter((sl) => !sl.existing && sl.upload?.status === "done").map((sl) => sl.upload!.attachment!.id),
+    };
     setSaving(true);
     setEditErr(null);
-    const e = await onEdit(item, draft);
+    const e = await onEdit(item, draft, files);
     setSaving(false);
-    if (e) setEditErr(e);
-    else setEditing(false);
+    if (e) {
+      setEditErr(e);
+      return;
+    }
+    // Неудачные загрузки новых файлов — просто убрать из правки.
+    setSlots([]);
+    setRemovedIds([]);
+    setEditing(false);
   }
 
   async function confirmDelete() {
@@ -776,7 +873,17 @@ function FeedEntry({
         {item.kind === "note" ? (
           <>
             {editing ? (
-              <div className="mt-1" data-feed-edit>
+              <div
+                className="mt-1"
+                data-feed-edit
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  if (e.dataTransfer.files.length) {
+                    e.preventDefault();
+                    addFiles(e.dataTransfer.files);
+                  }
+                }}
+              >
                 <textarea
                   ref={editRef}
                   value={draft}
@@ -791,7 +898,13 @@ function FeedEntry({
                       saveEdit();
                     } else if (e.key === "Escape") {
                       e.preventDefault();
-                      setEditing(false);
+                      cancelEdit();
+                    }
+                  }}
+                  onPaste={(e) => {
+                    if (e.clipboardData.files.length) {
+                      e.preventDefault();
+                      addFiles(e.clipboardData.files);
                     }
                   }}
                   rows={2}
@@ -803,11 +916,98 @@ function FeedEntry({
                     editErr && "border-destructive/60",
                   )}
                 />
+                {/* Файлы сообщения (0.19.16): заменить на месте, убрать, прикрепить новые. */}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-edit-files>
+                  {slots.map((sl) => {
+                    const up = sl.upload;
+                    const name = up?.name ?? sl.existing?.fileName ?? "";
+                    return (
+                      <span
+                        key={sl.key}
+                        data-edit-file={sl.existing?.id ?? "new"}
+                        title={sl.existing && up ? `Заменяет «${sl.existing.fileName}»` : undefined}
+                        className={cn(
+                          "inline-flex max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs",
+                          up?.status === "error" && "border-destructive/50 text-destructive",
+                          sl.existing && up?.status === "done" && "border-primary/50",
+                        )}
+                      >
+                        {up?.status === "uploading" ? (
+                          <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                        ) : (
+                          <FileText className="h-3 w-3 shrink-0" />
+                        )}
+                        <span className="max-w-[12rem] truncate">{name}</span>
+                        <span className="text-muted-foreground">
+                          {up?.status === "error"
+                            ? up.error
+                            : formatSize(up?.size ?? sl.existing?.size ?? 0)}
+                          {sl.existing && up && up.status !== "error" && " · замена"}
+                        </span>
+                        {sl.existing && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                              replaceKey.current = sl.key;
+                              replaceFileRef.current?.click();
+                            }}
+                            className="rounded p-0.5 text-muted-foreground hover:text-primary"
+                            title="Заменить файл"
+                            aria-label={`Заменить файл ${sl.existing.fileName}`}
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => (sl.existing && up ? undoReplace(sl.key) : removeSlot(sl.key))}
+                          className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                          title={sl.existing && up ? "Отменить замену" : "Убрать файл из сообщения"}
+                          aria-label={sl.existing && up ? `Отменить замену ${sl.existing.fileName}` : `Убрать файл ${name}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={saving || slots.length >= MAX_ATTACHMENTS_PER_NOTE}
+                    onClick={() => addFileRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-1 text-xs text-ink-3 hover:border-primary hover:text-primary disabled:opacity-50"
+                    title={`Не больше ${MAX_ATTACHMENTS_PER_NOTE} файлов, до 10 МБ каждый`}
+                  >
+                    <Paperclip className="h-3 w-3" />
+                    Прикрепить файл
+                  </button>
+                  <input
+                    ref={addFileRef}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      if (e.target.files) addFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={replaceFileRef}
+                    type="file"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file && replaceKey.current) replaceFile(replaceKey.current, file);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                   <button
                     type="button"
                     onClick={saveEdit}
-                    disabled={saving}
+                    disabled={saving || editUploading}
                     className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-semibold text-primary-foreground disabled:opacity-60"
                   >
                     {saving && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -815,7 +1015,7 @@ function FeedEntry({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditing(false)}
+                    onClick={cancelEdit}
                     disabled={saving}
                     className="rounded-full px-3 py-1 text-foreground hover:bg-surface-hover"
                   >
