@@ -39,6 +39,7 @@ export function toNoteItem(c: {
   id: string;
   text: string;
   createdAt: Date;
+  editedAt: Date | null;
   author: { id: string; name: string } | null;
   authorName: string | null;
   attachments: { id: string; fileName: string; mimeType: string; size: number; createdAt: Date }[];
@@ -49,6 +50,7 @@ export function toNoteItem(c: {
     createdAt: c.createdAt.toISOString(),
     author: authorOrDeleted(c.author, c.authorName),
     text: c.text,
+    editedAt: c.editedAt ? c.editedAt.toISOString() : null,
     attachments: c.attachments.map(toAttachmentDTO),
   };
 }

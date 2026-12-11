@@ -118,7 +118,7 @@ export default async function OrderPage({
           orderId={order.id}
           initialItems={feed.items}
           initialHasMore={feed.hasMore}
-          currentUser={{ id: session.userId, name: session.name }}
+          currentUser={{ id: session.userId, name: session.name, isAdmin: session.role === "ADMIN" }}
           className="lead-chatter"
         />
       </div>

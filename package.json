@@ -1,6 +1,6 @@
 {
   "name": "crmdetroid",
-  "version": "0.19.14",
+  "version": "0.19.15",
   "private": true,
   "description": "CRM для логистической компании «Детроид»",
   "scripts": {

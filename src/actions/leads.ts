@@ -329,6 +329,57 @@ export async function addComment(
 }
 
 /**
+ * Правка текста сообщения чаттера (0.19.15): только примечания (не события
+ * истории); своё сообщение — автору, любое — Admin. Права на чаттер те же, что
+ * при отправке (лид в отказе — только чтение, кроме чаттера заявки у Admin).
+ * Файлы, время и порядок записи не меняются; ставится editedAt («изменено»).
+ * В чаттер не пишется; в журнал — «изменено примечание» с началом старого текста.
+ */
+export async function editComment(
+  leadId: string,
+  id: string,
+  text: string,
+  orderId?: string | null,
+): Promise<{ ok: boolean; error?: string; item?: FeedItem }> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Не авторизован" };
+  if (typeof leadId !== "string" || typeof id !== "string") {
+    return { ok: false, error: "Запись не найдена" };
+  }
+
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { assignedManagerId: true } });
+  if (!lead) return { ok: false, error: "Запись не найдена" };
+  const scope = await orderScope(leadId, orderId);
+  const denied = scope && session.role === "ADMIN" ? null : leadEditError(session, lead.assignedManagerId);
+  if (denied) return { ok: false, error: lead.assignedManagerId === null ? denied : "Запись не найдена" };
+  if (scope === false) return { ok: false, error: "Запись не найдена" };
+
+  // Только запись этого чаттера (как при удалении, 0.19.10).
+  const note = await prisma.comment.findFirst({
+    where: { id, leadId, orderId: scope },
+    select: { text: true, authorId: true, _count: { select: { attachments: true } } },
+  });
+  if (!note) return { ok: false, error: "Запись не найдена" };
+  if (note.authorId !== session.userId && session.role !== "ADMIN") {
+    return { ok: false, error: "Изменить можно только своё сообщение" };
+  }
+
+  if (typeof text !== "string") return { ok: false, error: "Пустой комментарий" };
+  const clean = text.trim();
+  if (!clean && note._count.attachments === 0) return { ok: false, error: "Пустой комментарий" };
+  if (clean.length > 5000) return { ok: false, error: "Комментарий длиннее 5000 символов" };
+
+  if (clean !== note.text) {
+    await prisma.comment.update({ where: { id }, data: { text: clean, editedAt: new Date() } });
+    await audit("изменено примечание", { leadId, orderId: scope, id, was: note.text.slice(0, 80) });
+    revalidatePath(`/leads/${leadId}`);
+    if (scope) revalidatePath("/orders/[number]", "page");
+  }
+  const saved = await prisma.comment.findUniqueOrThrow({ where: { id }, include: NOTE_INCLUDE });
+  return { ok: true, item: toNoteItem(saved) };
+}
+
+/**
  * Удаление записи чаттера: примечания (вместе с файлами) или записи истории.
  * Удалить можно любую запись — любому пользователю с доступом к лиду (0.12.2).
  */

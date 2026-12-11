@@ -424,6 +424,8 @@ export type FeedItem =
       createdAt: string;
       author: FeedAuthor;
       text: string;
+      /** Когда текст правили (0.19.15); null — не правили. */
+      editedAt: string | null;
       attachments: AttachmentDTO[];
     }
   | {

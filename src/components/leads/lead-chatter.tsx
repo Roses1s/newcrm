@@ -9,6 +9,7 @@ import {
   Maximize2,
   Minimize2,
   Paperclip,
+  Pencil,
   Search,
   Smile,
   Trash2,
@@ -19,7 +20,7 @@ import { Card } from "@/components/ui/card";
 import { APP_TIME_ZONE, cn, formatDate } from "@/lib/utils";
 import { UserAvatar } from "@/components/user-avatar";
 import { MAX_ATTACHMENTS_PER_NOTE, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { addComment, deleteFeedItem, loadMoreFeed } from "@/actions/leads";
+import { addComment, deleteFeedItem, editComment, loadMoreFeed } from "@/actions/leads";
 import { compareFeedItems } from "@/lib/feed-order";
 import type { AttachmentDTO, FeedAuthor, FeedItem } from "@/lib/types";
 import { safe } from "@/lib/safe-action";
@@ -127,7 +128,8 @@ export function LeadChatter({
   initialItems: FeedItem[];
   /** Есть ли записи старше загруженных (кнопка «Показать ещё»). */
   initialHasMore?: boolean;
-  currentUser: { id: string; name: string };
+  /** isAdmin — может править любые сообщения (0.19.15); свои — любой автор. */
+  currentUser: { id: string; name: string; isAdmin?: boolean };
   className?: string;
   /** Только чтение (лид в отказе, 0.19.1): без поля ввода и удаления. */
   readOnly?: boolean;
@@ -141,6 +143,8 @@ export function LeadChatter({
   const [moreError, setMoreError] = useState<string | null>(null);
   // Удалённые в этой вкладке записи.
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  // Изменённые в этой вкладке сообщения (0.19.15): новая версия записи.
+  const [edited, setEdited] = useState<Record<string, FeedItem>>({});
   const [text, setText] = useState("");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -172,10 +176,10 @@ export function LeadChatter({
     for (const it of [...local, ...initialItems, ...older]) {
       if (seen.has(it.id) || removed.has(it.id)) continue;
       seen.add(it.id);
-      all.push(it);
+      all.push(edited[it.id] ?? it);
     }
     return all.sort(compareFeedItems);
-  }, [local, initialItems, older, removed]);
+  }, [local, initialItems, older, removed, edited]);
 
   // Есть ли ещё не загруженные записи (после подгрузки — по ответу сервера).
   const hasMore = olderHasMore ?? initialHasMore;
@@ -204,6 +208,18 @@ export function LeadChatter({
     setRemoved((prev) => new Set(prev).add(item.id));
     return null;
   }
+
+  async function saveEdit(item: FeedItem, newText: string): Promise<string | null> {
+    const res = await safe(editComment)(leadId, item.id, newText, orderId);
+    if (!res.ok || !res.item) return res.error ?? "Не удалось сохранить";
+    const saved = res.item;
+    setEdited((prev) => ({ ...prev, [saved.id]: saved }));
+    return null;
+  }
+
+  // Править можно только сообщения (не события): своё — автору, любое — Admin.
+  const canEdit = (it: FeedItem) =>
+    !readOnly && it.kind === "note" && (currentUser.isAdmin === true || it.author.id === currentUser.id);
 
   const attachmentsCount = useMemo(
     () => items.reduce((n, it) => n + (it.kind === "note" ? it.attachments.length : 0), 0),
@@ -578,6 +594,7 @@ export function LeadChatter({
                   item={it}
                   now={now}
                   onDelete={readOnly ? null : removeItem}
+                  onEdit={canEdit(it) ? saveEdit : null}
                   onOpenImage={setViewing}
                 />
               ))}
@@ -617,17 +634,57 @@ function FeedEntry({
   item,
   now,
   onDelete,
+  onEdit,
   onOpenImage,
 }: {
   item: FeedItem;
   now: number;
   /** null — только чтение (без кнопки удаления). */
   onDelete: ((item: FeedItem) => Promise<string | null>) | null;
+  /** Правка текста сообщения (0.19.15); null — без кнопки «Изменить». */
+  onEdit: ((item: FeedItem, text: string) => Promise<string | null>) | null;
   onOpenImage: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
+
+  // Поле правки: фокус в конец текста, высота — по тексту.
+  useEffect(() => {
+    const el = editRef.current;
+    if (!editing || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [editing]);
+  useEffect(() => {
+    const el = editRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+  }, [draft, editing]);
+
+  function startEdit() {
+    if (item.kind !== "note") return;
+    setDraft(item.text);
+    setEditErr(null);
+    setConfirming(false);
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (!onEdit || saving) return;
+    setSaving(true);
+    setEditErr(null);
+    const e = await onEdit(item, draft);
+    setSaving(false);
+    if (e) setEditErr(e);
+    else setEditing(false);
+  }
 
   async function confirmDelete() {
     setBusy(true);
@@ -644,7 +701,7 @@ function FeedEntry({
     <article className="group relative flex gap-3" data-kind={item.kind} data-feed-id={item.id}>
       <AuthorAvatar author={item.author} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-1 pr-7 text-sm">
+        <div className={cn("flex flex-wrap items-baseline gap-x-1 text-sm", onEdit ? "pr-14" : "pr-7")}>
           <span className="text-[0.8125rem] font-semibold">{item.author.name}</span>
           <span
             className="text-xs text-muted-foreground"
@@ -653,9 +710,31 @@ function FeedEntry({
           >
             - {timeAgo(item.createdAt, now)}
           </span>
+          {item.kind === "note" && item.editedAt && (
+            <span
+              className="text-xs text-muted-foreground"
+              title={`Изменено ${formatDate(item.editedAt)}`}
+              data-edited
+              suppressHydrationWarning
+            >
+              (изменено)
+            </span>
+          )}
         </div>
+        {/* Изменить (0.19.15) — своё сообщение автору, любое — Admin. */}
+        {!confirming && !editing && onEdit && (
+          <button
+            type="button"
+            onClick={startEdit}
+            className="absolute right-7 top-0 rounded-lg p-1 text-ink-3 opacity-0 transition-opacity hover:bg-surface-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-60"
+            title="Изменить сообщение"
+            aria-label="Изменить сообщение"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        )}
         {/* Удалить можно любую запись (у кого есть доступ к лиду). */}
-        {!confirming && onDelete && (
+        {!confirming && !editing && onDelete && (
           <button
             type="button"
             onClick={() => setConfirming(true)}
@@ -696,7 +775,57 @@ function FeedEntry({
 
         {item.kind === "note" ? (
           <>
-            {item.text && (
+            {editing ? (
+              <div className="mt-1" data-feed-edit>
+                <textarea
+                  ref={editRef}
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    setEditErr(null);
+                  }}
+                  onKeyDown={(e) => {
+                    // Как при отправке: Enter — сохранить, Shift+Enter — новая строка; Esc — отмена.
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      saveEdit();
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditing(false);
+                    }
+                  }}
+                  rows={2}
+                  maxLength={5000}
+                  disabled={saving}
+                  aria-label="Текст сообщения"
+                  className={cn(
+                    "block w-full resize-none rounded-xl border bg-card px-3 py-2 text-[0.84375rem] focus:border-primary focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
+                    editErr && "border-destructive/60",
+                  )}
+                />
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={saveEdit}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-semibold text-primary-foreground disabled:opacity-60"
+                  >
+                    {saving && <Loader2 className="h-3 w-3 animate-spin" />}
+                    Сохранить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    disabled={saving}
+                    className="rounded-full px-3 py-1 text-foreground hover:bg-surface-hover"
+                  >
+                    Отмена
+                  </button>
+                  <span className="text-muted-foreground max-md:hidden">Enter — сохранить, Esc — отмена</span>
+                  {editErr && <span className="font-medium text-destructive">{editErr}</span>}
+                </div>
+              </div>
+            ) : item.text && (
               <p className="mt-1 whitespace-pre-wrap break-words rounded-[0.25rem_0.875rem_0.875rem_0.875rem] bg-surface-2 px-3 py-2 text-[0.84375rem] ring-1 ring-border">{item.text}</p>
             )}
             {item.attachments.length > 0 && (
