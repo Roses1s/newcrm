@@ -14,24 +14,24 @@ console.log('\n▶ 0.19.6: индексы, «Аналитика» за меся�
   const aId = (await db.query(`select id from "User" where email='calls-a@detroid.ru'`)).rows[0].id;
   const bId = (await db.query(`select id from "User" where email='calls-b@detroid.ru'`)).rows[0].id;
 
-  // Месяцы переключателя считает БД — как раньше считал JS (по МСК).
-  const mskMonth = (iso) => new Date(iso + 'Z').toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7);
+  // Месяцы переключателя считает БД — как раньше считал JS (по времени CRM — Челябинск).
+  const crmMonth = (iso) => new Date(iso + 'Z').toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' }).slice(0, 7);
   const optionsOf = (html) => { const i = html.indexOf('id="period-filter"'); return [...html.slice(i, html.indexOf('</select>', i)).matchAll(/<option value="(\d{4}-\d{2})"/g)].map((m) => m[1]); };
   const expectedPeriods = async () => {
     const rows = (await db.query(`select to_char("createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS') t from "Order" union all select to_char("createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS') from "Lead"`)).rows;
-    const cur = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7);
-    return [...new Set([cur, ...rows.map((r) => mskMonth(r.t))])].sort().reverse();
+    const cur = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' }).slice(0, 7);
+    return [...new Set([cur, ...rows.map((r) => crmMonth(r.t))])].sort().reverse();
   };
   let exp = await expectedPeriods();
   let got = optionsOf((await page('/analytics?period=all', ADM)).html);
-  check('месяцы переключателя «Аналитики» — из БД, те же, что по всем заявкам и лидам (МСК)', JSON.stringify(got) === JSON.stringify(exp), `${got.join(',')} vs ${exp.join(',')}`);
+  check('месяцы переключателя «Аналитики» — из БД, те же, что по всем заявкам и лидам (время CRM)', JSON.stringify(got) === JSON.stringify(exp), `${got.join(',')} vs ${exp.join(',')}`);
 
-  // Граница месяца по МСК: 31.03.2025 21:30 UTC = 01.04.2025 00:30 МСК — это апрель.
+  // Граница месяца по времени CRM: 31.03.2025 19:30 UTC = 01.04.2025 00:30 по Челябинску — это апрель.
   const ord = (await db.query(`select o.id, o."createdAt" t, o."leadId" from "Order" o order by o.number limit 1`)).rows[0];
-  await db.query(`update "Order" set "createdAt"='2025-03-31 21:30:00' where id=$1`, [ord.id]);
+  await db.query(`update "Order" set "createdAt"='2025-03-31 19:30:00' where id=$1`, [ord.id]);
   got = optionsOf((await page('/analytics?period=all', ADM)).html);
   const hasMarch = (await db.query(`select count(*)::int n from "Lead" where "createdAt" >= '2025-02-28' and "createdAt" < '2025-04-01'`)).rows[0].n > 0;
-  check('заявка 01.04.2025 00:30 МСК — в месяце «апрель 2025», не в марте', got.includes('2025-04') && (hasMarch || !got.includes('2025-03')), got.join(','));
+  check('заявка 01.04.2025 00:30 по Челябинску — в месяце «апрель 2025», не в марте', got.includes('2025-04') && (hasMarch || !got.includes('2025-03')), got.join(','));
   let pa = await page('/analytics?period=2025-04', ADM);
   check('«Аналитика» за апрель 2025 (только заявки месяца из БД): в «Итого» — 1 заявка', /data-mt-count[^>]*>1</.test(pa.html), (pa.html.match(/data-mt-count[^>]*>[^<]*/) ?? [''])[0]);
   pa = await page('/analytics?period=2025-03', ADM);

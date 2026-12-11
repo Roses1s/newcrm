@@ -29,7 +29,7 @@ console.log('\n▶ 0.19.11: «Дата заявки» = orderDate, помощн�
     loadingDate: null, unloadingDate: null, cargo: null, weightTons: null, volumeM3: null, vehicleType: null, clientRate: 1000, carrierRate: 800,
   }], { cookie: C, path: '/orders' });
   const order = r.data?.order;
-  const dayInDb = async () => (await db.query(`select to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') d from "Order" where id=$1`, [order?.id])).rows[0]?.d;
+  const dayInDb = async () => (await db.query(`select to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Yekaterinburg', 'YYYY-MM-DD') d from "Order" where id=$1`, [order?.id])).rows[0]?.d;
   check('новая заявка с «Датой заявки» — дата записана в базу', r.data?.ok === true && (await dayInDb()) === '2026-11-15' && order.createdAt?.startsWith('2026-11-1'), JSON.stringify(r.data).slice(0, 200));
   r = await action('setOrderCreatedAt', [order.id, '2026-11-20'], { cookie: C, path: `/orders/${order.number}` });
   check('правка «Даты заявки» — сохраняется', r.data?.ok === true && (await dayInDb()) === '2026-11-20', JSON.stringify(r.data).slice(0, 200));

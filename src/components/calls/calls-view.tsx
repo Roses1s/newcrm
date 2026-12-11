@@ -39,7 +39,7 @@ export function CallsView({
   showManager,
 }: {
   initialCalls: CallRow[];
-  /** Сегодня «YYYY-MM-DD» по МСК — с сервера (одинаково при гидратации). */
+  /** Сегодня «YYYY-MM-DD» по времени CRM — с сервера (одинаково при гидратации). */
   today: string;
   showManager: boolean;
 }) {

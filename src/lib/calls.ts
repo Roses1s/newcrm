@@ -1,7 +1,7 @@
 // «Звонки» (0.17.0): группы по дате следующего звонка и быстрый перенос.
 // Чистые функции без БД — используются и на сервере, и в браузере
 // (проверяются в tests/unit/calls.test.ts). Дни — строки «YYYY-MM-DD» по
-// времени CRM (МСК, см. todayKey в utils.ts).
+// времени CRM (Челябинск, см. todayKey в utils.ts).
 
 export type CallGroup = "overdue" | "today" | "tomorrow" | "week" | "later";
 

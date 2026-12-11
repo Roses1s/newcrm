@@ -82,7 +82,7 @@ const registerOrders = (): OrderForTotals[] =>
       carrierRate: k,
       clientVat: "VAT22" as VatRate,
       carrierVat,
-      // 12:00 МСК, разные дни месяца
+      // 14:00 по Челябинску, разные дни месяца
       createdAt: `${month}-${String(i + 2).padStart(2, "0")}T09:00:00.000Z`,
     })),
   );
@@ -100,14 +100,14 @@ test("реестр: строки как в реестре, итоги месяц
   );
   assert.equal(totalMargin(orders), 251704.93); // как в реестре
   // Для сравнения: одна СУММ на все 20 заявок (как будто один месяц) дала бы ,92.
-  const oneMonth = exactMarginsByMonth(orders.map((o) => ({ ...o, createdAt: "2026-09-15T12:00:00+03:00" })));
+  const oneMonth = exactMarginsByMonth(orders.map((o) => ({ ...o, createdAt: "2026-09-15T12:00:00+05:00" })));
   assert.equal(monthlyMarginTotal(oneMonth), 251704.92);
   assert.equal(computeTotals(orders as unknown as OrderDTO[]).margin, 251704.93);
 });
 
-test("месяц — по дате заявки в МСК; заявки без ставок не входят", () => {
-  assert.equal(monthKeyOf("2026-11-30T21:30:00.000Z"), "2026-12"); // 00:30 МСК 1 декабря
-  assert.equal(monthKeyOf("2026-11-30T20:59:00.000Z"), "2026-11");
+test("месяц — по дате заявки по времени Челябинска; заявки без ставок не входят", () => {
+  assert.equal(monthKeyOf("2026-11-30T19:30:00.000Z"), "2026-12"); // 00:30 по Челябинску 1 декабря
+  assert.equal(monthKeyOf("2026-11-30T18:59:00.000Z"), "2026-11"); // 23:59 30 ноября
   const o: OrderForTotals = { clientRate: 130000, carrierRate: 100000, carrierVat: "NONE", createdAt: "2026-12-05T09:00:00Z" };
   assert.equal(totalMargin([o, o, o, o]), 19672.13); // один месяц: 4 × 4 918,0328 → 19 672,13
   // Те же 4 заявки в 4 разных месяцах: каждый месяц 4 918,03 → 19 672,12.

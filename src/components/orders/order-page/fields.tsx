@@ -148,7 +148,7 @@ export function CommitInput({
   resetKey?: unknown;
   label: string;
   invalid?: boolean;
-  type?: "text" | "tel" | "date" | "email";
+  type?: "text" | "tel" | "date" | "time" | "email";
   mono?: boolean;
   inputMode?: "decimal" | "tel" | "text" | "email";
   placeholder?: string;
@@ -168,6 +168,7 @@ export function CommitInput({
     INPUT,
     mono && "font-mono text-xs tracking-[0.01em]",
     type === "date" && "max-w-[11rem] [color-scheme:light] dark:[color-scheme:dark]",
+    type === "time" && "max-w-[7rem] [color-scheme:light] dark:[color-scheme:dark]",
     invalid && "border-destructive/60 bg-destructive-soft hover:border-destructive/60",
   );
   return multiline ? (

@@ -48,7 +48,7 @@ console.log('\n▶ 0.17.2: «Перевозчики»');
   const prow = (() => { const i = p.html.indexOf(`data-carrier-row="${petrov.id}"`); return p.html.slice(i, p.html.indexOf('</tr>', i)); })();
   check(`«Заявок» и «Последняя заявка» — по всем заявкам (${petrovOrders.n})`,
     prow.includes(`data-c-count="">${petrovOrders.n}<`) || new RegExp(`data-c-count[^>]*>${petrovOrders.n}<`).test(prow), prow.slice(0, 400));
-  check('дата последней заявки (МСК)', prow.includes(new Date(petrovOrders.t).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' })));
+  check('дата последней заявки (время CRM)', prow.includes(new Date(petrovOrders.t).toLocaleDateString('ru-RU', { timeZone: 'Asia/Yekaterinburg', day: '2-digit', month: '2-digit', year: 'numeric' })));
 
   // Действия справочника: любой добавляет, правит, удаляет (В1); проверки полей.
   let r = await action('createCarrier', [{ name: '  ООО  «Северный путь» ', inn: '7712 345 678', contact: 'Ирина, +7 900 000-00-01', email: 'Sever@Mail.RU' }], { cookie: A.cookie, path: '/carriers' });

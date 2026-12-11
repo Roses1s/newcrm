@@ -122,7 +122,7 @@ export function companyQueryKey(query: string): string | null {
   return q.length >= DADATA_MIN_CHARS ? q.slice(0, MAX_QUERY) : null;
 }
 
-/** День по Москве (сутки DaData) — для суточного потолка. */
+/** День по Москве (сутки DaData — у DaData, не время CRM) — для суточного потолка. */
 const moscowDay = (now: number) => new Date(now + 3 * 3600 * 1000).toISOString().slice(0, 10);
 
 export type DadataClientOptions = {

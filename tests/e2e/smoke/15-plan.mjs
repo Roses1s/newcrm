@@ -2,14 +2,14 @@
 // Запуск — tests/e2e/smoke.mjs (части выполняются по порядку и зависят от предыдущих).
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP, action, check, db, login, marginByMonthFromDb, mskMonth, page, userId } from '../lib.mjs';
+import { APP, action, check, db, login, marginByMonthFromDb, crmMonth, page, userId } from '../lib.mjs';
 import { ADMIN } from './01-auth-users.mjs';
 
 console.log('\n▶ План менеджера по марже (0.19.2)');
 {
   const A = await login('calls-a@detroid.ru', 'CallsPass123');
   const aId = await userId('calls-a@detroid.ru');
-  const cur = mskMonth(new Date());
+  const cur = crmMonth(new Date());
   const shift = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
   const next = shift(cur, 1), prev = shift(cur, -1);
   const rub = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(n);

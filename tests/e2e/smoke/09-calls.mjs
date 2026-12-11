@@ -12,8 +12,8 @@ let r;
 // меню (сегодня + просрочено), быстрый перенос и «Снять» (через updateLead).
 console.log('\n▶ 0.17.0: «Звонки»');
 {
-  const mskToday = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
-  const plus = (n) => { const d = new Date(mskToday + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const crmToday = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' });
+  const plus = (n) => { const d = new Date(crmToday + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const mk = async (email, name) => {
     const res = await action('createUser', [{ name, email, password: 'CallsPass123', role: 'MANAGER' }], { cookie: ADMIN, path: '/users' });
     return { ok: res.data?.ok === true, cookie: (await login(email, 'CallsPass123')).cookie, id: await userId(email) };
@@ -25,11 +25,11 @@ console.log('\n▶ 0.17.0: «Звонки»');
   const lead = async (cookie, company, nextCallDate, extra = {}) =>
     (await action('createLead', [{ company, phone: '+7 900 555-00-11', nextCallDate, ...extra }], { cookie })).data?.lead;
   const late = await lead(A.cookie, 'Звонок Просрочен', plus(-3), { contactName: 'Ольга Опоздалова', priority: 2 });
-  const today = await lead(A.cookie, 'Звонок Сегодня', mskToday);
+  const today = await lead(A.cookie, 'Звонок Сегодня', crmToday);
   const tomorrow = await lead(A.cookie, 'Звонок Завтра', plus(1));
   const later = await lead(A.cookie, 'Звонок Позже', plus(30));
   const none = await lead(A.cookie, 'Звонок Без Даты', null);
-  const foreign = await lead(B.cookie, 'Звонок Чужой', mskToday);
+  const foreign = await lead(B.cookie, 'Звонок Чужой', crmToday);
   check('лиды с датами звонков созданы', [late, today, tomorrow, later, none, foreign].every((l) => l?.id));
 
   let p = await page('/calls', A.cookie);
@@ -54,7 +54,7 @@ console.log('\n▶ 0.17.0: «Звонки»');
   p = await page('/orders', A.cookie);
   check('счётчик и в узком меню, на любой странице', badge(p.html) === '2', badge(p.html));
   check('у чужого менеджера свой счётчик (1)', badge((await page('/leads', B.cookie)).html) === '1');
-  const adminDue = Number((await db.query(`select count(*) from "Lead" where "nextCallDate" <= $1::date`, [mskToday])).rows[0].count);
+  const adminDue = Number((await db.query(`select count(*) from "Lead" where "nextCallDate" <= $1::date`, [crmToday])).rows[0].count);
   check(`у Admin счётчик по всем лидам (${adminDue})`, badge((await page('/leads', ADMIN)).html) === (adminDue > 99 ? '99+' : String(adminDue)), `${badge((await page('/leads', ADMIN)).html)} vs ${adminDue}`);
 
   p = await page('/calls', C.cookie);

@@ -1,5 +1,5 @@
 // План менеджера по марже (0.19.2): чтение планов и факта за месяц.
-// Факт — маржа заявок месяца (по «Дате заявки», МСК) по правилу реестра, за
+// Факт — маржа заявок месяца (по «Дате заявки», время CRM) по правилу реестра, за
 // менеджером, за которым клиент закреплён сейчас — как «Аналитика → По
 // менеджерам», поэтому цифры совпадают.
 import "server-only";
@@ -32,7 +32,7 @@ export async function getPlansForMonth(managerIds: string[], month: string): Pro
 
 /** Маржа месяца: одного менеджера (managerId) или всех заявок (undefined). */
 export async function monthMargin(month: string, managerId?: string): Promise<number> {
-  // С запасом в сутки (граница месяца по МСК); точный отбор — monthKeyOf.
+  // С запасом в сутки (граница месяца по времени CRM); точный отбор — monthKeyOf.
   const rows = await prisma.order.findMany({
     where: { orderDate: monthQueryRange(month), ...(managerId ? { lead: { assignedManagerId: managerId } } : {}) },
     select: { clientRate: true, carrierRate: true, clientVat: true, carrierVat: true, orderDate: true },

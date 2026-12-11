@@ -58,7 +58,7 @@ function timeAgo(iso: string, now: number): string {
   return `${years} ${plural(years, ["год", "года", "лет"])} назад`;
 }
 
-/** Заголовок дня: «7 сентября 2026 г.» (по московскому времени). */
+/** Заголовок дня: «7 сентября 2026 г.» (по времени CRM). */
 function dayLabel(iso: string): string {
   return new Date(iso).toLocaleDateString("ru-RU", {
     timeZone: APP_TIME_ZONE,

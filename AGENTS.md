@@ -121,6 +121,7 @@
 | Регистр кириллицы в SQL ненадёжен: на стенде `lower()` её не понижает (база в C/SQL_ASCII) | Поиск без учёта регистра делается в JS, как сейчас (`src/lib/lead-filters.ts`, `board-search.tsx`). E-mail хранятся в нижнем регистре |
 | Чаттер | Смена статуса или номера заявки и записи «заявка создана» в чаттер **не пишутся** (решение заказчика) |
 | «Дата заявки» в коде | С 0.19.11 поле Prisma — `Order.orderDate` (`@map("createdAt")`: столбец в базе прежний, в сыром SQL — `"createdAt"`). В DTO и формах имя осталось `createdAt`. Осторожно со spread в `data`/`where` (`...(x ? { поле } : {})`): tsc не ловит неизвестное поле, ошибка будет только при запуске |
+| Время и часовой пояс | С 0.19.14 время CRM — Челябинск: `APP_TIME_ZONE = "Asia/Yekaterinburg"` и `APP_TZ_OFFSET_MIN` в `src/lib/utils.ts` (оба — в одном месте, сверяются unit-тестом). Не писать `Europe/Moscow` и смещения часами; день/время — `dayKeyOf`, `timeKeyOf`, момент — `crmMoment`. В SQL столбцы — `timestamp` без пояса: `("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${APP_TIME_ZONE}`; `now()` — просто `now() AT TIME ZONE …` |
 | Ошибка ввода в server action | `InputError` и `cleanName` — из `src/lib/input.ts` (с 0.19.11), не заводить копии |
 | Правка файлов с кириллицей через `sed` | Ломает текст. Используйте инструмент правки или Python с `assert` |
 | Автотест меняет пароль админа | Перед каждым прогоном сбрасывать БД (`smoke.sh` делает это сам) |

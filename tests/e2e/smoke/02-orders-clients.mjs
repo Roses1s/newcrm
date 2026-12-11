@@ -2,7 +2,7 @@
 // Запуск — tests/e2e/smoke.mjs (части выполняются по порядку и зависят от предыдущих).
 import fs from 'node:fs';
 import path from 'node:path';
-import { BASE, ROOT, UPLOADS, action, check, db, kopText, login, marginByMonthFromDb, mskMonth, page, tileOf } from '../lib.mjs';
+import { BASE, ROOT, UPLOADS, action, check, db, kopText, login, marginByMonthFromDb, crmMonth, page, tileOf } from '../lib.mjs';
 import { ADMIN, m1, m2 } from './01-auth-users.mjs';
 
 console.log('\n▶ Заявки и клиенты');
@@ -536,25 +536,25 @@ console.log('\n▶ Заявки и клиенты');
 
     // Дата создания заявки (0.15.1): при создании и на странице заявки.
     {
-      const mskDay = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
-      const mskTime = (d) => new Date(d).toLocaleTimeString('sv-SE', { timeZone: 'Europe/Moscow' });
-      const daysAgo = (n) => mskDay(Date.now() - n * 86400000);
+      const crmDay = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' });
+      const crmTime = (d) => new Date(d).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Yekaterinburg' });
+      const daysAgo = (n) => crmDay(Date.now() - n * 86400000);
       const ru = (day) => day.split('-').reverse().join('.');
       const today = daysAgo(0);
-      check('без даты создания — сегодня (0.15.1)', mskDay(manual.createdAt) === today, manual.createdAt);
+      check('без даты создания — сегодня (0.15.1)', crmDay(manual.createdAt) === today, manual.createdAt);
       r = await action('createOrder', [greb.id, { ...base, createdAt: daysAgo(20) }], { cookie: MGR1o, path: '/orders' });
       const dated = r.data?.order;
-      check('заявка с датой создания в прошлом', r.data?.ok === true && mskDay(dated.createdAt) === daysAgo(20), JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      check('заявка с датой создания в прошлом', r.data?.ok === true && crmDay(dated.createdAt) === daysAgo(20), JSON.stringify(r.data?.order?.createdAt ?? r.data));
       r = await action('createOrder', [greb.id, { ...base, createdAt: daysAgo(-1) }], { cookie: MGR1o, path: '/orders' });
       check('дата создания позже сегодняшней — ошибка', r.data?.error === 'Дата создания не может быть позже сегодняшней', JSON.stringify(r.data));
       for (const bad of ['2026-02-30', '03.12.2026', 5]) {
         r = await action('createOrder', [greb.id, { ...base, createdAt: bad }], { cookie: MGR1o, path: '/orders' });
         check(`некорректная дата создания ${JSON.stringify(bad)} — ошибка`, r.data?.error === '«Дата создания» — некорректная дата', JSON.stringify(r.data));
       }
-      const timeBefore = mskTime(manual.createdAt);
+      const timeBefore = crmTime(manual.createdAt);
       const eventsBefore = Number((await db.query('select count(*) from "LeadEvent" where "orderId"=$1', [manual.id])).rows[0].count);
       r = await action('setOrderCreatedAt', [manual.id, daysAgo(5)], { cookie: MGR1o, path: `/orders/${manual.number}` });
-      check('дату создания можно изменить; время суток прежнее', r.data?.ok === true && mskDay(r.data.order.createdAt) === daysAgo(5) && mskTime(r.data.order.createdAt) === timeBefore, JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      check('дату создания можно изменить; время суток прежнее', r.data?.ok === true && crmDay(r.data.order.createdAt) === daysAgo(5) && crmTime(r.data.order.createdAt) === timeBefore, JSON.stringify(r.data?.order?.createdAt ?? r.data));
       const eventsAfter = Number((await db.query('select count(*) from "LeadEvent" where "orderId"=$1', [manual.id])).rows[0].count);
       check('смена даты создания не пишется в чаттер', eventsAfter === eventsBefore, `${eventsBefore} → ${eventsAfter}`);
       r = await action('setOrderCreatedAt', [manual.id, daysAgo(-2)], { cookie: MGR1o, path: `/orders/${manual.number}` });
@@ -564,14 +564,14 @@ console.log('\n▶ Заявки и клиенты');
       r = await action('setOrderCreatedAt', [manual.id, daysAgo(1)], { cookie: MGR2o, path: `/orders/${manual.number}` });
       check('чужой менеджер не меняет дату создания', r.data?.error === 'Нет доступа к этой заявке', JSON.stringify(r.data));
       r = await action('setOrderCreatedAt', [manual.id, daysAgo(3)], { cookie: ADMIN, path: `/orders/${manual.number}` });
-      check('Admin меняет дату создания', r.data?.ok === true && mskDay(r.data.order.createdAt) === daysAgo(3), JSON.stringify(r.data?.order?.createdAt ?? r.data));
+      check('Admin меняет дату создания', r.data?.ok === true && crmDay(r.data.order.createdAt) === daysAgo(3), JSON.stringify(r.data?.order?.createdAt ?? r.data));
       r = await action('updateOrder', [manual.id, { createdAt: daysAgo(1) }], { cookie: MGR1o, path: `/orders/${manual.number}` });
       check('дата создания через updateOrder — ошибка', r.data?.error === 'Некорректное поле заявки', JSON.stringify(r.data));
-      const dbDay = mskDay((await db.query('select "createdAt" c from "Order" where id=$1', [manual.id])).rows[0].c);
+      const dbDay = crmDay((await db.query('select "createdAt" c from "Order" where id=$1', [manual.id])).rows[0].c);
       check('дата создания сохранена в БД', dbDay === daysAgo(3), dbDay);
       let pg = await page(`/orders/${manual.number}`, MGR1o);
       const sub = pg.html.slice(pg.html.indexOf('data-order-subtitle'), pg.html.indexOf('data-order-subtitle') + 1500).replace(/<!-- -->/g, '');
-      const ruMonth = new Date(`${daysAgo(3)}T12:00:00+03:00`).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', year: 'numeric' });
+      const ruMonth = new Date(`${daysAgo(3)}T12:00:00+05:00`).toLocaleString('ru-RU', { timeZone: 'Asia/Yekaterinburg', day: '2-digit', month: 'short', year: 'numeric' });
       check('шапка заявки: «Создана …» — кнопка с новой датой', /<button[^>]*data-order-created[^>]*>Создана /.test(sub) && sub.includes(ruMonth), `${ruMonth} ${sub.slice(0, 400)}`);
       const route0 = pg.html.slice(pg.html.indexOf('data-order-section="Маршрут"'));
       check('карточка «Маршрут»: первая строка «Дата заявки» с датой (0.15.2)',
@@ -604,7 +604,7 @@ console.log('\n▶ Заявки и клиенты');
         c: o.client.id,
       });
       check('копия заявки: новый номер, «Новая», сегодня (0.15.3)', r.data?.ok === true && copy.id !== manual.id && copy.number > maxBefore && copy.status === 'NEW'
-        && new Date(copy.createdAt).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }), JSON.stringify(r.data?.order ? { n: copy.number, s: copy.status, c: copy.createdAt } : r.data));
+        && new Date(copy.createdAt).toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' }) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' }), JSON.stringify(r.data?.order ? { n: copy.number, s: copy.status, c: copy.createdAt } : r.data));
       check('копия: все поля, точки маршрута по порядку и клиент совпадают', before && copy && pick(copy) === pick(before) && copy.unloadingStops.length === 2, `${pick(before)}\n${pick(copy)}`);
       const copyEvents = Number((await db.query('select (select count(*) from "LeadEvent" where "orderId"=$1) + (select count(*) from "Comment" where "orderId"=$1) + (select count(*) from "Attachment" where "orderId"=$1) n', [copy?.id])).rows[0].n);
       const leadEvents1 = Number((await db.query('select count(*) from "LeadEvent" where "leadId"=$1', [greb.id])).rows[0].count);
@@ -701,7 +701,7 @@ console.log('\n▶ Заявки и клиенты');
             if (r.data?.order) made.push(r.data.order);
           }
         }
-        check('20 заявок реестра созданы с датами авг.–дек. 2026', made.length === 20 && made.every((o) => /^2026-(08|09|10|11|12)/.test(mskMonth(o.createdAt))), JSON.stringify(made.map((o) => o.createdAt).slice(0, 3)));
+        check('20 заявок реестра созданы с датами авг.–дек. 2026', made.length === 20 && made.every((o) => /^2026-(08|09|10|11|12)/.test(crmMonth(o.createdAt))), JSON.stringify(made.map((o) => o.createdAt).slice(0, 3)));
         const lp = flat((await page('/leads/' + rl?.id, MGR1o)).html);
         check('карточка клиента: маржа «по месяцам» 251 704,93 (сумма строк — 251 704,91)', />251\u00a0704,93 ₽</.test(lp), lp.slice(lp.indexOf('>Маржа<'), lp.indexOf('>Маржа<') + 200));
         // Тег клиента (0.16.2) — виден на плитке всем.

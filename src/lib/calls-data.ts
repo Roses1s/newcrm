@@ -39,7 +39,7 @@ export async function getCalls(managerId: string | null): Promise<CallRow[]> {
 }
 
 /**
- * Счётчик в меню: звонки на сегодня и просроченные (дата ≤ сегодня по МСК).
+ * Счётчик в меню: звонки на сегодня и просроченные (дата ≤ сегодня по времени CRM).
  * Менеджер — свои, Admin — все.
  */
 export async function countDueCalls(user: { id: string; role: string }): Promise<number> {

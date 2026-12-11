@@ -20,6 +20,8 @@ export interface OrderDraftFields {
   leadId: string;
   number: string;
   createdAt: string;
+  /** Время «Даты заявки» «ЧЧ:ММ» (0.19.14); "" — текущее. */
+  createdTime: string;
   loading: StopDraft;
   unloading: StopDraft;
   loadingDate: string;
@@ -47,6 +49,7 @@ export function emptyOrderDraft(today: string, leadId = ""): OrderDraftFields {
     leadId,
     number: "",
     createdAt: today,
+    createdTime: "",
     loading: { ...EMPTY_STOP },
     unloading: { ...EMPTY_STOP },
     loadingDate: "",
@@ -87,6 +90,7 @@ function parseDraft(raw: string | null): OrderDraft | null {
         leadId: str(f.leadId),
         number: str(f.number),
         createdAt: str(f.createdAt),
+        createdTime: str(f.createdTime),
         loading: stop(f.loading),
         unloading: stop(f.unloading),
         loadingDate: str(f.loadingDate),

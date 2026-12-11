@@ -279,10 +279,15 @@ export interface OrderInput {
   /** Номер заявки — только при создании; пусто — следующий по порядку (0.14). */
   number?: number | null;
   /**
-   * Дата создания — только при создании (0.15.1): «YYYY-MM-DD» по МСК, не
+   * Дата создания — только при создании (0.15.1): «YYYY-MM-DD» по времени CRM, не
    * позже сегодня; пусто — сегодня. На странице заявки — setOrderCreatedAt.
    */
   createdAt?: string | null;
+  /**
+   * Время «Даты заявки» «ЧЧ:ММ» по времени CRM (0.19.14) — только при создании,
+   * по желанию; не позже текущего момента. Пусто — текущее время суток.
+   */
+  createdTime?: string | null;
   status: OrderStatus;
   /**
    * Точки маршрута — только при создании (0.15.0): у первой точки загрузки и
@@ -322,7 +327,7 @@ export interface OrderInput {
  * перетирают друг друга. Статус меняется через setOrderStatus, номер — через
  * setOrderNumber.
  */
-export type OrderPatch = Partial<Omit<OrderInput, "status" | "number" | "createdAt" | "loadingStops" | "unloadingStops">>;
+export type OrderPatch = Partial<Omit<OrderInput, "status" | "number" | "createdAt" | "createdTime" | "loadingStops" | "unloadingStops">>;
 
 /** Лид в списке выбора при создании заявки. */
 export interface LeadOption {

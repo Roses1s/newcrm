@@ -30,7 +30,7 @@ import {
   type OrderDraftFields,
   type StopDraft,
 } from "@/lib/order-draft";
-import { todayKey } from "@/lib/utils";
+import { timeKeyOf, todayKey } from "@/lib/utils";
 import { CarrierSuggest } from "@/components/carriers/carrier-suggest";
 import { CitySuggest, NotInDirectory, useCities } from "@/components/cities/city-suggest";
 import { uniqueCity } from "@/lib/city-match";
@@ -86,7 +86,7 @@ function OrderFormInner({
   onCancel: () => void;
 }) {
   const options = useMemo(() => leadOptions ?? [], [leadOptions]);
-  // Дата создания (0.15.1): по умолчанию — сегодня по МСК.
+  // Дата создания (0.15.1): по умолчанию — сегодня по времени CRM.
   const [today] = useState(todayKey);
   const draftKey = orderDraftKey(userId, lead?.id);
   const empty = useMemo(() => emptyOrderDraft(today, lead?.id), [today, lead?.id]);
@@ -126,7 +126,7 @@ function OrderFormInner({
 
   const pickLead = !lead;
   const selectedLead = lead ?? options.find((l) => l.id === f.leadId);
-  const { number, createdAt, loading, unloading, loadingDate, unloadingDate, carrierName, carrierInn, carrierContact, carrierEmail } = f;
+  const { number, createdAt, createdTime, loading, unloading, loadingDate, unloadingDate, carrierName, carrierInn, carrierContact, carrierEmail } = f;
 
   /** Выбор из справочника (0.17.2): название, ИНН, контакт, e-mail — их можно поправить. */
   function pickCarrier(c: CarrierOption) {
@@ -173,6 +173,14 @@ function OrderFormInner({
       setError("Дата создания не может быть позже сегодняшней");
       return;
     }
+    if (createdTime && !createdAt) {
+      setError("Укажите дату создания");
+      return;
+    }
+    if (createdTime && `${createdAt} ${createdTime}` > `${todayKey()} ${timeKeyOf(new Date())}`) {
+      setError("Дата и время заявки не могут быть позже текущего момента");
+      return;
+    }
     const inn = carrierInn.replace(/\s/g, "");
     if (inn && !/^(\d{10}|\d{12})$/.test(inn)) {
       setError("ИНН перевозчика — 10 или 12 цифр");
@@ -197,6 +205,7 @@ function OrderFormInner({
     const payload: OrderInput = {
       number: num ? Number(num) : null,
       createdAt: createdAt || null,
+      createdTime: createdTime || null,
       status: "NEW",
       loadingStops: [loading],
       unloadingStops: [unloading],
@@ -287,13 +296,24 @@ function OrderFormInner({
             />
           </Field>
           <Field label="Дата создания">
-            <Input
-              type="date"
-              value={createdAt}
-              max={today}
-              onChange={(e) => set("createdAt")(e.target.value)}
-              aria-label="Дата создания"
-            />
+            <div className="flex gap-2">
+              <Input
+                type="date"
+                value={createdAt}
+                max={today}
+                onChange={(e) => set("createdAt")(e.target.value)}
+                aria-label="Дата создания"
+              />
+              {/* Время (0.19.14): пусто — текущее; время CRM (Челябинск). */}
+              <Input
+                type="time"
+                value={createdTime}
+                onChange={(e) => set("createdTime")(e.target.value)}
+                aria-label="Время заявки"
+                title="Пусто — текущее время"
+                className="w-[7.5rem] shrink-0"
+              />
+            </div>
           </Field>
         </div>
 

@@ -14,7 +14,7 @@ console.log('\n▶ Отказ / Проигрыш (0.19.1)');
   const rnd = Math.random().toString(36).slice(2, 8);
   const company = `ООО «Отказник ${rnd}»`;
   const phone = `+7 901 ${String(Math.floor(Math.random() * 900) + 100)}-${String(Math.floor(Math.random() * 90) + 10)}-${String(Math.floor(Math.random() * 90) + 10)}`;
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' });
 
   let r = await action('listRefusalReasons', [], { cookie: M1.cookie });
   const reasons = r.data?.reasons ?? [];

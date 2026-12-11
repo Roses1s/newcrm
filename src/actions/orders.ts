@@ -13,7 +13,7 @@ import { ORDER_INCLUDE, toOrderDTO } from "@/lib/mappers";
 import { MAX_STOPS_PER_KIND, STOP_KINDS, STOP_LABELS, STOP_LIMITS } from "@/lib/order-stops";
 import { ensureCarrier } from "@/lib/carriers-data";
 import { resolveStopCity } from "@/lib/cities-data";
-import { dayKeyOf, todayKey } from "@/lib/utils";
+import { APP_TZ_OFFSET_MIN, crmMoment, dayKeyOf, todayKey } from "@/lib/utils";
 import type {
   OrderDTO,
   OrderInput,
@@ -153,23 +153,35 @@ function date(value: unknown, label: string): Date | null {
   return d;
 }
 
-/** Смещение МСК от UTC: +3 часа круглый год (перехода на летнее время нет с 2014). */
-const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+const ORDER_TIME_FUTURE = "Дата и время заявки не могут быть позже текущего момента";
 
 /**
- * Дата создания заявки (0.15.1): день «YYYY-MM-DD» по МСК, не позже сегодня.
- * Время суток берётся из `keepTimeOf` (при создании — текущее, при правке —
- * прежнее), чтобы порядок заявок одного дня не путался.
- * Пусто — null (при создании — «сейчас»).
+ * «Дата заявки» (0.15.1; время — 0.19.14): день «YYYY-MM-DD» и, по желанию,
+ * время «ЧЧ:ММ» по времени CRM (Челябинск).
+ * - Время указано — ровно оно (секунды — 0); не позже текущего момента.
+ * - Время не указано — время суток из `keepTimeOf` (при создании — текущее,
+ *   при правке — прежнее), чтобы порядок заявок одного дня не путался; если
+ *   так получилось позже текущего момента (сегодняшний день) — текущий момент.
+ * День не позже сегодня. Пустой день — null (при создании — «сейчас»).
  */
-function createdAtFrom(value: unknown, keepTimeOf: Date): Date | null {
+function orderDateFrom(value: unknown, time: unknown, keepTimeOf: Date): Date | null {
   const day = date(value, "Дата создания");
   if (!day) return null;
   const key = day.toISOString().slice(0, 10);
   if (key > todayKey()) throw new InputError("Дата создания не может быть позже сегодняшней");
+  const now = new Date();
+  if (time !== undefined && time !== null && time !== "") {
+    if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      throw new InputError("Некорректное время заявки — ЧЧ:ММ");
+    }
+    const at = crmMoment(key, time);
+    if (at > now) throw new InputError(ORDER_TIME_FUTURE);
+    return at;
+  }
   if (key === dayKeyOf(keepTimeOf)) return keepTimeOf;
-  const mskTime = new Date(keepTimeOf.getTime() + MSK_OFFSET_MS).toISOString().slice(10); // «T14:05:12.345Z»
-  return new Date(Date.parse(`${key}${mskTime}`) - MSK_OFFSET_MS);
+  const crmTime = new Date(keepTimeOf.getTime() + APP_TZ_OFFSET_MIN * 60_000).toISOString().slice(11, 23); // «14:05:12.345»
+  const at = crmMoment(key, crmTime);
+  return at > now ? now : at;
 }
 
 /** Следующий свободный номер заявки (занятые вручную номера пропускаются). */
@@ -422,7 +434,7 @@ export async function createOrder(leadId: string, input: OrderInput): Promise<Or
     loading = parseStops(input.loadingStops, "LOADING");
     unloading = parseStops(input.unloadingStops, "UNLOADING");
     number = orderNumber(input?.number);
-    createdAt = createdAtFrom(input.createdAt, new Date());
+    createdAt = orderDateFrom(input.createdAt, input.createdTime, new Date());
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;
@@ -572,11 +584,12 @@ export async function setOrderNumber(id: string, number: number): Promise<OrderR
 }
 
 /**
- * Смена даты создания заявки со страницы заявки (0.15.1): день по МСК, не
- * позже сегодня; время суток остаётся прежним. В чаттер не пишется (как и
- * смена номера).
+ * Смена «Даты заявки» со страницы заявки (0.15.1): день по времени CRM, не
+ * позже сегодня. Время «ЧЧ:ММ» (0.19.14) — по желанию: указано — ставится оно
+ * (не позже текущего момента), нет — время суток остаётся прежним. В чаттер не
+ * пишется (как и смена номера).
  */
-export async function setOrderCreatedAt(id: string, day: string): Promise<OrderResult> {
+export async function setOrderCreatedAt(id: string, day: string, time?: string | null): Promise<OrderResult> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Не авторизован" };
 
@@ -587,7 +600,7 @@ export async function setOrderCreatedAt(id: string, day: string): Promise<OrderR
 
   let createdAt: Date | null;
   try {
-    createdAt = createdAtFrom(day, current.orderDate);
+    createdAt = orderDateFrom(day, time, current.orderDate);
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
     throw e;

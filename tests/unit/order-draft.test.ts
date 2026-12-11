@@ -34,6 +34,7 @@ const filled = () => ({
   ...emptyOrderDraft("2026-12-03", "lead1"),
   loading: { city: "Москва", cityId: "city-msk", street: "ул. Ленина, 1", contact: "Алексей 8-964-270-30-40" },
   unloading: { city: "Череповец", cityId: "", street: "Окружная улица, 2с2", contact: "Татьяна 8-981-425-75-07" },
+  createdTime: "09:30",
   loadingDate: "2026-09-11",
   unloadingDate: "2026-09-21",
   carrierName: 'ООО ТК "ВИКРОН"',
@@ -121,4 +122,14 @@ test("черновик до 0.18.0 (без cityId) читается: город 
   s.setItem(key, JSON.stringify({ savedAt: T0, fields: old }));
   const d = loadOrderDraft(s, key, T0 + 1000);
   assert.deepEqual(d?.fields.loading, { city: "Москва", cityId: "", street: "", contact: "" });
+});
+
+test("время заявки (0.19.14): пусто по умолчанию; старый черновик без времени — пусто", () => {
+  assert.equal(emptyOrderDraft("2026-12-03").createdTime, "");
+  const s = memoryStorage();
+  const key = orderDraftKey("u1", "lead1");
+  const { createdTime: _omit, ...old } = filled();
+  void _omit;
+  s.setItem(key, JSON.stringify({ savedAt: T0, fields: old }));
+  assert.equal(loadOrderDraft(s, key, T0 + 1000)?.fields.createdTime, "");
 });

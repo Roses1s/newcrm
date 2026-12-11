@@ -116,10 +116,10 @@ export async function page(path, cookie) {
   return { status: res.status, location: res.headers.get('location'), html: res.status === 200 ? await res.text() : '' };
 }
 
-// Маржа «по месяцам» (0.16.0) из БД: в каждом месяце (по дате заявки, МСК)
+// Маржа «по месяцам» (0.16.0) из БД: в каждом месяце (по дате заявки, время CRM — Челябинск)
 // точная сумма маржей, округлённая до копеек; итог — сумма месяцев.
 const VAT_PCT = { VAT22: 22n, NONE: 0n, VAT10: 10n, VAT7: 7n, VAT5: 5n, VAT0: 0n };
-export const mskMonth = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7);
+export const crmMonth = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Yekaterinburg' }).slice(0, 7);
 export async function marginByMonthFromDb(whereSql, params) {
   const rows = (await db.query(`select o."clientRate"::text c, o."carrierRate"::text k, o."clientVat"::text cv, o."carrierVat"::text kv, o."createdAt" t
     from "Order" o join "Lead" l on l.id=o."leadId" where ${whereSql} and o."clientRate" is not null and o."carrierRate" is not null`, params)).rows;
@@ -129,7 +129,7 @@ export async function marginByMonthFromDb(whereSql, params) {
     const p1 = 100n + VAT_PCT[x.cv], p2 = 100n + VAT_PCT[x.kv];
     let n = 100n * (c * p2 - k * p1), d = p1 * p2;
     if (n > 0n) { n *= 75n; d *= 100n; }
-    const m = mskMonth(x.t);
+    const m = crmMonth(x.t);
     const [N, D] = acc.get(m) ?? [0n, 1n];
     acc.set(m, [N * d + n * D, D * d]);
   }

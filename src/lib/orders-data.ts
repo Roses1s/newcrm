@@ -84,7 +84,7 @@ export async function getManagerStats(
       distinct: ["assignedManagerId"],
       select: { assignedManagerId: true },
     }),
-    // Месяцы для переключателя — где есть заявки или лиды (по МСК), без
+    // Месяцы для переключателя — где есть заявки или лиды (по времени CRM), без
     // загрузки самих строк.
     prisma.$queryRaw<{ m: string }[]>`
       SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM') AS m FROM "Order"

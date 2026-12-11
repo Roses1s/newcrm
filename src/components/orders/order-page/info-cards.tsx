@@ -11,7 +11,7 @@ import { VEHICLE_TYPES } from "@/lib/constants";
 import { parseNumberInput } from "@/lib/order-filters";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
-import { dayKeyOf, todayKey } from "@/lib/utils";
+import { dayKeyOf, timeKeyOf, todayKey } from "@/lib/utils";
 import type { CarrierOption, CompanySuggestion, OrderDTO, OrderPatch, OrderStopDTO, OrderStopKind, VatRate } from "@/lib/types";
 import { CARRIER_PICK_FIELDS, CarrierFieldRow } from "./carrier";
 import { CommitInput, DATE_FIELDS, type ErrorKey, type Field, type FieldError, FieldErrorText, NUMBER_FIELDS, Row, Section, type StopKey, TextRow, type VatField, shown } from "./fields";
@@ -159,6 +159,24 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
     run("createdAt", () => setOrderCreatedAt(saved.id, day));
   }
 
+  // Время «Даты заявки» (0.19.14): ЧЧ:ММ по времени CRM, не позже текущего момента.
+  function saveCreatedTime(time: string) {
+    if (time === timeKeyOf(saved.createdAt)) {
+      if (error?.field === "createdAt") setError(null);
+      return;
+    }
+    if (!time) {
+      setError({ field: "createdAt", text: "Укажите время заявки" });
+      return;
+    }
+    const day = dayKeyOf(saved.createdAt);
+    if (`${day} ${time}` > `${todayKey()} ${timeKeyOf(new Date())}`) {
+      setError({ field: "createdAt", text: "Дата и время заявки не могут быть позже текущего момента" });
+      return;
+    }
+    run("createdAt", () => setOrderCreatedAt(saved.id, day, time));
+  }
+
   const common = { order: saved, onSave: save, error };
   const stopProps = { error, focusStop, onSave: saveStop, onAdd: addStop, onRemove: removeStop };
 
@@ -166,16 +184,27 @@ export function OrderInfoCards({ order }: { order: OrderDTO }) {
     <div className="flex flex-col gap-4" data-order-info>
       <Section title="Маршрут" sub="Откуда, куда и когда" pending={pending}>
         <Row label="Дата заявки" field="createdAt">
-          <CommitInput
-            value={dayKeyOf(saved.createdAt)}
-            onCommit={saveCreatedAt}
-            resetKey={error}
-            label="Дата заявки"
-            invalid={error?.field === "createdAt"}
-            type="date"
-            max={today}
-            maxLength={10}
-          />
+          <div className="flex gap-2">
+            <CommitInput
+              value={dayKeyOf(saved.createdAt)}
+              onCommit={saveCreatedAt}
+              resetKey={error}
+              label="Дата заявки"
+              invalid={error?.field === "createdAt"}
+              type="date"
+              max={today}
+              maxLength={10}
+            />
+            <CommitInput
+              value={timeKeyOf(saved.createdAt)}
+              onCommit={saveCreatedTime}
+              resetKey={error}
+              label="Время заявки"
+              invalid={error?.field === "createdAt"}
+              type="time"
+              maxLength={5}
+            />
+          </div>
           {error?.field === "createdAt" && <FieldErrorText text={error.text} />}
         </Row>
         <StopGroup {...stopProps} kind="LOADING" stops={saved.loadingStops} />

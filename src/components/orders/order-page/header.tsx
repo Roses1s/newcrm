@@ -14,7 +14,7 @@ import { copyOrder, deleteOrder, setOrderCreatedAt, setOrderNumber, setOrderStat
 import { ORDER_STATUSES } from "@/lib/constants";
 import { safe } from "@/lib/safe-action";
 import { trackSave } from "@/lib/save-state";
-import { cn, dayKeyOf, formatDate, todayKey } from "@/lib/utils";
+import { cn, dayKeyOf, formatDate, timeKeyOf, todayKey } from "@/lib/utils";
 import type { OrderStatus } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
@@ -352,15 +352,17 @@ export function OrderNumberTitle({
 }
 
 /**
- * «Создана 03 дек. 2026 г., 14:05» в шапке заявки (0.15.1): клик открывает
- * выбор даты; Enter или выход из поля — сохранить, Esc — отменить. Дата не
- * позже сегодняшней, время суток остаётся прежним.
+ * «Создана 03 дек. 2026 г., 14:05» в шапке заявки (0.15.1; время — 0.19.14):
+ * клик открывает выбор дня и времени (время CRM — Челябинск). Enter или уход
+ * фокуса из обоих полей — сохранить, Esc — отменить. Не позже текущего
+ * момента; сменили только день — время суток остаётся прежним.
  */
 export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; createdAt: string }) {
   const router = useRouter();
   const [current, setCurrent] = useState(createdAt);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => dayKeyOf(createdAt));
+  const [draftTime, setDraftTime] = useState(() => timeKeyOf(createdAt));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -374,6 +376,7 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
   function cancel() {
     setEditing(false);
     setDraft(dayKeyOf(current));
+    setDraftTime(timeKeyOf(current));
     setError(null);
   }
 
@@ -382,13 +385,23 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
       setError("Укажите дату создания");
       return;
     }
-    if (draft === dayKeyOf(current)) return cancel();
+    if (!draftTime) {
+      setError("Укажите время заявки");
+      return;
+    }
+    const timeChanged = draftTime !== timeKeyOf(current);
+    if (draft === dayKeyOf(current) && !timeChanged) return cancel();
     if (draft > todayKey()) {
       setError("Дата создания не может быть позже сегодняшней");
       return;
     }
+    if (timeChanged && `${draft} ${draftTime}` > `${todayKey()} ${timeKeyOf(new Date())}`) {
+      setError("Дата и время заявки не могут быть позже текущего момента");
+      return;
+    }
     startTransition(async () => {
-      const res = await trackSave(() => safe(setOrderCreatedAt)(orderId, draft));
+      // Сменили только день — время не передаём: время суток останется прежним.
+      const res = await trackSave(() => safe(setOrderCreatedAt)(orderId, draft, timeChanged ? draftTime : null));
       if (!res.ok) {
         setError(("error" in res && res.error) || "Не удалось сменить дату");
         inputRef.current?.focus();
@@ -407,9 +420,11 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
         type="button"
         onClick={() => {
           setDraft(dayKeyOf(current));
+          setDraftTime(timeKeyOf(current));
+          skipBlur.current = false;
           setEditing(true);
         }}
-        title="Изменить дату создания"
+        title="Изменить дату и время заявки"
         data-order-created
         className="-mx-1 rounded-md px-1 transition-colors hover:bg-surface-hover hover:text-primary"
         suppressHydrationWarning
@@ -418,8 +433,35 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
       </button>
     );
   }
+  const inputCls = cn(
+    "h-7 rounded-md border bg-card px-1.5 font-mono text-xs text-foreground focus:border-primary focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
+    error && "border-destructive/60",
+  );
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span
+      className="inline-flex flex-wrap items-center gap-1.5"
+      data-order-created-edit
+      // Сохранение — когда фокус ушёл из обоих полей (переход день → время не сохраняет).
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        if (skipBlur.current) {
+          skipBlur.current = false;
+          return;
+        }
+        if (!pending && !error) commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          skipBlur.current = true;
+          commit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          skipBlur.current = true;
+          cancel();
+        }
+      }}
+    >
       <span>Создана</span>
       <input
         ref={inputRef}
@@ -431,31 +473,23 @@ export function OrderCreatedDate({ orderId, createdAt }: { orderId: string; crea
           setDraft(e.target.value);
           setError(null);
         }}
-        onBlur={() => {
-          if (skipBlur.current) {
-            skipBlur.current = false;
-            return;
-          }
-          if (!pending && !error) commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            skipBlur.current = true;
-            commit();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            skipBlur.current = true;
-            cancel();
-          }
-        }}
         aria-label="Дата создания заявки"
         aria-invalid={!!error || undefined}
         disabled={pending}
-        className={cn(
-          "h-7 rounded-md border bg-card px-1.5 font-mono text-xs text-foreground focus:border-primary focus:shadow-[0_0_0_0.1875rem_hsl(var(--primary)/0.15)] focus:outline-none",
-          error && "border-destructive/60",
-        )}
+        className={inputCls}
+      />
+      <input
+        type="time"
+        value={draftTime}
+        onChange={(e) => {
+          skipBlur.current = false;
+          setDraftTime(e.target.value);
+          setError(null);
+        }}
+        aria-label="Время заявки"
+        aria-invalid={!!error || undefined}
+        disabled={pending}
+        className={inputCls}
       />
       {pending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
       {error && <span className="font-medium text-destructive">{error}</span>}
